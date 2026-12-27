@@ -1,0 +1,33 @@
+name: mtdada
+services:
+  mtdada:
+    build:
+      context: .
+      dockerfile: "${MTDADA_DOCKERFILE:-Dockerfile}"
+      args:
+        GOPROXY: "${GOPROXY:-https://proxy.golang.org,direct}"
+    image: mtdada:1.9.2-lite.3
+    restart: unless-stopped
+    stop_grace_period: 11m
+    ports:
+      - "${MTDADA_BIND_IP:-127.0.0.1}:${MTDADA_HTTP_PORT:-3000}:8080"
+    environment:
+      TZ: Asia/Shanghai
+      MTDADA_HTTP_PORT: "${MTDADA_HTTP_PORT:-3000}"
+      MTDADA_PUBLIC_BASE_URL: "${MTDADA_PUBLIC_BASE_URL:-}"
+      MTDADA_CORS_ORIGINS: "${MTDADA_CORS_ORIGINS:-}"
+      MTDADA_REGISTRATION_ENABLED: "${MTDADA_REGISTRATION_ENABLED:-false}"
+      MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS: "${MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS:-}"
+      MTDADA_ALLOW_PRIVATE_UPSTREAMS: "false"
+      MTDADA_WORKER_CONCURRENCY: "${MTDADA_WORKER_CONCURRENCY:-2}"
+      MTDADA_CHANNEL_CONCURRENCY: "${MTDADA_CHANNEL_CONCURRENCY:-2}"
+      MTDADA_PROVIDER_CATALOG_URL: "${MTDADA_PROVIDER_CATALOG_URL:-}"
+      MTDADA_PROVIDER_LOGO_BASE: "${MTDADA_PROVIDER_LOGO_BASE:-}"
+      MTDADA_DATABASE_DRIVER: "${MTDADA_DATABASE_DRIVER:-sqlite}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      REDIS_URL: "${REDIS_URL:-}"
+    volumes:
+      - workspace:/data
+volumes:
+  workspace:
+    name: "${MTDADA_DATA_VOLUME:-mtdada_workspace}"

@@ -1,0 +1,10 @@
+.mtdada-context-panel {
+    --mtdada-context-top-inset: calc(var(--space-16) + var(--space-1));
+    top: 0;
+    max-height: calc(100dvh - var(--mtdada-context-top-inset) - var(--space-3));
+    translate: 0 clamp(var(--mtdada-context-top-inset), var(--mtdada-context-anchor-y), calc(100dvh - 100% - var(--space-3)));
+}
+
+.mtdada-context-panel .mtdada-menu-item {
+    transition-property: color, opacity;
+}

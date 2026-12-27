@@ -1,0 +1,274 @@
+package app
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"mtdada/backend/internal/kernel"
+	"mtdada/backend/internal/model"
+	"mtdada/backend/internal/repository"
+
+	"gorm.io/gorm"
+)
+
+const cloudAgentProfileMaxRunes = 12000
+
+type AgentProfileRequest struct {
+	Scope     string `json:"scope"`
+	ProjectID string `json:"projectId,omitempty"`
+	MtdadaID  string `json:"mtdadaId,omitempty"`
+	Content   string `json:"content"`
+	Revision  int64  `json:"revision"`
+}
+
+type AgentProfileLayer struct {
+	Scope     string `json:"scope"`
+	ProjectID string `json:"projectId,omitempty"`
+	MtdadaID  string `json:"mtdadaId,omitempty"`
+	Content   string `json:"content"`
+	Revision  int64  `json:"revision"`
+	Hash      string `json:"hash"`
+}
+
+type AgentProfileView struct {
+	Revision string              `json:"revision"`
+	Hash     string              `json:"hash"`
+	Layers   []AgentProfileLayer `json:"layers"`
+}
+
+func validateAgentProfileContent(content string) error {
+	if !utf8.ValidString(content) || utf8.RuneCountInString(content) > cloudAgentProfileMaxRunes {
+		return BadAuthRequest("Agent 偏好文档必须是有效 UTF-8，且不超过 12000 个字符")
+	}
+	for _, r := range content {
+		if unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t' {
+			return BadAuthRequest("Agent 偏好文档不能包含控制字符")
+		}
+	}
+	return nil
+}
+
+func validateAgentProfileScope(req AgentProfileRequest) error {
+	if req.Scope != model.AgentProfileScopeUser && req.Scope != model.AgentProfileScopeProject && req.Scope != model.AgentProfileScopeMtdada {
+		return BadAuthRequest("无效的 Agent 偏好作用域")
+	}
+	if req.Scope == model.AgentProfileScopeUser && (req.ProjectID != "" || req.MtdadaID != "") {
+		return BadAuthRequest("用户偏好不能带项目或画布 ID")
+	}
+	if req.Scope == model.AgentProfileScopeProject && (req.ProjectID == "" || req.MtdadaID != "") {
+		return BadAuthRequest("项目偏好需要 projectId，且不能带 mtdadaId")
+	}
+	if req.Scope == model.AgentProfileScopeMtdada && req.MtdadaID == "" {
+		return BadAuthRequest("画布偏好缺少 mtdadaId")
+	}
+	if req.ProjectID != "" {
+		if err := validateCloudAgentID(req.ProjectID, "项目 ID", 80); err != nil {
+			return err
+		}
+	}
+	if req.MtdadaID != "" {
+		if err := validateCloudAgentID(req.MtdadaID, "画布 ID", 80); err != nil {
+			return err
+		}
+	}
+	if req.Revision < 0 {
+		return BadAuthRequest("偏好 revision 无效")
+	}
+	return validateAgentProfileContent(req.Content)
+}
+
+func agentProfileHash(content string) string {
+	sum := sha256.Sum256([]byte(content))
+	return hex.EncodeToString(sum[:])
+}
+
+func agentProfileRevision(layers []AgentProfileLayer) string {
+	var b strings.Builder
+	for _, layer := range layers {
+		b.WriteString(layer.Scope)
+		b.WriteByte(0)
+		b.WriteString(layer.ProjectID)
+		b.WriteByte(0)
+		b.WriteString(layer.MtdadaID)
+		b.WriteByte(0)
+		b.WriteString(layer.Hash)
+		b.WriteByte(0)
+	}
+	return agentProfileHash(b.String())
+}
+
+func (s *Service) UpdateCloudAgentProfile(userID string, req AgentProfileRequest) (AgentProfileView, error) {
+	if userID == "" {
+		return AgentProfileView{}, kernel.Unauthorized("请先登录")
+	}
+	if err := validateAgentProfileScope(req); err != nil {
+		return AgentProfileView{}, err
+	}
+	projectID, mtdadaID := req.ProjectID, req.MtdadaID
+	if req.Scope == model.AgentProfileScopeProject {
+		if _, err := s.repo.ProjectForUser(userID, projectID); err != nil {
+			return AgentProfileView{}, err
+		}
+	}
+	if req.Scope == model.AgentProfileScopeMtdada {
+		mtdada, err := s.repo.MtdadaProjectForUser(userID, mtdadaID)
+		if err != nil {
+			return AgentProfileView{}, err
+		}
+		if projectID != "" && mtdada.ProjectID != projectID {
+			return AgentProfileView{}, errors.New("画布不属于指定项目")
+		}
+		projectID = mtdada.ProjectID
+	}
+	if req.Scope != model.AgentProfileScopeMtdada {
+		mtdadaID = ""
+	}
+	content := strings.TrimSpace(req.Content)
+	profile := &model.AgentProfile{
+		ID: newID(), UserID: userID, Scope: req.Scope, ProjectID: projectID, MtdadaID: mtdadaID,
+		Content: content, Revision: 1, Hash: agentProfileHash(content), UpdatedAt: time.Now(),
+	}
+	if err := s.repo.SaveAgentProfile(profile, req.Revision); err != nil {
+		if errors.Is(err, repository.ErrTaskStateConflict) {
+			return AgentProfileView{}, creationConflict("Agent 偏好已变化，请重新读取后保存")
+		}
+		return AgentProfileView{}, err
+	}
+	return s.cloudAgentProfileView(userID, projectID, mtdadaID)
+}
+
+// CloudAgentProfile returns the effective user/project/mtdada preferences for a mtdada.
+func (s *Service) CloudAgentProfile(userID, mtdadaID string) (AgentProfileView, error) {
+	return s.cloudAgentProfileView(userID, "", mtdadaID)
+}
+
+// CloudAgentProfileForScope returns the effective preference layers for the requested scope.
+// The returned revision/hash identify the exact merged document that must be fixed into a run.
+func (s *Service) CloudAgentProfileForScope(userID, projectID, mtdadaID string) (AgentProfileView, error) {
+	return s.cloudAgentProfileView(userID, projectID, mtdadaID)
+}
+
+func (s *Service) cloudAgentProfileView(userID, projectID, mtdadaID string) (AgentProfileView, error) {
+	if userID == "" {
+		return AgentProfileView{}, kernel.Unauthorized("请先登录")
+	}
+	if projectID != "" {
+		if _, err := s.repo.ProjectForUser(userID, projectID); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return AgentProfileView{}, kernel.NotFound("项目不存在或无权访问")
+			}
+			return AgentProfileView{}, err
+		}
+	}
+	if mtdadaID != "" {
+		mtdada, err := s.repo.MtdadaProjectForUser(userID, mtdadaID)
+		if err != nil {
+			// 新建画布首次保存前只在浏览器里，这里查不到是正常状态，不是服务端故障。
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return AgentProfileView{}, kernel.NotFound("画布不存在或尚未保存到服务端，请先完成画布同步")
+			}
+			return AgentProfileView{}, err
+		}
+		if projectID != "" && mtdada.ProjectID != projectID {
+			return AgentProfileView{}, kernel.BadAuthRequest("画布不属于指定项目")
+		}
+		projectID = mtdada.ProjectID
+	}
+	layers := []AgentProfileLayer{}
+	appendProfile := func(profile *model.AgentProfile, scope string) {
+		if profile == nil {
+			return
+		}
+		layers = append(layers, AgentProfileLayer{Scope: scope, ProjectID: profile.ProjectID, MtdadaID: profile.MtdadaID, Content: profile.Content, Revision: profile.Revision, Hash: profile.Hash})
+	}
+	user, err := s.repo.AgentProfile(userID, model.AgentProfileScopeUser, "", "")
+	if err == nil {
+		appendProfile(user, model.AgentProfileScopeUser)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return AgentProfileView{}, err
+	}
+	if projectID != "" {
+		project, err := s.repo.AgentProfile(userID, model.AgentProfileScopeProject, projectID, "")
+		if err == nil {
+			appendProfile(project, model.AgentProfileScopeProject)
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return AgentProfileView{}, err
+		}
+	}
+	if mtdadaID != "" {
+		mtdadaProfile, err := s.repo.AgentProfile(userID, model.AgentProfileScopeMtdada, projectID, mtdadaID)
+		if err == nil {
+			appendProfile(mtdadaProfile, model.AgentProfileScopeMtdada)
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return AgentProfileView{}, err
+		}
+	}
+	text := agentProfileText(layers)
+	return AgentProfileView{Revision: agentProfileRevision(layers), Hash: agentProfileHash(text), Layers: layers}, nil
+}
+
+func agentProfileText(layers []AgentProfileLayer) string {
+	var text strings.Builder
+	for _, layer := range layers {
+		if strings.TrimSpace(layer.Content) == "" {
+			continue
+		}
+		text.WriteString("\n## ")
+		text.WriteString(layer.Scope)
+		text.WriteString(" profile\n")
+		text.WriteString(layer.Content)
+		text.WriteByte('\n')
+	}
+	return strings.TrimSpace(text.String())
+}
+
+func (s *Service) cloudAgentProfileSnapshot(userID, mtdadaID string) (cloudAgentProfileSnapshot, error) {
+	view, err := s.CloudAgentProfile(userID, mtdadaID)
+	if err != nil {
+		return cloudAgentProfileSnapshot{}, err
+	}
+	layers := make([]AgentProfileLayer, len(view.Layers))
+	copy(layers, view.Layers)
+	return cloudAgentProfileSnapshot{Revision: view.Revision, Hash: view.Hash, Layers: layers}, nil
+}
+
+func validateCloudAgentProfileSnapshot(profile cloudAgentProfileSnapshot, policy cloudAgentPolicySnapshot) error {
+	if profile.Revision != policy.ProfileRevision || profile.Hash != policy.ProfileHash {
+		return errors.New("Agent runtime profile does not match admitted policy")
+	}
+	order := map[string]int{model.AgentProfileScopeUser: 0, model.AgentProfileScopeProject: 1, model.AgentProfileScopeMtdada: 2}
+	last, seen := -1, map[string]bool{}
+	for _, layer := range profile.Layers {
+		position, ok := order[layer.Scope]
+		if !ok || seen[layer.Scope] || position <= last || layer.Revision <= 0 {
+			return errors.New("Agent runtime profile layers are invalid")
+		}
+		switch layer.Scope {
+		case model.AgentProfileScopeUser:
+			if layer.ProjectID != "" || layer.MtdadaID != "" {
+				return errors.New("Agent runtime user profile scope is invalid")
+			}
+		case model.AgentProfileScopeProject:
+			if layer.ProjectID == "" || layer.MtdadaID != "" {
+				return errors.New("Agent runtime project profile scope is invalid")
+			}
+		case model.AgentProfileScopeMtdada:
+			if layer.ProjectID == "" || layer.MtdadaID == "" {
+				return errors.New("Agent runtime mtdada profile scope is invalid")
+			}
+		}
+		if err := validateAgentProfileContent(layer.Content); err != nil || layer.Hash != agentProfileHash(layer.Content) {
+			return errors.New("Agent runtime profile content is invalid")
+		}
+		seen[layer.Scope], last = true, position
+	}
+	if profile.Revision != agentProfileRevision(profile.Layers) || profile.Hash != agentProfileHash(agentProfileText(profile.Layers)) {
+		return errors.New("Agent runtime profile snapshot is inconsistent")
+	}
+	return nil
+}

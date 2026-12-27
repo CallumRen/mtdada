@@ -1,0 +1,88 @@
+import { createMtdadaNode, createStoryboardRow } from "@/lib/mtdada/mtdada-project-domain";
+import type { ProjectShot, ProjectUnit } from "@/services/api/projects";
+import { MtdadaNodeType, type MtdadaConnection, type MtdadaNodeData, type StoryboardData, type StoryboardRow } from "@/types/mtdada";
+
+type ProjectChapterStoryboardInput = {
+    unit: Pick<ProjectUnit, "id" | "title">;
+    shots: ProjectShot[];
+};
+
+export function upsertProjectChapterStoryboard(
+    nodes: MtdadaNodeData[],
+    connections: MtdadaConnection[],
+    { unit, shots }: ProjectChapterStoryboardInput,
+) {
+    const existing = nodes.find((node) => node.type === MtdadaNodeType.Script && node.metadata?.chapterId === unit.id);
+    const currentRows = new Map((existing?.metadata?.storyboard?.rows || []).map((row) => [row.id, row]));
+    const rows = shots
+        .filter((shot) => shot.unitId === unit.id)
+        .slice()
+        .sort((left, right) => left.position - right.position)
+        .map((shot, index) => projectShotRow(shot, index, currentRows));
+
+    const storyboard: StoryboardData = {
+        rows,
+        visibleColumns: existing?.metadata?.storyboard?.visibleColumns || ["shotNumber", "durationSeconds", "videoMotionPrompt", "dialogue", "assets"],
+        referenceNodeIds: existing?.metadata?.storyboard?.referenceNodeIds || [],
+    };
+    const scriptNode: MtdadaNodeData = existing
+        ? {
+              ...existing,
+              title: `分镜脚本 · ${unit.title}`,
+              metadata: {
+                  ...existing.metadata,
+                  status: "idle" as const,
+                  workflowKind: "storyboard" as const,
+                  workflowTitle: "章节分镜",
+                  workflowDescription: `已导入 ${rows.length} 个镜头`,
+                  chapterId: unit.id,
+                  chapterTitle: unit.title,
+                  storyboard,
+              },
+          }
+        : createChapterStoryboardNode(nodes, unit, rows);
+    const nextNodes = existing ? nodes.map((node) => node.id === existing.id ? scriptNode : node) : [...nodes, scriptNode];
+    const validRowHandles = new Set(rows.map((row) => `row:${row.id}`));
+    const nextConnections = existing
+        ? connections
+              .filter((connection) => connection.fromNodeId !== existing.id || validStoryboardHandle(connection.fromHandleId, validRowHandles))
+              .filter((connection) => connection.toNodeId !== existing.id || validStoryboardHandle(connection.toHandleId, validRowHandles))
+        : connections;
+    return { nodes: nextNodes, connections: nextConnections, scriptNodeId: scriptNode.id, rowCount: rows.length };
+}
+
+function projectShotRow(shot: ProjectShot, index: number, currentRows: Map<string, StoryboardRow>) {
+    const id = `project-shot:${shot.id}`;
+    const current = currentRows.get(id);
+    return createStoryboardRow(index + 1, {
+        ...current,
+        id,
+        shotNumber: index + 1,
+        durationSeconds: Math.max(1, Math.round(shot.durationMs / 1000) || 1),
+        plotDescription: shot.description.trim() || shot.title.trim(),
+        status: current?.status || "idle",
+    });
+}
+
+function createChapterStoryboardNode(nodes: MtdadaNodeData[], unit: Pick<ProjectUnit, "id" | "title">, rows: StoryboardRow[]) {
+    const rightEdge = nodes.reduce((value, node) => Math.max(value, node.position.x + node.width), 0);
+    const node = createMtdadaNode(MtdadaNodeType.Script, { x: rightEdge + 540, y: 340 }, {
+        status: "idle",
+        workflowKind: "storyboard",
+        workflowTitle: "章节分镜",
+        workflowDescription: `已导入 ${rows.length} 个镜头`,
+        chapterId: unit.id,
+        chapterTitle: unit.title,
+        storyboard: {
+            rows,
+            visibleColumns: ["shotNumber", "durationSeconds", "videoMotionPrompt", "dialogue", "assets"],
+            referenceNodeIds: [],
+        },
+    });
+    node.title = `分镜脚本 · ${unit.title}`;
+    return node;
+}
+
+function validStoryboardHandle(handleId: string | undefined, validRowHandles: Set<string>) {
+    return !handleId || handleId === "storyboard:context" || validRowHandles.has(handleId);
+}

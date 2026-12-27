@@ -1,0 +1,9 @@
+.mtdada-sync-status-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--user-ink-muted, var(--muted-foreground));
+}
+
+.mtdada-sync-status-trigger--done { color: var(--status-success); }
+.mtdada-sync-status-trigger--pending { color: var(--status-warning); }

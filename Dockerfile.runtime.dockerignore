@@ -1,0 +1,13 @@
+**
+!mtdada
+!web/
+web/*
+!web/dist/
+!web/dist/**
+!plugin-packages/
+plugin-packages/*
+!plugin-packages/*.mtdada-plugin
+!LICENSE
+!NOTICE
+!VERSION
+!start.sh

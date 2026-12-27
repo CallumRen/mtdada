@@ -1,0 +1,500 @@
+/* CSS 3D orbit/skybox preview reconstructed from recombyn AngleEditorScene, scoped to mtdada-angle-*. */
+.mtdada-angle-scene {
+    --mae-face-bg: color-mix(in srgb, var(--fg) 8%, var(--bg));
+    --mae-face-edge: color-mix(in srgb, var(--fg) 28%, transparent);
+    --mae-face-edge-soft: color-mix(in srgb, var(--fg) 12%, transparent);
+    --mae-face-label: color-mix(in srgb, var(--fg) 38%, transparent);
+    --mae-wire: color-mix(in srgb, var(--fg) 28%, transparent);
+    --mae-wire-axis: color-mix(in srgb, var(--fg) 32%, transparent);
+    --mae-arrow: color-mix(in srgb, var(--fg) 55%, transparent);
+    --mae-arrow-hover-bg: color-mix(in srgb, var(--fg) 10%, transparent);
+    --mae-subject-border: color-mix(in srgb, var(--fg) 16%, transparent);
+    --mae-subject-bg: color-mix(in srgb, var(--fg) 6%, var(--bg));
+    --mae-subject-shadow: 0 1px 8px color-mix(in srgb, var(--fg) 18%, transparent);
+    --mae-cam-front: color-mix(in srgb, var(--fg) 10%, var(--bg));
+    --mae-cam-body: color-mix(in srgb, var(--fg) 16%, var(--bg));
+    --mae-cam-side: color-mix(in srgb, var(--fg) 22%, var(--bg));
+    --mae-cam-lens: color-mix(in srgb, var(--fg) 42%, var(--bg));
+    --mae-cam-lens-core: var(--fg);
+    --mae-cam-edge: color-mix(in srgb, var(--fg) 14%, transparent);
+    --mae-globe-size: 150px;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 280px;
+    overflow: hidden;
+    user-select: none;
+    background: var(--bg);
+}
+
+.mtdada-angle-scene .mtdada-angle-unified {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    perspective: 1200px;
+    cursor: grab;
+    touch-action: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-unified.is-camera {
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-unified.is-dragging {
+    cursor: grabbing;
+}
+
+.mtdada-angle-scene .mtdada-angle-subject-wrap {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-skybox-space {
+    perspective: 1200px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.mtdada-angle-scene .mtdada-angle-cube-wrap {
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-cube {
+    position: relative;
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-cube-face {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    border-radius: var(--r-xs, 4px);
+    border: 1px solid var(--mae-face-edge-soft);
+    background: var(--mae-face-bg);
+    color: var(--mae-face-label);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    backface-visibility: hidden;
+}
+
+.mtdada-angle-scene .is-skybox .mtdada-angle-cube-face {
+    border: none;
+    box-shadow:
+        inset 0 0 0 1px var(--mae-face-edge),
+        0 0 0 0.5px var(--mae-face-edge-soft);
+    background: var(--mae-face-bg);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    color: var(--mae-face-label);
+    backface-visibility: visible;
+}
+
+.mtdada-angle-scene .is-skybox .mtdada-angle-cube-face.has-image img {
+    width: 72%;
+    height: 72%;
+    object-fit: contain;
+    border-radius: var(--r-xs, 4px);
+    pointer-events: none;
+    user-select: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-subject {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    max-width: 64px;
+    max-height: 64px;
+    transform-style: flat;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-subject img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center;
+    border-radius: var(--r-xs, 4px);
+    border: 1px solid var(--mae-subject-border);
+    background: var(--mae-subject-bg);
+    box-shadow: var(--mae-subject-shadow);
+    user-select: none;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-cube-face.is-front { transform: translateZ(var(--angle-cube-half, 50px)); }
+.mtdada-angle-scene .mtdada-angle-cube-face.is-back { transform: rotateY(180deg) translateZ(var(--angle-cube-half, 50px)); }
+.mtdada-angle-scene .mtdada-angle-cube-face.is-right { transform: rotateY(90deg) translateZ(var(--angle-cube-half, 50px)); }
+.mtdada-angle-scene .mtdada-angle-cube-face.is-left { transform: rotateY(-90deg) translateZ(var(--angle-cube-half, 50px)); }
+.mtdada-angle-scene .mtdada-angle-cube-face.is-top { transform: rotateX(90deg) translateZ(var(--angle-cube-half, 50px)); }
+.mtdada-angle-scene .mtdada-angle-cube-face.is-bottom { transform: rotateX(-90deg) translateZ(var(--angle-cube-half, 50px)); }
+
+.mtdada-angle-scene .mtdada-angle-orbit {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-orbit-core {
+    position: relative;
+    width: var(--mae-globe-size);
+    height: var(--mae-globe-size);
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-orbit-ring {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: var(--mae-globe-size);
+    height: var(--mae-globe-size);
+    margin-left: calc(var(--mae-globe-size) / -2);
+    margin-top: calc(var(--mae-globe-size) / -2);
+    box-sizing: border-box;
+    border: 1px solid var(--mae-wire);
+    border-radius: 50%;
+    opacity: 0.55;
+    transform-style: preserve-3d;
+    backface-visibility: visible;
+}
+
+.mtdada-angle-scene .mtdada-angle-orbit-axis {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1px;
+    height: var(--mae-globe-size);
+    transform: translate(-50%, -50%);
+    background: var(--mae-wire-axis);
+    opacity: 0.65;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-orbit-nav {
+    --mae-orbit-arrow-size: 18px;
+    --mae-orbit-arrow-gap: 10px;
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: calc(var(--mae-globe-size) + 2 * (var(--mae-orbit-arrow-gap) + var(--mae-orbit-arrow-size)));
+    height: calc(var(--mae-globe-size) + 2 * (var(--mae-orbit-arrow-gap) + var(--mae-orbit-arrow-size)));
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-camera-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-pivot {
+    position: relative;
+    width: 1px;
+    height: 1px;
+    transform-style: preserve-3d;
+    pointer-events: none;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-pos {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-body {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    box-sizing: border-box;
+    background: var(--mae-cam-body);
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-body.is-front,
+.mtdada-angle-scene .mtdada-angle-cam-body.is-back {
+    width: 22px;
+    height: 16px;
+    border-radius: 4px;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-body.is-front {
+    background: var(--mae-cam-front);
+    box-shadow: 0 0 0 1px var(--mae-cam-edge);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-body.is-back {
+    background: var(--mae-cam-body);
+    box-shadow: 0 0 0 1px var(--mae-cam-edge);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-lens {
+    position: relative;
+    width: 10px;
+    height: 10px;
+    margin: 4px auto 0;
+    border-radius: 50%;
+    background: var(--mae-cam-lens);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-lens span {
+    position: absolute;
+    inset: 2px;
+    border-radius: 50%;
+    background: var(--mae-cam-lens-core);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-screen {
+    position: absolute;
+    inset: 2px;
+    border-radius: var(--r-xs, 4px);
+    background-color: color-mix(in srgb, var(--fg) 88%, var(--bg));
+    background-size: contain;
+    background-position: center;
+    background-repeat: no-repeat;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-body.is-top,
+.mtdada-angle-scene .mtdada-angle-cam-body.is-bottom {
+    width: 22px;
+    height: 16px;
+    border-radius: var(--r-xs, 4px);
+    background: var(--mae-cam-body);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-body.is-side {
+    width: 16px;
+    height: 16px;
+    border-radius: var(--r-xs, 4px);
+    background: var(--mae-cam-side);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-shutter {
+    display: block;
+    width: 6px;
+    height: 6px;
+    margin: 4px auto 0;
+    border-radius: 50%;
+    background: var(--mae-cam-lens);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-hotshoe {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1px;
+    height: 1px;
+    transform-style: preserve-3d;
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-hotshoe-body {
+    width: 10px;
+    height: 4px;
+    margin-left: -4px;
+    border-radius: 4px;
+    background: var(--mae-cam-side);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-hotshoe-body span {
+    display: block;
+    width: 6px;
+    height: 2px;
+    margin: 1px auto 0;
+    border-radius: 4px;
+    background: var(--mae-cam-lens);
+}
+
+.mtdada-angle-scene .mtdada-angle-cam-line {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1px;
+    background: var(--mae-cam-lens);
+    opacity: 0.75;
+    transform-origin: top center;
+}
+
+.mtdada-angle-scene .mtdada-angle-dir {
+    position: absolute;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: none;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--mae-arrow);
+    cursor: pointer;
+    pointer-events: auto;
+}
+
+.mtdada-angle-scene .mtdada-angle-dir:hover {
+    color: var(--fg);
+    background: var(--mae-arrow-hover-bg);
+}
+
+.mtdada-angle-scene .mtdada-angle-orbit-nav .mtdada-angle-dir.is-up {
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+}
+.mtdada-angle-scene .mtdada-angle-orbit-nav .mtdada-angle-dir.is-down {
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+}
+.mtdada-angle-scene .mtdada-angle-orbit-nav .mtdada-angle-dir.is-left {
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
+}
+.mtdada-angle-scene .mtdada-angle-orbit-nav .mtdada-angle-dir.is-right {
+    right: 0;
+    top: 50%;
+    transform: translateY(-50%);
+}
+
+.mtdada-angle-scene .is-skybox .mtdada-angle-skybox-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: inherit;
+    pointer-events: none;
+}
+
+.mtdada-angle-panel {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    color: var(--fg);
+}
+
+.mtdada-angle-body {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px;
+    min-height: 0;
+    flex: 1;
+}
+
+.mtdada-angle-seg {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.mtdada-angle-seg button {
+    height: 28px;
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: inherit;
+    font-size: var(--fs-label);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mtdada-angle-seg button[aria-pressed="true"] {
+    background: var(--fg);
+    color: var(--bg);
+}
+
+.mtdada-angle-tab {
+    height: 28px;
+    flex-shrink: 0;
+    padding: 0 8px;
+    border: var(--stroke-1) solid var(--dock-border);
+    border-radius: var(--r-md);
+    background: transparent;
+    color: inherit;
+    font-size: var(--fs-tiny);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mtdada-angle-tab:hover {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+
+.mtdada-angle-tab[aria-pressed="true"] {
+    background: var(--fg);
+    color: var(--bg);
+    border-color: var(--fg);
+}
+
+.mtdada-angle-preset {
+    height: 32px;
+    border: 0;
+    border-radius: var(--r-lg);
+    background: color-mix(in srgb, var(--fg) 7%, transparent);
+    color: inherit;
+    font-size: var(--fs-label);
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mtdada-angle-preset:hover {
+    background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.mtdada-angle-preset[aria-pressed="true"] {
+    background: var(--fg);
+    color: var(--bg);
+}
+
+.mtdada-angle-generate {
+    border: 0;
+}
+
+.mtdada-angle-slider.ant-slider .ant-slider-rail {
+    background: color-mix(in srgb, var(--fg) 16%, transparent) !important;
+}
+
+.mtdada-angle-slider.ant-slider .ant-slider-track {
+    background: var(--fg) !important;
+}
+
+.mtdada-angle-slider.ant-slider .ant-slider-handle::after {
+    box-shadow: 0 0 0 2px var(--fg) !important;
+    background: var(--bg) !important;
+}
+
+.mtdada-angle-stage {
+    position: relative;
+    min-height: 280px;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--r-lg);
+    background: var(--bg);
+}

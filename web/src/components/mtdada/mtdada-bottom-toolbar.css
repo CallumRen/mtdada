@@ -1,0 +1,173 @@
+.mtdada-bottom-dock {
+    --dock-border: var(--cn-stroke);
+    --dock-shadow: var(--shadow-sm);
+    --dock-item-radius: var(--r-full);
+    --mtdada-main-tool-size: calc(var(--space-8) - var(--space-half));
+    gap: var(--space-half);
+    min-width: 0;
+    max-width: 100%;
+    padding: var(--space-1);
+    border: var(--stroke-1) solid var(--dock-border);
+    border-radius: var(--r-full);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    animation: none;
+}
+
+.mtdada-main-toolbar {
+    --mtdada-dock-popover-offset: calc(var(--button-height) + var(--space-4));
+}
+
+.mtdada-main-toolbar > .mtdada-bottom-dock {
+    max-width: min(100%, var(--mtdada-main-toolbar-max-width, 100%));
+}
+
+.mtdada-bottom-dock[data-dock-size="compact"] {
+    --mtdada-main-tool-size: var(--button-height-sm);
+}
+
+.mtdada-bottom-dock :is(.aceternity-dock-command, .aceternity-dock-switch-option) {
+    width: var(--mtdada-main-tool-size);
+    height: var(--mtdada-main-tool-size);
+    border-radius: var(--r-full);
+}
+
+.mtdada-bottom-dock .aceternity-dock-switch {
+    gap: var(--space-half);
+    padding: 0;
+    background: transparent;
+}
+
+.mtdada-bottom-dock .aceternity-dock-switch-option {
+    opacity: 1;
+}
+
+.mtdada-bottom-dock .aceternity-dock-switch-thumb {
+    border-radius: var(--r-full);
+    background: var(--button-tonal-hover-bg);
+    box-shadow: none;
+}
+
+.mtdada-bottom-dock .aceternity-dock-switch-option[aria-checked="true"] {
+    color: var(--cn-text);
+}
+
+.mtdada-bottom-dock .aceternity-dock-switch-option:hover:not([aria-checked="true"]) {
+    background: var(--dock-command-hover);
+}
+
+.mtdada-bottom-dock .aceternity-dock-separator {
+    height: var(--space-4);
+    margin-inline: var(--space-half);
+    background: var(--dock-border);
+}
+
+.mtdada-bottom-dock .aceternity-dock-command:is(:hover:not(:disabled), [aria-expanded="true"]) {
+    background: var(--button-tonal-hover-bg);
+    color: var(--cn-text);
+}
+.mtdada-bottom-dock .aceternity-dock-command[aria-expanded="true"] > span:first-child svg {
+    color: var(--cn-text);
+}
+
+.mtdada-bottom-dock :is(.aceternity-dock-command, .aceternity-dock-switch-option):focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: -2px;
+    box-shadow: none;
+}
+
+.mtdada-bottom-dock .aceternity-dock-command:disabled {
+    opacity: var(--button-disabled-opacity);
+}
+
+.mtdada-toolbar-more-menu {
+    position: absolute;
+    bottom: var(--mtdada-dock-popover-offset);
+    z-index: var(--dock-z-popover);
+    transform: translateX(-50%);
+    width: min(192px, 100%);
+    max-height: calc(100dvh - var(--mtdada-inset-y) - var(--mtdada-dock-popover-offset) - var(--space-3));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+    padding: var(--space-1);
+    border: var(--stroke-1) solid var(--cn-stroke);
+    border-radius: var(--panel-radius);
+    background: var(--mtdada-composer-surface);
+    box-shadow: var(--elevation-overlay);
+    color: var(--cn-text);
+}
+.mtdada-toolbar-more-menu button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--space-8);
+    padding: var(--space-1) var(--space-2);
+    border: 0;
+    border-radius: var(--r-md);
+    background: transparent;
+    color: inherit;
+    text-align: start;
+    font-size: var(--fs-body);
+    cursor: pointer;
+}
+.mtdada-toolbar-more-menu svg {
+    width: var(--space-4);
+    height: var(--space-4);
+    flex-shrink: 0;
+    color: var(--cn-muted);
+    stroke-width: var(--button-icon-stroke);
+}
+.mtdada-toolbar-more-menu button:is(:hover, :focus-visible):not(:disabled) {
+    background: var(--button-tonal-hover-bg);
+}
+.mtdada-toolbar-more-menu button:focus-visible {
+    outline: var(--stroke-2) solid var(--control-focus-ring);
+    outline-offset: -2px;
+}
+.mtdada-toolbar-more-menu button[data-danger]:not(:disabled):is(:hover, :focus-visible),
+.mtdada-toolbar-more-menu button[data-danger]:not(:disabled):is(:hover, :focus-visible) svg {
+    color: var(--button-danger-text);
+}
+.mtdada-toolbar-more-menu button:disabled {
+    cursor: default;
+    opacity: var(--button-disabled-opacity);
+}
+.mtdada-toolbar-more-menu [role="separator"] {
+    border-top: var(--stroke-1) solid var(--cn-stroke);
+    margin: var(--space-1);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .mtdada-toolbar-more-menu {
+        animation: mtdada-main-menu-enter var(--motion-dur-fast) var(--motion-ease-out);
+    }
+    @keyframes mtdada-main-menu-enter {
+        from {
+            opacity: 0;
+            translate: 0 var(--space-1);
+        }
+    }
+}
+
+@media (max-width: 767px) {
+    .mtdada-main-toolbar > .mtdada-bottom-dock {
+        width: min(100%, 19rem);
+        justify-content: space-evenly;
+    }
+}
+
+@media (pointer: coarse) {
+    .mtdada-bottom-dock[data-dock-size] {
+        --mtdada-main-tool-size: max(44px, var(--button-height-lg));
+    }
+    .mtdada-toolbar-more-menu button {
+        min-height: max(44px, var(--button-height-lg));
+    }
+    .mtdada-main-toolbar {
+        --mtdada-dock-popover-offset: calc(var(--button-height-lg) + var(--space-4));
+    }
+}

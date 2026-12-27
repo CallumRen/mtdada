@@ -1,0 +1,5608 @@
+openapi: 3.0.3
+info:
+  title: 马蹄哒哒 (mtdada)
+  version: 1.9.2-lite.1
+  description: 内部版主要接口。路径前缀为 /api。业务 JSON 返回 code、data、msg，code 为 0 表示成功。
+servers:
+- url: /api
+security:
+- sessionCookie: []
+tags:
+- name: meta
+- name: auth
+- name: mtdada
+- name: resources
+- name: tasks
+- name: assets
+- name: models
+- name: admin
+- name: workbench
+- name: feedback
+  description: 用户反馈与管理员收件箱
+- name: integration
+  description: 外部平台事件与消息集成
+- name: pose-library
+  description: 站点姿势库：浏览、选用，管理员导入与图片同步
+paths:
+  /admin/settings/database-backup:
+    get:
+      tags:
+      - admin
+      summary: 读取数据库备份计划与能力
+      description: 仅管理员。data={setting,capability,key,nextRunAt}。默认关闭、每日03点Asia/Shanghai、本地3份、远端7份、5MiB/s、60分钟。key仅含configured/fingerprint/exported，不含恢复私钥。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '403':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - admin
+      summary: 保存数据库备份计划
+      description: 使用revision乐观锁。启用须先生成并导出恢复密钥，验证数据库能力和存储目的地。本地0份只允许使用远端存储；独立密钥留空保留。平台存储仅复用，不修改平台配置。保存返回与GET同形。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabaseBackupSettingRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/settings/database-backup/test-storage:
+    post:
+      tags:
+      - admin
+      summary: 验证备份对象存储读写删除权限
+      description: body.storage沿用备份配置的storage结构。只创建专用命名空间的小型测试对象并回源读取删除；不修改平台存储。
+      responses:
+        '200':
+          description: data={ok:true}
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/database-backups/key:
+    post:
+      tags:
+      - admin
+      summary: 初始化独立数据库备份恢复密钥
+      description: 已有密钥不覆盖。私钥保存在数据目录专用文件，不入数据库、不随备份上传；响应data.key只有指纹与状态。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/database-backups/key/download:
+    get:
+      tags:
+      - admin
+      summary: 下载恢复私钥并登记导出
+      description: 仅管理员，raw text/plain，Cache-Control:no-store。请离线保管；密钥丢失后无法恢复加密备份。
+      responses:
+        '200':
+          description: age X25519 recovery identity
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/database-backups:
+    get:
+      tags:
+      - admin
+      summary: 查看数据库备份记录
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 30
+      responses:
+        '200':
+          description: data={items,nextRunAt}；记录含状态、大小、校验和、时间、可用副本、目的地描述与恢复密钥指纹，不含路径或凭据
+    post:
+      tags:
+      - admin
+      summary: 手动排队创建加密数据库备份
+      description: 单任务，已有排队或执行中任务返回409。受理时冻结存储目的地。单份上限4GiB。将一致数据库快照与已有的.settings-key打包，用独立恢复公钥加密。失败时保留旧成功备份。
+      responses:
+        '202':
+          description: data={backup}，status=queued
+        '400':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/database-backups/{id}/cancel:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    post:
+      tags:
+      - admin
+      summary: 取消排队或执行中的备份
+      description: 排队立即取消；正在执行的任务在租约心跳或传输取消检查时结束。不会删除已有成功备份。
+      responses:
+        '200':
+          description: data={backup}
+  /admin/database-backups/{id}/download:
+    parameters:
+    - name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - admin
+      summary: 下载加密备份
+      description: raw application/octet-stream，no-store。优先当前实例本地密文，否则从记录的历史存储位置回源代理；不返回CDN或签名URL。
+      responses:
+        '200':
+          description: encrypted .zip.age artifact
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/api-logs:
+    get:
+      tags:
+      - admin
+      summary: 分页读取模型请求日志
+      description: 按记录创建时间倒序。支持 UTC 日期范围、用户、模型、渠道、能力、关键词、请求阶段分类和结果筛选。记录可含预览作品的原始像素尺寸。
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 200
+          default: 50
+      - in: query
+        name: recordType
+        schema:
+          type: string
+          enum:
+          - request
+          - download
+          - all
+          default: request
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date
+      - in: query
+        name: userId
+        schema:
+          type: string
+      - in: query
+        name: channelId
+        schema:
+          type: string
+      - in: query
+        name: model
+        schema:
+          type: string
+      - in: query
+        name: capability
+        schema:
+          type: string
+      - in: query
+        name: keyword
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - succeeded
+          - failed
+      responses:
+        '200':
+          description: data 包含 logs、total、page、pageSize。logs 条目中的 mediaWidth 和 mediaHeight 只有在日志、任务与预览资源同属一个用户且宽高完整时才成对返回。protocolPluginId、protocolPluginName、protocolPluginVersion
+            和 protocolProviderId 记录调用时使用的插件包和协议入口。历史记录或无插件的请求省略这些字段。
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/api-logs/{id}:
+    get:
+      tags:
+      - admin
+      summary: 管理员读取单条模型请求详情
+      description: 仅管理员可读。视频 create 根日志提供 generationContent；优先使用请求时白名单快照，旧日志只按可证明属于该次请求的任务输入或请求正文降级。列表和 CSV 不返回生成内容。媒体缺失时 available
+        为 false，不提供外链。
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 请求详情
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      properties:
+                        log:
+                          type: object
+                          properties:
+                            protocolPluginId:
+                              type: string
+                              description: 调用时所用插件包 ID
+                            protocolPluginName:
+                              type: string
+                              description: 调用时所用插件包名称
+                            protocolPluginVersion:
+                              type: string
+                              description: 调用时所用插件包版本
+                            protocolProviderId:
+                              type: string
+                              description: 此次调用使用的包内协议入口 ID
+                            mediaWidth:
+                              type: integer
+                              minimum: 1
+                              description: 预览作品的原始宽度，单位为像素
+                            mediaHeight:
+                              type: integer
+                              minimum: 1
+                              description: 预览作品的原始高度，单位为像素
+                            generationContent:
+                              $ref: '#/components/schemas/APICallGenerationContent'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/api-logs/{id}/references/{refId}/media:
+    get:
+      tags:
+      - admin
+      summary: 管理员读取该次视频请求的原始参考媒体
+      description: 校验管理员、日志用户、引用和资源归属。refId 必须来自该日志生成内容；固定 original，通过后端流返回，不重定向、不返回存储 URL。不接受任何查询参数（包括 url、variant、access）。响应带
+        private,no-store、no-referrer 和 nosniff；支持单段 Range。
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: refId
+        required: true
+        schema:
+          type: string
+      - in: header
+        name: Range
+        schema:
+          type: string
+        description: 例如 bytes=0-1023
+      responses:
+        '200':
+          description: 原始媒体完整字节
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: 原始媒体部分字节
+          headers:
+            Content-Range:
+              schema:
+                type: string
+            Accept-Ranges:
+              schema:
+                type: string
+                enum:
+                - bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '416':
+          description: Range 不满足原始媒体长度
+  /admin/login-logs:
+    get:
+      tags:
+      - admin
+      summary: 管理员分页查询用户登录登出日志
+      description: 按时间倒序，保留用户快照；失败账号脱敏，无密码、验证码或会话凭据。
+      parameters:
+      - in: query
+        name: keyword
+        schema:
+          type: string
+          maxLength: 160
+        description: 用户名、昵称、脱敏账号或用户 ID
+      - in: query
+        name: event
+        schema:
+          type: string
+          enum:
+          - login
+          - logout
+      - in: query
+        name: method
+        schema:
+          type: string
+          enum:
+          - password
+          - email
+          - sms
+          - linuxdo
+          - wechat
+          - oidc
+          - verification
+          - unknown
+      - in: query
+        name: result
+        schema:
+          type: string
+          enum:
+          - success
+          - failed
+      - in: query
+        name: ip
+        schema:
+          type: string
+        description: 精确匹配 IPv4 或 IPv6
+      - in: query
+        name: from
+        schema:
+          type: string
+          format: date-time
+        description: 包含开始时刻，RFC3339
+      - in: query
+        name: to
+        schema:
+          type: string
+          format: date-time
+        description: 包含结束时刻，RFC3339
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功信封 data={logs,total,page,pageSize}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      logs:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/LoginLog'
+                      total:
+                        type: integer
+                      page:
+                        type: integer
+                      pageSize:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /admin/login-logs/{id}:
+    get:
+      tags:
+      - admin
+      summary: 管理员读取单条登录日志详情
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功信封 data.log
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      log:
+                        $ref: '#/components/schemas/LoginLog'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /feedbacks:
+    post:
+      tags:
+      - feedback
+      summary: 提交用户反馈
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackSubmission'
+      responses:
+        '200':
+          description: 成功信封，data 为新建反馈
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/UserFeedback'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /feedbacks/my:
+    get:
+      tags:
+      - feedback
+      summary: 读取当前用户自己的反馈列表
+      responses:
+        '200':
+          description: 成功信封，data 为按创建时间倒序排列的反馈数组
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: '#/components/schemas/UserFeedback'
+        '401':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /feedbacks/attachments:
+    post:
+      tags:
+      - feedback
+      summary: 上传用户反馈图片或视频附件
+      description: 单文件最大 50 MiB；整个 multipart 请求体最大 55 MiB。文件交由现有资源服务保存。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: 成功信封，data 为附件元数据
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/FeedbackAttachment'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /integrations/feishu/events:
+    post:
+      tags:
+      - integration
+      - feedback
+      summary: 接收飞书事件回调
+      description: 校验 verification token；配置 EncryptKey 时同时校验签名。首版只接受明文 text 事件，重复事件按事件 ID 幂等确认。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: URL verification 返回 challenge，普通事件返回接收状态
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /admin/integrations/feishu:
+    get:
+      tags:
+      - integration
+      - admin
+      summary: 读取飞书反馈接入配置
+      responses:
+        '200':
+          description: 成功信封，密钥只返回是否已配置
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/FeishuFeedbackSettings'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - integration
+      - admin
+      summary: 保存飞书反馈接入配置
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeishuFeedbackSettingsInput'
+      responses:
+        '200':
+          description: 成功信封，密钥只返回是否已配置
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/FeishuFeedbackSettings'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/integrations/feishu/digest:
+    post:
+      tags:
+      - integration
+      - feedback
+      - admin
+      summary: 手动发送当日飞书反馈日报
+      description: 同一自然日已发送的日报不会自动重复发送；不确定结果需要管理员核对后再决定是否重试。
+      responses:
+        '200':
+          description: 成功信封，data 为日报投递状态
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/FeishuDigestState'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /admin/feedbacks:
+    get:
+      tags:
+      - feedback
+      - admin
+      summary: 管理员筛选和分页查询反馈
+      parameters:
+      - in: query
+        name: type
+        schema:
+          type: string
+          enum:
+          - all
+          - bug
+          - feature
+          - improvement
+          - other
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - all
+          - pending
+          - processing
+          - resolved
+          - closed
+          - archived
+      - in: query
+        name: keyword
+        schema:
+          type: string
+        description: 匹配标题、正文、用户名或联系方式
+      - in: query
+        name: archived
+        schema:
+          type: boolean
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          default: 20
+        description: 大于 100 时服务端使用默认值 20
+      responses:
+        '200':
+          description: 成功信封，data 含 list、total、page、limit
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/FeedbackListResult'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /admin/feedbacks/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    patch:
+      tags:
+      - feedback
+      - admin
+      summary: 更新反馈状态、答复或归档标志
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FeedbackAdminUpdate'
+      responses:
+        '200':
+          description: 成功信封，data 为更新后的反馈
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      $ref: '#/components/schemas/UserFeedback'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - feedback
+      - admin
+      summary: 删除反馈记录
+      responses:
+        '200':
+          description: 成功信封 data={ok:true}
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      properties:
+                        ok:
+                          type: boolean
+                          enum:
+                          - true
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /admin/feedbacks/{id}/archive:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    post:
+      tags:
+      - feedback
+      - admin
+      summary: 归档反馈
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /admin/feedbacks/{id}/unarchive:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    post:
+      tags:
+      - feedback
+      - admin
+      summary: 取消归档反馈
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /pose-library/poses:
+    get:
+      tags:
+      - pose-library
+      summary: 按姿势分组浏览已启用且已同步的姿势
+      parameters:
+      - in: query
+        name: keyword
+        schema:
+          type: string
+      - in: query
+        name: system
+        schema:
+          type: string
+      - in: query
+        name: category
+        schema:
+          type: string
+      - in: query
+        name: angle
+        schema:
+          type: string
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 60
+          default: 24
+      responses:
+        '200':
+          description: data 含 poses（每个姿势带 items 视角列表）、total、page、pageSize、facets（systems/categories/angles 计数）；不含来源署名
+        '401':
+          $ref: '#/components/responses/Error'
+  /pose-library/items/{id}/thumb:
+    get:
+      tags:
+      - pose-library
+      summary: 读取姿势缩略图（本站数据目录）
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: v
+        schema:
+          type: integer
+        description: 同步版本号，仅用于缓存失效
+      responses:
+        '200':
+          description: 图片字节，Cache-Control private max-age=604800
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /pose-library/items/{id}/image:
+    get:
+      tags:
+      - pose-library
+      summary: 读取姿势原图（本站数据目录）
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: v
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 图片字节
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /pose-library/use:
+    post:
+      tags:
+      - pose-library
+      summary: 把选中的姿势原图复制成当前用户的资源
+      description: 1–16 个条目，按普通上传计入用户每日上传额度与容量；同一用户同一张图重复选用复用已有资源。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - ids
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 16
+                  items:
+                    type: string
+      responses:
+        '200':
+          description: data.items 为 [{itemId,name,angle,category,resource}]，顺序与请求一致
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /admin/pose-library/items:
+    get:
+      tags:
+      - pose-library
+      - admin
+      summary: 姿势库条目、同步统计、来源与按体系汇总（管理员）
+      parameters:
+      - in: query
+        name: keyword
+        schema:
+          type: string
+      - in: query
+        name: source
+        schema:
+          type: string
+      - in: query
+        name: system
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - pending
+          - ready
+          - failed
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          description: data 含 items、total、page、pageSize、stats、sources、systems
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - pose-library
+      - admin
+      summary: 上传一张自建姿势图（管理员）
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              - name
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JPEG/PNG/WebP，最大 20 MiB
+                name:
+                  type: string
+                system:
+                  type: string
+                category:
+                  type: string
+                angle:
+                  type: string
+                code:
+                  type: string
+                  description: 编号相同的图合并为同一姿势的不同视角
+      responses:
+        '200':
+          description: data.item 为新条目
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/pose-library/import:
+    post:
+      tags:
+      - pose-library
+      - admin
+      summary: 导入 ai-pose-gallery-zh 的 pose-zh.json 或 mtdada-pose-library 姿势包（管理员）
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              - systems
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: JSON，最大 16 MiB
+                baseUrl:
+                  type: string
+                  description: 图片来源根地址，相对路径拼在其后
+                systems:
+                  type: string
+                  description: JSON 字符串数组，只导入列出的体系
+      responses:
+        '200':
+          description: data 含 source、format、total、created、updated、skipped、invalid、systems
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/pose-library/sync:
+    post:
+      tags:
+      - pose-library
+      - admin
+      summary: 下载一批待同步条目的图片到本站数据目录（管理员）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                limit:
+                  type: integer
+                  minimum: 1
+                  maximum: 40
+                  default: 12
+                retryFailed:
+                  type: boolean
+                  description: 先把失败条目放回待同步，只在一轮的第一批传入
+      responses:
+        '200':
+          description: data 含 processed、succeeded、failed、failures、stats
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/pose-library/items/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    patch:
+      tags:
+      - pose-library
+      - admin
+      summary: 修改姿势条目（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                system:
+                  type: string
+                category:
+                  type: string
+                angle:
+                  type: string
+                code:
+                  type: string
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: data.item 为更新后的条目
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - pose-library
+      - admin
+      summary: 删除姿势条目及其图片（管理员）
+      responses:
+        '200':
+          description: data={ok:true}
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/pose-library/bulk:
+    post:
+      tags:
+      - pose-library
+      - admin
+      summary: 按条目或体系批量启用、停用、删除、重新同步（管理员）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - enable
+                  - disable
+                  - delete
+                  - resync
+                ids:
+                  type: array
+                  maxItems: 1000
+                  items:
+                    type: string
+                sourceKey:
+                  type: string
+                system:
+                  type: string
+                  description: 不传 ids 时必填
+      responses:
+        '200':
+          description: data={affected}
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/settings/appearance/live2d:
+    post:
+      tags:
+      - admin
+      summary: 导入管理员 Live2D 模型草稿（不自动启用）
+      description: ZIP 最大 128 MiB，最多 256 条目；解压累计 384 MiB，单文件最大 128 MiB。只接受一个 Version 3 model3.json 及 ZIP 内 MOC3、PNG、JSON 引用。启用通过
+        PATCH /admin/settings/appearance 的 mtdada 配置完成。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: 成功信封 data.model 包含 resourceId 和服务端确认的 entry
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      model:
+                        type: object
+                        required:
+                        - resourceId
+                        - entry
+                        properties:
+                          resourceId:
+                            type: string
+                          entry:
+                            type: string
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /admin/settings/appearance/live2d/{id}/{file}:
+    get:
+      tags:
+      - admin
+      summary: 读取模型草稿文件（管理员所有者或当前配置引用）
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: file
+        required: true
+        description: ZIP 内相对路径，可包含多级目录
+        schema:
+          type: string
+      responses:
+        '200':
+          description: JSON、PNG 或 MOC3 文件，非 JSON 信封
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /public/appearance/live2d/{id}/{file}:
+    get:
+      tags:
+      - meta
+      security: []
+      summary: 读取当前启用的 Live2D 模型文件
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: file
+        required: true
+        description: ZIP 内相对路径，可包含多级目录
+        schema:
+          type: string
+      responses:
+        '200':
+          description: JSON、PNG 或 MOC3 文件，非 JSON 信封；停用后拒绝公开读取
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/settings/appearance/avatar-bundles:
+    post:
+      tags:
+      - admin
+      summary: 导入 Agent 状态动画 ZIP 草稿（不自动启用）
+      description: ZIP 最大 128 MiB，解压累计最大 384 MiB、最多 128 个条目；根目录须包含 version 1 的 avatar.json 和其引用的 MP4。上传后需通过 PATCH /admin/settings/appearance
+        配置 avatarBundleResourceId 与 avatarClipStates 才会公开播放。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: 成功信封 data.bundle 包含 resourceId 和已校验 manifest
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      bundle:
+                        type: object
+                        required:
+                        - resourceId
+                        - manifest
+                        properties:
+                          resourceId:
+                            type: string
+                          manifest:
+                            type: object
+                            required:
+                            - version
+                            - width
+                            - height
+                            - clips
+                            properties:
+                              version:
+                                type: integer
+                                enum:
+                                - 1
+                              width:
+                                type: integer
+                                minimum: 1
+                                maximum: 4096
+                              height:
+                                type: integer
+                                minimum: 1
+                                maximum: 4096
+                              clips:
+                                type: object
+                                additionalProperties:
+                                  type: string
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /admin/settings/appearance/avatar/{id}/{file}:
+    get:
+      tags:
+      - admin
+      summary: 预览动画包文件（上传者或当前配置引用的管理员）
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: file
+        required: true
+        description: avatar.json 或 manifest 引用的 MP4 文件名
+        schema:
+          type: string
+      responses:
+        '200':
+          description: JSON 或 MP4 原始内容，支持 MP4 Range 请求
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /public/appearance/avatar/{id}/{file}:
+    get:
+      tags:
+      - meta
+      security: []
+      summary: 读取当前启用的 Agent 动画包文件
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: file
+        required: true
+        description: avatar.json 或 manifest 引用的 MP4 文件名
+        schema:
+          type: string
+      responses:
+        '200':
+          description: JSON 或 MP4 原始内容，支持 Range；停用后拒绝公开读取
+        '400':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /appearance/avatar-bundles:
+    post:
+      tags:
+      - resources
+      summary: 上传个人助手状态动画包
+      description: 活跃登录账号可上传，复用管理员动画 ZIP 格式、128 MiB 上限、账号频率及配额校验，不更新全站外观。
+      requestBody:
+        $ref: '#/paths/~1admin~1settings~1appearance~1avatar-bundles/post/requestBody'
+      responses:
+        '200':
+          $ref: '#/paths/~1admin~1settings~1appearance~1avatar-bundles/post/responses/200'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /appearance/live2d:
+    post:
+      tags:
+      - resources
+      summary: 上传个人助手 Live2D 模型
+      description: 活跃登录账号可上传，复用管理员 Cubism ZIP 格式、128 MiB 上限、账号频率及配额校验，不更新全站外观。
+      requestBody:
+        $ref: '#/paths/~1admin~1settings~1appearance~1live2d/post/requestBody'
+      responses:
+        '200':
+          $ref: '#/paths/~1admin~1settings~1appearance~1live2d/post/responses/200'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /appearance/avatar/{id}/{file}:
+    get:
+      tags:
+      - resources
+      summary: 读取本人上传的助手动画文件
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: file
+        required: true
+        description: avatar.json 或根目录 MP4 文件名
+        schema:
+          type: string
+      responses:
+        '200':
+          description: JSON 或 MP4 原始内容，仅本人可读，Cache-Control 为 private no-store
+        '206':
+          description: MP4 字节范围，包含 Content-Range
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /appearance/live2d/{id}/{file}:
+    get:
+      tags:
+      - resources
+      summary: 读取本人上传的 Live2D 文件
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: file
+        required: true
+        description: ZIP 内规范相对路径，可包含多级目录
+        schema:
+          type: string
+      responses:
+        '200':
+          description: JSON、PNG 或 MOC3 原始内容，仅本人可读，禁止共享缓存
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /tools:
+    get:
+      tags:
+      - mtdada
+      summary: 列出可见且启用的生成工具
+      parameters:
+      - in: query
+        name: scope
+        schema:
+          type: string
+          enum:
+          - public
+          - favorites
+          - custom
+          default: public
+      - in: query
+        name: type
+        schema:
+          type: string
+          enum:
+          - style
+          - motion
+          - nine_grid
+          - effect
+      - in: query
+        name: tag
+        schema:
+          type: string
+      - in: query
+        name: search
+        schema:
+          type: string
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 80
+          default: 20
+      responses:
+        '200':
+          description: 标准信封 data 为 tools（摘要不含 prompt/extraInfo）、totalCount、page、pageSize、hasMore
+        '401':
+          description: 未登录
+    post:
+      tags:
+      - mtdada
+      summary: 创建当前用户的工具
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToolMutation'
+      responses:
+        '200':
+          description: 标准信封 data 为完整工具
+        '400':
+          description: 参数无效或预览资源不符合要求
+        '401':
+          description: 未登录
+  /tools/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    get:
+      tags:
+      - mtdada
+      summary: 查询可见且启用工具的完整详情
+      responses:
+        '200':
+          description: 标准信封 data 为完整工具，包含 prompt 和 extraInfo
+        '404':
+          description: 工具不存在或不可见
+    delete:
+      tags:
+      - mtdada
+      summary: 删除自己的用户工具及关联收藏，不删除预览文件
+      responses:
+        '200':
+          description: '标准信封 data 为 {deleted: true}'
+        '404':
+          description: 工具不存在或不能删除
+  /tools/{id}/favorite:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: integer
+        format: int64
+        minimum: 1
+    post:
+      tags:
+      - mtdada
+      summary: 幂等收藏可见工具
+      responses:
+        '200':
+          description: 标准信封 data 为完整工具和收藏状态
+        '404':
+          description: 工具不存在或不可见
+    delete:
+      tags:
+      - mtdada
+      summary: 幂等取消收藏可见工具
+      responses:
+        '200':
+          description: 标准信封 data 为完整工具和收藏状态
+        '404':
+          description: 工具不存在或不可见
+  /model-catalog:
+    get:
+      tags:
+      - models
+      security:
+      - {}
+      - sessionCookie: []
+      summary: 获取创作端模型目录
+      description: '游客可读取默认用户分组允许的脱敏模型目录与参考价格；登录后按当前账号分组展示。
+
+        无 Cookie 时，X-Mtdada-Expected-User 为空或为 guest 才按游客读取；其他预期身份与携带的无效会话仍执行身份校验。
+
+        目录浏览不授予生成权限，报价、能力筛选和任务接口继续要求登录。
+
+        固定 source=system，channels 直接来自系统渠道下的模型列表，models 为空数组；不反查逻辑模型。
+
+        一级跨渠道按 displayName 分组，二级显示 channelLabel；模型请求仍使用 channelId + modelKey 定位。
+
+        channelLabel 是后台渠道模型创建和更新时配置的渠道展示名，去除首尾空白后最多 80 字，空字符串表示使用所属渠道名称。
+
+        description 是后台渠道模型创建和更新时填写的公开模型描述，去除首尾空白后最多 500 字；空字符串表示未填写。
+
+        displayName 和 icon 用于一级模型菜单，channelLabel 不参与路由、权限或计费。
+
+        渠道级 publicAlias 已废弃；成本配置和成本快照仅供管理端，不包含在本接口及用户报价中。
+
+        '
+      responses:
+        '200':
+          description: 当前启用的模型目录
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    required:
+                    - source
+                    - models
+                    - channels
+                    properties:
+                      source:
+                        type: string
+                        enum:
+                        - system
+                      models:
+                        type: array
+                        items:
+                          type: object
+                      channels:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                            displayName:
+                              type: string
+                            models:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  modelKey:
+                                    type: string
+                                  displayName:
+                                    type: string
+                                  icon:
+                                    type: string
+                                  channelLabel:
+                                    type: string
+                                    maxLength: 80
+                                    default: ''
+                                  textWire:
+                                    type: string
+                                    enum:
+                                    - chat-completion
+                                    - responses
+                                    - claude-api
+                                    description: 仅文本模型。按协议插件的 create.path 识别的请求格式，浏览器据此选择系统代理路径；识别不出时省略。
+                                  tags:
+                                    type: array
+                                    maxItems: 5
+                                    description: 后台模型创建及更新使用同名字段；文字去除首尾空白且不能重复，空数组清除标签，仅用于展示。
+                                    items:
+                                      type: object
+                                      required:
+                                      - text
+                                      - color
+                                      properties:
+                                        text:
+                                          type: string
+                                          minLength: 1
+                                          maxLength: 12
+                                        color:
+                                          type: string
+                                          enum:
+                                          - purple
+                                          - blue
+                                          - green
+                                          - gold
+                                          - orange
+                                          - pink
+                                  description:
+                                    type: string
+                                    maxLength: 500
+                                    default: ''
+        '401':
+          $ref: '#/components/responses/Error'
+  /model-catalog/quote:
+    post:
+      tags:
+      - models
+      summary: 按当前参数预估系统渠道模型费用
+      description: '需要登录会话 Cookie。仅接受启用的系统渠道和模型，采用服务端能力默认值及价格档选择规则。
+
+        不创建任务或账单、不冻结或扣除积分，也不调用模型供应商。
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - channelId
+              - modelKey
+              - intent
+              properties:
+                channelId:
+                  type: string
+                  minLength: 1
+                modelKey:
+                  type: string
+                  minLength: 1
+                  description: 系统渠道中配置的模型键
+                intent:
+                  $ref: '#/components/schemas/ModelRequestIntent'
+      responses:
+        '200':
+          $ref: '#/components/responses/ModelQuote'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /models/{id}/quote:
+    post:
+      tags:
+      - models
+      summary: 按当前参数预估前台模型费用
+      description: '需要登录会话 Cookie。请求正文直接为创作意图，不使用 intent 外层包装。
+
+        服务端按前台模型能力、默认参数、供应线路和价格策略报价，不创建任务、账单或积分冻结。
+
+        '
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+        description: 前台逻辑模型 ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ModelRequestIntent'
+      responses:
+        '200':
+          $ref: '#/components/responses/ModelQuote'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /mtdada-projects:
+    get:
+      tags:
+      - mtdada
+      summary: 当前空间的自由画布列表
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+  /mtdada-projects/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - mtdada
+      summary: 读取当前用户画布内容和 revision
+      responses:
+        '200':
+          description: 信封 data.project 包含完整画布及服务端 revision
+        '304':
+          description: If-None-Match 命中当前 revision，正文为空
+        '404':
+          description: 画布不存在或不属于当前用户
+    delete:
+      tags:
+      - mtdada
+      summary: 显式删除当前用户画布
+      description: 删除后迟到的媒体回写和编辑操作不会重新创建画布；只有新的 create_mtdada operation 可以显式创建同 ID 画布。
+      responses:
+        '200':
+          description: 画布已删除，信封 data.id 返回画布 ID
+        '401':
+          description: 未登录
+        '404':
+          description: 画布不存在或不属于当前用户
+  /mtdada-projects/{id}/sync-status:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - mtdada
+      summary: 读取当前用户画布版本、输入租约及 Agent 占用状态
+      description: 需要登录并拥有画布。仅返回 revision、服务端时间、有效租约和 Agent 控制字段，不返回 token、完整画布或 Agent 对话正文；WebSocket 通知后校验状态，连接正常且无活动 Agent 时每三十秒补偿读取，断线或活动
+        Agent 期间恢复前台两秒、后台十五秒非重叠查询。版本变化后再读取正文。
+      responses:
+        '200':
+          description: 信封 data 含 revision、serverTime、leases 和可空的 agent；每项租约含 nodeId、sessionId、expiresAt，agent 只含 runId、status、cleanupPending
+        '401':
+          description: 未登录
+        '404':
+          description: 画布不存在或不属于当前用户
+  /mtdada-projects/{id}/realtime:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    get:
+      tags:
+      - mtdada
+      summary: 建立画布多窗口光标、拖拽预览与同步通知 WebSocket
+      description: 使用登录 Cookie，校验画布归属和 Origin。welcome 返回 selfId/peers，每个 peer 包含服务端分配的 number（1–64），同一会话在各窗口编号一致且存续期间不变；Redis 模式跨实例分配并续期临时编号。客户端发送世界坐标
+        presence，服务端广播 peer/leave/invalidate/heartbeat。光标与拖拽预览不入库，invalidate 只在事务提交后发送，收到后通过 sync-status 校准。协议细节见画布操作同步专题。
+      responses:
+        '101':
+          description: 已升级到 WebSocket
+        '401':
+          description: 未登录
+        '403':
+          description: 来源不允许
+        '404':
+          description: 画布不存在或不属于当前用户
+        '503':
+          description: 实时服务暂不可用，客户端保留 HTTP 同步
+  /mtdada-projects/{id}/edit-lease:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    post:
+      tags:
+      - mtdada
+      summary: 获取、续期或释放节点文字编辑租约
+      description: 需要登录并拥有画布。服务端有效期 30 秒，实际输入才获取；续期与释放必须携带当前 token。请求最大 2048 字节，每用户每分钟最多 240 次；过期持有者不能影响新持有者。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - action
+              - nodeId
+              - sessionId
+              properties:
+                action:
+                  type: string
+                  enum:
+                  - acquire
+                  - renew
+                  - release
+                nodeId:
+                  type: string
+                  minLength: 1
+                  maxLength: 160
+                sessionId:
+                  type: string
+                  minLength: 1
+                  maxLength: 160
+                token:
+                  type: string
+                  maxLength: 80
+      responses:
+        '200':
+          description: 信封 data 含 serverTime；获取及续期额外返回 lease 和 token，释放不返回 token
+        '400':
+          description: 参数无效
+        '401':
+          description: 未登录
+        '404':
+          description: 画布不存在或不属于当前用户
+        '409':
+          description: reason 为 mtdada_edit_lease_conflict；节点被其他窗口占用或证明已过期
+        '429':
+          description: 请求超过频率限制
+  /mtdada-projects/{id}/operations:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    patch:
+      tags:
+      - mtdada
+      summary: 按对象或字段变更写入画布
+      description: '请求只提交对象级或字段级 operations，不提交整批画布快照。
+
+        create_mtdada 的初始字段通过 patch 提交；空白画布可只提交标题，未关联项目的 projectId 可省略或为 null、空字符串。
+
+        mutationId 是一次请求的幂等身份；响应丢失、断网、刷新或后台重试时必须复用同一个 mutationId 与原始 operations。
+
+        更新、删除和连接操作要求目标存在并通过对象基线校验；同一字段冲突不会覆盖远端修改。
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - mutationId
+              - operations
+              properties:
+                mutationId:
+                  type: string
+                  minLength: 1
+                  maxLength: 160
+                  description: 一次写入请求的幂等身份
+                baseRevision:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                  description: 生成 operations 时已确认的画布 revision，用于诊断和响应
+                editProofs:
+                  type: array
+                  maxItems: 500
+                  description: 本次修改涉及节点的编辑证明，节点不可重复；不计入 mutation 摘要，原请求 receipt 可在租约过期后重放
+                  items:
+                    type: object
+                    required:
+                    - nodeId
+                    - sessionId
+                    - token
+                    properties:
+                      nodeId:
+                        type: string
+                        minLength: 1
+                        maxLength: 160
+                      sessionId:
+                        type: string
+                        minLength: 1
+                        maxLength: 160
+                      token:
+                        type: string
+                        minLength: 1
+                        maxLength: 80
+                operations:
+                  type: array
+                  minItems: 1
+                  maxItems: 500
+                  items:
+                    type: object
+                    required:
+                    - type
+                    additionalProperties: true
+                    description: create_mtdada、create_node、patch_node、remove_node、create_connection、update_connection、remove_connection
+                      或 set_field
+      responses:
+        '200':
+          description: 信封 data.project 返回当前画布摘要，data.mutationId 返回原 mutationId
+        '400':
+          description: 请求、字段、对象基线或素材引用格式不合法；后端 mtdada operations rejected 日志记录失败阶段及安全诊断
+        '401':
+          description: 未登录
+        '404':
+          description: 画布不存在或不属于当前用户，且请求未包含显式 create_mtdada
+        '409':
+          description: 对象并发冲突、同一 mutationId 对应的请求摘要不同或编辑证明失效（reason 为 mtdada_edit_lease_conflict）；原事务不会被覆盖
+        '428':
+          description: 缺少执行所需的对象基线
+  /features:
+    get:
+      tags:
+      - meta
+      summary: 登录用户读取功能开放状态
+      responses:
+        '200':
+          description: data.features 包括布尔值 teamsEnabled（默认 false）、localBridgeEnabled（默认 false）和 creditsEnabled
+  /admin/settings/features:
+    get:
+      tags:
+      - admin
+      summary: 读取功能开关和修改记录
+      responses:
+        '200':
+          description: data.features 包含当前功能开关与更新标记
+    patch:
+      tags:
+      - admin
+      summary: 管理员修改功能开关并记录审计，未提交的字段保持原值
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                teamsEnabled:
+                  type: boolean
+                  default: false
+                localBridgeEnabled:
+                  type: boolean
+                  default: false
+                creditsEnabled:
+                  type: boolean
+                welcomeEnabled:
+                  type: boolean
+                homeHallMode:
+                  type: string
+                  enum:
+                  - inspirations
+                  - discover
+                  - both
+                  default: inspirations
+      responses:
+        '200':
+          description: data.features 为保存后的完整设置，homeHallMode 为 inspirations、discover 或 both
+        '403':
+          $ref: '#/components/responses/Error'
+  /public/home-hall:
+    get:
+      tags:
+      - meta
+      security: []
+      summary: 匿名读取首页灵感大厅与发现广场展示模式
+      responses:
+        '200':
+          description: data={homeHallMode,inspirationSourcesVisible}；homeHallMode 为 inspirations、discover 或 both；Cache-Control
+            为 no-store
+        '500':
+          $ref: '#/components/responses/Error'
+  /public/welcome:
+    get:
+      tags:
+      - meta
+      security: []
+      summary: 读取欢迎页开放状态
+      responses:
+        '200':
+          description: 信封 data 仅包含 welcomeEnabled 布尔值，默认 true；Cache-Control 为 no-store
+        '500':
+          description: 配置读取失败
+  /openapi.yaml:
+    get:
+      tags:
+      - meta
+      security: []
+      summary: 本 OpenAPI 文档
+      responses:
+        '200':
+          description: OpenAPI 3.0 YAML
+          content:
+            application/yaml:
+              schema:
+                type: string
+  /admin/channel-websites:
+    get:
+      tags:
+      - admin
+      summary: 列出系统渠道网站及 Key 分组数量
+      responses:
+        '200':
+          description: 信封 data.websites 数组；每项包含 id、name、baseUrl、apiFormat、proxyUrl、headers、keyCount、createdAt、updatedAt，不包含 Key
+            密钥
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - admin
+      summary: 新建系统渠道网站
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelWebsiteRequest'
+      responses:
+        '200':
+          description: 信封 data.website 为新建网站及 keyCount
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channel-websites/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    patch:
+      tags:
+      - admin
+      summary: 保存网站及共享连接配置
+      description: '提交完整网站字段和原 updatedAt 作为 expectedUpdatedAt；版本过期时整批拒绝。
+
+        同事务同步所属 Key 的连接与公共头，保留每个 Key 的密钥和私有头；连接变化后原目录快照标记 stale。
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/ChannelWebsiteRequest'
+              - type: object
+                required:
+                - expectedUpdatedAt
+      responses:
+        '200':
+          description: 信封 data.website 为更新后的网站及 keyCount
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - admin
+      summary: 删除空网站
+      description: 仅允许删除没有所属 Key 分组的网站。
+      responses:
+        '200':
+          description: 信封 data.ok 为 true
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/catalog-status:
+    get:
+      tags:
+      - admin
+      summary: 查看当前 Key 的最近成功目录快照
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 信封 data 包含 models 字符串数组、可选 readAt 和 stale；从未读取时 models 为空且无 readAt，连接或凭据变化后 stale 为 true
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/models/fetch:
+    post:
+      tags:
+      - admin
+      summary: 读取当前 Key 的上游目录并比较快照
+      description: '仅保存成功完整读取的目录快照，不创建渠道模型；需通过原 models/import 接口确认导入。
+
+        失败、不完整分页或读取期间连接变化均不替换旧快照。连接变化后的首次成功读取重置比较基准。
+
+        '
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 信封 data 包含 models、added、retained、missing 字符串数组，firstRead、baselineReset 布尔值，readAt 和可选 previousReadAt；首次读取或重置时全部模型归入
+            added
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/protocol-suggestion:
+    get:
+      tags:
+      - admin
+      summary: 查询同网站、上游模型与能力的协议建议
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: providerModelKey
+        schema:
+          type: string
+      - in: query
+        name: capability
+        schema:
+          type: string
+          enum:
+          - text
+          - image
+          - video
+      responses:
+        '200':
+          description: 信封 data 包含 source（none、selection、history、conflict 或 invalid）、candidates 数组及可选 protocol、reason、selectedAt；冲突或失效时不自动选协议
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/models/batch-update:
+    post:
+      tags:
+      - admin
+      summary: 同 Key 统一批量修改模型配置
+      description: '仅管理员可用，请求上限 2 MiB、1–100 个模型。按三项版本校验后，将协议、能力模板、积分模板和稀疏修改合并为最终状态再完整校验。
+
+        任一模型失效、归属不符、版本过期或配置不兼容均整批拒绝；模型、价格档、显式协议记忆与审计同事务提交。
+
+        只修改启停时保留现有成本、售价、SKU 和规则。能力模板不选择协议；无类型模型初始化必须明确提交 capability 与 protocol。
+
+        '
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelModelBatchUpdateRequest'
+      responses:
+        '200':
+          description: 信封 data.updated 为修改的模型数量
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channel-models/batch-update:
+    post:
+      tags:
+      - admin
+      summary: 跨 Key 统一批量修改系统模型配置
+      description: 规则同同 Key batch-update；各模型按所属系统渠道的凭据与能力校验，整批原子提交。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelModelBatchUpdateRequest'
+      responses:
+        '200':
+          description: 信封 data.updated 为修改的模型数量
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/duplicate:
+    post:
+      tags:
+      - admin
+      summary: 复制系统渠道
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/models/batch-reprice:
+    post:
+      tags:
+      - admin
+      summary: 批量保存系统渠道模型最终销售价
+      description: '仅管理员可用。接收浏览器计算或手工修改后的最终售价及原始价格版本，不在服务端重算。
+
+        前端按成本/(1−利润率)计算，支持0–6位积分小数四舍五入及重新计算。
+
+        必须提交所选模型全部已启用规格，不改变成本、规格启停或模型启停。
+
+        当前计费方式的价格字段必须完整且不能多余，价格为非负整数微积分，null无效。
+
+        缺少成本/售价配置、重复或失效 ID、越权、超限价格、过期版本或并发版本冲突均整批拒绝。
+
+        '
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - models
+              properties:
+                models:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required:
+                    - modelId
+                    - priceVersion
+                    - priceTiers
+                    properties:
+                      modelId:
+                        type: string
+                        minLength: 1
+                      priceVersion:
+                        type: integer
+                        format: int64
+                        minimum: 1
+                      priceTiers:
+                        type: array
+                        minItems: 1
+                        items:
+                          type: object
+                          required:
+                          - id
+                          - priceVersion
+                          - prices
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                            priceVersion:
+                              type: integer
+                              format: int64
+                              minimum: 1
+                            prices:
+                              type: object
+                              additionalProperties: false
+                              description: 按次/秒仅unit字段；文本Token为输入、输出、缓存命中、缓存写入；视频Token仅输出。必须完整提交对应字段。
+                              properties:
+                                unitPriceMicrocredits:
+                                  type: integer
+                                  format: int64
+                                  minimum: 0
+                                  maximum: 9007199254740991
+                                inputTokenPriceMicrocredits:
+                                  type: integer
+                                  format: int64
+                                  minimum: 0
+                                  maximum: 1000000000000
+                                outputTokenPriceMicrocredits:
+                                  type: integer
+                                  format: int64
+                                  minimum: 0
+                                  maximum: 1000000000000
+                                cachedTokenPriceMicrocredits:
+                                  type: integer
+                                  format: int64
+                                  minimum: 0
+                                  maximum: 1000000000000
+                                cacheWriteTokenPriceMicrocredits:
+                                  type: integer
+                                  format: int64
+                                  minimum: 0
+                                  maximum: 1000000000000
+            example:
+              models:
+              - modelId: MODEL001
+                priceVersion: 4
+                priceTiers:
+                - id: TIER001
+                  priceVersion: 8
+                  prices:
+                    unitPriceMicrocredits: 1370000
+      responses:
+        '200':
+          description: 更新成功，data.updated 为更新的模型数量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      updated:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channels/{id}/models/batch-protocol:
+    post:
+      tags:
+      - admin
+      summary: 批量修改系统渠道模型的调用协议
+      description: '仅管理员可用。兼容原 modelIds + protocol 单协议请求，也接受 groups 分组协议请求；两种格式互斥，最多共 100 个模型，请求上限 32 KiB。
+
+        每组按原能力选择兼容协议，模型不能重复；保留原能力配置与价格档，只按新协议重新规范化并校验。
+
+        任一模型不兼容、已删除或被并发修改时整批拒绝；显式协议记忆与模型同事务更新。
+
+        '
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelModelBatchProtocolRequest'
+      responses:
+        '200':
+          description: 更新成功，data.updated 为更新的模型数量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      updated:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channel-models/batch-protocol:
+    post:
+      tags:
+      - admin
+      summary: 跨系统渠道批量修改模型调用协议
+      description: '仅管理员可用。规则同 `/admin/channels/{id}/models/batch-protocol`，但所选模型可来自不同系统渠道；
+
+        每个模型按所属渠道校验协议鉴权要求，不属于系统渠道或已删除的模型整批拒绝。
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelModelBatchProtocolRequest'
+      responses:
+        '200':
+          description: 更新成功，data.updated 为更新的模型数量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      updated:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/channel-models/batch-reprice:
+    post:
+      tags:
+      - admin
+      summary: 跨系统渠道批量保存模型最终销售价
+      description: '仅管理员可用。请求结构与校验规则同 `/admin/channels/{id}/models/batch-reprice`，
+
+        但所选模型可来自不同系统渠道；不属于系统渠道或已删除的模型整批拒绝。
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - models
+              properties:
+                models:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+      responses:
+        '200':
+          description: 更新成功，data.updated 为更新的模型数量
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      updated:
+                        type: integer
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /auth/profile:
+    get:
+      tags:
+      - auth
+      summary: 当前用户个人信息及安全能力
+      description: 返回 user、hasPassword、emailEnabled、linuxdoEnabled、linuxdoBound、wechatEnabled、wechatBound 和可选 reauthenticatedUntil；个人头像选择覆盖第三方头像。内部密码散列与头像版本字段不返回。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /auth/profile/avatar:
+    put:
+      tags:
+      - auth
+      summary: 保存当前用户头像
+      description: 真实 PNG/JPEG，最大 5 MiB、1600 万像素，居中裁剪并缩小到最大512像素PNG。响应 data.user 包含更新后的头像地址。
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - auth
+      summary: 使用系统默认头像
+      description: 清除本用户头像并保存 default 选择，后续第三方登录仍使用系统头像。返回 data.user。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/profile/avatar/default:
+    post:
+      tags:
+      - auth
+      summary: 选择系统头像
+      description: 保存选择并原子清除自定义图片，返回 data.user。系统头像由共享组件渲染；不接受客户端 URL 或任意图标标识。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - preset
+              properties:
+                preset:
+                  type: string
+                  enum:
+                  - person
+                  - director
+                  - camera
+                  - cat
+                  - rabbit
+                  - robot
+                  - rocket
+                  - sparkles
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/profile/avatar/{userId}:
+    get:
+      tags:
+      - auth
+      summary: 读取当前账号头像 PNG
+      parameters:
+      - name: userId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: v
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 仅当前用户可读，private no-store
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /auth/profile/password:
+    post:
+      tags:
+      - auth
+      summary: 修改或设置本地密码并撤销所有会话
+      description: 已有密码必须校验 currentPassword；纯第三方账号须在当前会话完成5分钟内的已绑定Linux.do或微信重新授权核验。成功返回 data.changed=true 并清除会话 Cookie。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - newPassword
+              properties:
+                currentPassword:
+                  type: string
+                  format: password
+                newPassword:
+                  type: string
+                  format: password
+                  minLength: 8
+                  maxLength: 72
+                  description: 至少8个Unicode字符，UTF-8字节长度不超过72
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/profile/email-code:
+    post:
+      tags:
+      - auth
+      summary: 向新邮箱发送专用验证码
+      description: 验证当前密码或当前会话最近的已绑定Linux.do或微信核验；新地址未被占用且不同于旧地址。返回 ticket、expiresIn=600、retryAfter=60；票据绑定用户/会话/凭据，仅profile_email用途有效。发送失败显式报错。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                currentPassword:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /auth/profile/email:
+    post:
+      tags:
+      - auth
+      summary: 验证新邮箱并更新绑定
+      description: 原子校验邮箱唯一性、消费验证码、更新已验证邮箱并撤销全部会话；清除Cookie。返回changed=true及notificationStatus(sent/failed/not_needed)，failed仅表示已更新后的原邮箱通知失败。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - ticket
+              - emailCode
+              properties:
+                ticket:
+                  type: string
+                emailCode:
+                  type: string
+                  pattern: ^[0-9]{6}$
+                currentPassword:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/profile/linuxdo/start:
+    get:
+      tags:
+      - auth
+      summary: 发起当前账号Linux.do身份重新核验
+      description: OAuth state绑定当前账号和当前会话，回调只接受原绑定subject；不创建账号或新登录会话。授权成功返回/settings?section=profile&reauth=success，失败返回reauth=error。
+      responses:
+        '302':
+          description: 跳转到第三方授权页面
+          headers:
+            Location:
+              schema:
+                type: string
+                format: uri
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/session:
+    get:
+      tags:
+      - auth
+      summary: 当前登录会话
+      description: 登录时 data 包含 user、runtimeLimits、drawingEngine、features 和 referralAvailable（是否显示推广中心入口）。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+  /auth/settings:
+    get:
+      tags:
+      - auth
+      security: []
+      summary: 读取公开登录注册设置
+      description: 公开读取登录注册策略。captcha.provider 为 none、turnstile 或 geetest，仅返回当前验证服务的公开站点密钥或验证 ID，不返回服务端密钥。
+      responses:
+        '200':
+          description: 公开登录注册设置
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      properties:
+                        captcha:
+                          $ref: '#/components/schemas/PublicCaptchaConfig'
+        '500':
+          $ref: '#/components/responses/Error'
+  /auth/login:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 登录并设置会话 Cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - username
+              - password
+              properties:
+                username:
+                  type: string
+                password:
+                  type: string
+                autoRegister:
+                  type: boolean
+                  description: 一体表单提交；账号不存在且允许注册时返回 404 account_not_registered
+                turnstileToken:
+                  type: string
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest:
+                  $ref: '#/components/schemas/GeetestProof'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /auth/register:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 注册并设置会话 Cookie
+      description: 首次创建管理员与公开注册都使用此接口；acceptedTerms 必须为 true。启用人机验证时必须提供当前配置服务的有效证明。发送验证码已用过的证明不能再次用于注册。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - acceptedTerms
+              - password
+              properties:
+                username:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                emailCode:
+                  type: string
+                phone:
+                  type: string
+                smsCode:
+                  type: string
+                ticket:
+                  type: string
+                displayName:
+                  type: string
+                password:
+                  type: string
+                acceptedTerms:
+                  type: boolean
+                referralCode:
+                  type: string
+                turnstileToken:
+                  type: string
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest:
+                  $ref: '#/components/schemas/GeetestProof'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/email-code:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 发送注册邮箱验证码
+      description: 发送前必须通过当前配置的人机验证，保留邮箱域名、注册策略与发送限流。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthEmailCodeRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /auth/password-reset-code:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 发送密码找回邮箱验证码
+      description: 发送前必须通过当前配置的人机验证；成功响应不泄露邮箱是否属于可找回账号。最终重置仍校验邮箱验证码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthEmailCodeRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /auth/password-reset:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 通过邮箱或已验证的手机号重置本地密码并退出所有设备
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+              - type: object
+                required:
+                - email
+                - emailCode
+                - password
+                properties:
+                  email:
+                    type: string
+                    format: email
+                  emailCode:
+                    type: string
+                    writeOnly: true
+                  password:
+                    type: string
+                    writeOnly: true
+              - type: object
+                required:
+                - phone
+                - ticket
+                - smsCode
+                - password
+                properties:
+                  phone:
+                    type: string
+                  ticket:
+                    type: string
+                    writeOnly: true
+                  smsCode:
+                    type: string
+                    writeOnly: true
+                  password:
+                    type: string
+                    writeOnly: true
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/verification:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 请求登录、注册、手机号找回密码或绑定验证码
+      description: login、register、password_reset 在发码前按站点配置校验人机验证。password_reset 仅支持 sms，未知或不符合条件的手机号也返回同形票据。bind 需要登录身份与当前密码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/CaptchaProof'
+              - type: object
+                required:
+                - purpose
+                - method
+                properties:
+                  purpose:
+                    type: string
+                    enum:
+                    - login
+                    - register
+                    - bind
+                    - password_reset
+                  method:
+                    type: string
+                    enum:
+                    - email
+                    - sms
+                    - sms_email
+                  email:
+                    type: string
+                  phone:
+                    type: string
+                  password:
+                    type: string
+                    writeOnly: true
+      responses:
+        '200':
+          description: data={ticket,expiresIn,retryAfter}
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /auth/verification/login:
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 使用短信或邮箱验证码登录
+      description: 验证当前人机验证证明后，原子消费验证码票据并创建登录会话；不得重用发送验证码时的证明。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/CaptchaProof'
+              - type: object
+                required:
+                - ticket
+                properties:
+                  ticket:
+                    type: string
+                  emailCode:
+                    type: string
+                  smsCode:
+                    type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/settings/captcha:
+    get:
+      tags:
+      - admin
+      summary: 读取人机验证服务配置
+      description: 仅管理员。data.setting 返回 provider、siteKey、hasSecretKey、captchaId、hasCaptchaKey、updatedBy、createdAt 和 updatedAt；永不返回
+        secretKey 或 captchaKey。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - admin
+      summary: 更新人机验证服务配置
+      description: 仅管理员。provider 为唯一生效选择。secretKey 和 captchaKey 加密保存，留空保留已保存值；启用时必须具备对应服务的 ID 与密钥。切换服务保留另一服务的已保存凭据。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - provider
+              - siteKey
+              - captchaId
+              properties:
+                provider:
+                  type: string
+                  enum:
+                  - none
+                  - turnstile
+                  - geetest
+                siteKey:
+                  type: string
+                captchaId:
+                  type: string
+                secretKey:
+                  type: string
+                  writeOnly: true
+                  description: Cloudflare Turnstile 密钥；留空保留已保存值
+                captchaKey:
+                  type: string
+                  writeOnly: true
+                  description: 极验第四代验证密钥；留空保留已保存值
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/settings/wechat:
+    get:
+      tags:
+      - admin
+      summary: 读取微信网站应用登录配置
+      description: 仅管理员。data.setting 包含 enabled、appId、hasAppSecret、redirectUrl、updatedAt；不返回密钥。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    patch:
+      tags:
+      - admin
+      summary: 更新微信网站应用登录配置
+      description: AppSecret 加密保存，留空保留；回调使用 HTTPS，路径固定为 /api/auth/wechat/callback。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - enabled
+              - appId
+              - redirectUrl
+              properties:
+                enabled:
+                  type: boolean
+                appId:
+                  type: string
+                appSecret:
+                  type: string
+                  writeOnly: true
+                redirectUrl:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /auth/wechat/start:
+    get:
+      tags:
+      - auth
+      security: []
+      summary: 发起微信网站应用登录
+      parameters:
+      - name: next
+        in: query
+        schema:
+          type: string
+      - name: acceptedTerms
+        in: query
+        schema:
+          type: boolean
+      responses:
+        '302':
+          description: 写入十分钟有效的 Secure HttpOnly 状态 Cookie，跳转微信官方授权页
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/wechat/callback:
+    get:
+      tags:
+      - auth
+      security: []
+      summary: 处理微信授权回调
+      description: 同时验证浏览器 Cookie 与一次性 state；已有身份登录，新身份进入注册补全。绑定和重新核验检查原账号与原会话。Token 不进入浏览器或重定向 URL。
+      parameters:
+      - name: state
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: code
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '302':
+          description: 返回原页面、个人设置或注册补全页；授权失败返回对应入口
+        '400':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/wechat/registration:
+    get:
+      tags:
+      - auth
+      security: []
+      summary: 读取微信首次注册补全信息
+      description: 根据 HttpOnly Cookie 返回 displayName、next、acceptedTerms，不返回注册票据或微信身份标识。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - auth
+      security: []
+      summary: 完成微信注册并登录
+      description: 按本站策略验证联系方式与服务协议；同一事务消费票据和验证码、创建用户和身份。返回 user、next，写入会话 Cookie；无需用户名和密码。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - acceptedTerms
+              properties:
+                acceptedTerms:
+                  type: boolean
+                email:
+                  type: string
+                phone:
+                  type: string
+                ticket:
+                  type: string
+                emailCode:
+                  type: string
+                smsCode:
+                  type: string
+                referralCode:
+                  type: string
+                turnstileToken:
+                  type: string
+                  description: 当前服务为 Turnstile 时必需的一次性令牌
+                geetest:
+                  $ref: '#/components/schemas/GeetestProof'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+    delete:
+      tags:
+      - auth
+      security: []
+      summary: 退出注册补全并清除浏览器票据
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+  /auth/profile/wechat/bind:
+    get:
+      tags:
+      - auth
+      summary: 发起当前登录账号的微信绑定
+      description: state 绑定当前账号与会话。已有绑定或微信属于其他账号时拒绝，不能替换已有身份。
+      responses:
+        '302':
+          description: 写入浏览器状态 Cookie 并跳转微信授权页
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /auth/profile/wechat/start:
+    get:
+      tags:
+      - auth
+      summary: 发起当前账号微信身份重新核验
+      description: 仅接受原绑定身份与原会话。核验有效期五分钟，不创建账号或新登录会话。
+      responses:
+        '302':
+          description: 写入浏览器状态 Cookie 并跳转微信授权页
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /auth/oidc/start:
+    get:
+      tags:
+      - auth
+      security: []
+      summary: 发起 OIDC 登录
+      parameters:
+      - name: next
+        in: query
+        schema:
+          type: string
+      - name: acceptedTerms
+        in: query
+        schema:
+          type: boolean
+      responses:
+        '302':
+          description: 设置一次性状态 Cookie 并重定向到 OIDC 提供方
+        '403':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /auth/oidc/callback:
+    get:
+      tags:
+      - auth
+      security: []
+      summary: 处理 OIDC 授权码回调
+      parameters:
+      - name: state
+        in: query
+        schema:
+          type: string
+      - name: code
+        in: query
+        schema:
+          type: string
+      responses:
+        '302':
+          description: 登录后设置会话 Cookie 并跳转，或返回登录页显示认证错误
+        '400':
+          $ref: '#/components/responses/Error'
+        '429':
+          $ref: '#/components/responses/Error'
+  /resources:
+    get:
+      tags:
+      - resources
+      summary: 当前用户资源列表
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+    post:
+      tags:
+      - resources
+      summary: 上传资源文件
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '403':
+          description: 配额用尽（code=40301, reason=quota_exceeded 或 storage_capacity_exceeded）；账号只读（code=40302, reason=storage_read_only）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /resources/access:
+    post:
+      tags:
+      - resources
+      summary: 批量签发当前用户资源访问描述
+      description: 每项独立返回访问描述或错误。请求 thumbnail 时按 actualVariant 区分缩略图和原件，thumbnail_processing 或 thumbnail_queue_full 表示可在 refreshAt
+        后复查。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 100
+              items:
+                type: object
+                required:
+                - resourceId
+                properties:
+                  resourceId:
+                    type: string
+                  purpose:
+                    type: string
+                    enum:
+                    - display
+                    - copy
+                    - download
+                    - browser-process
+                    - ecommerce-export
+                    default: display
+                  variant:
+                    type: string
+                    enum:
+                    - original
+                    - playback
+                    - thumbnail
+                    default: original
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+  /resources/{id}/file:
+    get:
+      tags:
+      - resources
+      summary: 读取资源二进制（非 JSON 信封）
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: access
+        schema:
+          type: string
+          enum:
+          - '1'
+        description: 仅返回统一访问描述，不返回文件正文。
+      - in: query
+        name: variant
+        schema:
+          type: string
+          enum:
+          - original
+          - playback
+          - thumbnail
+          default: original
+      - in: query
+        name: purpose
+        schema:
+          type: string
+          enum:
+          - display
+          - download
+          - browser-process
+          default: display
+      responses:
+        '200':
+          description: 文件流
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /public/media-parse:
+    get:
+      tags:
+      - workbench
+      security: []
+      summary: 素材解析开关、首页入口、实际单价与可见平台
+      responses:
+        '200':
+          description: data 包含 enabled、home、priceMicrocredits、platforms，不返回连接配置。Cache-Control 为 no-store
+        '500':
+          $ref: '#/components/responses/Error'
+  /workbench/media-parse:
+    post:
+      tags:
+      - workbench
+      summary: 登录后按次解析公开分享链接
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - text
+              - submission
+              - priceMicrocredits
+              properties:
+                text:
+                  type: string
+                  maxLength: 2048
+                  description: 包含单条分享链接的文案
+                submission:
+                  type: string
+                  pattern: ^[a-zA-Z0-9_-]{16,64}$
+                  description: 每次用户主动提交生成的新标识
+                priceMicrocredits:
+                  type: integer
+                  format: int64
+                  minimum: 0
+                  description: 用户确认的单价
+      responses:
+        '200':
+          description: data 含 platform、title、description、author、authorId、items、可选 subtitles、preview 和 chargedMicrocredits。items
+            包含 kind、url、可选 liveUrl。直链仅返回给当前请求。
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '402':
+          description: 通用积分不足
+        '403':
+          description: 工具或平台未开放
+        '409':
+          description: 单价变更或请求标识已受理
+        '429':
+          description: 超过使用限制
+        '502':
+          description: 解析失败，未扣积分
+        '503':
+          $ref: '#/components/responses/Error'
+  /admin/workbench/media-parse:
+    get:
+      tags:
+      - workbench
+      - admin
+      summary: 管理员读取素材解析配置和全部平台
+      responses:
+        '200':
+          description: data 包含 settings、platforms、hasKey、creditsEnabled，不回传密钥
+        '403':
+          $ref: '#/components/responses/Error'
+    put:
+      tags:
+      - workbench
+      - admin
+      summary: 完整保存服务地址、单价、限额、平台和密钥
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - settings
+              properties:
+                settings:
+                  type: object
+                  description: 对应 GET 返回的 settings，含全部平台规则
+                apiKey:
+                  type: string
+                  writeOnly: true
+                  description: 留空保留原密钥
+                clearKey:
+                  type: boolean
+                  description: 清除原密钥
+      responses:
+        '200':
+          description: 已保存
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/workbench/media-parse/test:
+    post:
+      tags:
+      - workbench
+      - admin
+      summary: 访问解析服务的健康检查，不发送密钥
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - endpoint
+              properties:
+                endpoint:
+                  type: string
+                  format: uri
+      responses:
+        '200':
+          description: 健康检查通过
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/workbench/media-parse/logs:
+    get:
+      tags:
+      - workbench
+      - admin
+      summary: 管理员查询今日全站统计及解析明细
+      parameters:
+      - in: query
+        name: page
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - in: query
+        name: user
+        schema:
+          type: string
+      - in: query
+        name: platform
+        schema:
+          type: string
+      - in: query
+        name: status
+        schema:
+          type: string
+          enum:
+          - pending
+          - success
+          - failed
+      responses:
+        '200':
+          description: data 包含 today、succeeded、credits、total、items，每页 20 条
+        '403':
+          $ref: '#/components/responses/Error'
+  /workbench/tools:
+    get:
+      tags:
+      - workbench
+      summary: 获取当前用户可用的工作台工具
+      parameters:
+      - in: query
+        name: kind
+        required: true
+        schema:
+          type: string
+          enum:
+          - image
+          - video
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /workbench/tasks:
+    get:
+      tags:
+      - workbench
+      summary: 查询当前用户的工作台任务
+      parameters:
+      - in: query
+        name: kind
+        required: true
+        schema:
+          type: string
+          enum:
+          - image
+          - video
+      - in: query
+        name: activeOnly
+        schema:
+          type: boolean
+          default: false
+      - in: query
+        name: pageSize
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 50
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - workbench
+      summary: 创建工作台生成任务
+      description: 仅接受模型选择意图、资源 ID、提示词和允许的生成参数；toolId 可选，服务端校验开关、所选工具、资源、模型能力和账单，不接受客户端 providerConfig、密钥或上游 URL。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - kind
+              - prompt
+              - model
+              properties:
+                kind:
+                  type: string
+                  enum:
+                  - image
+                  - video
+                ecommerceProjectId:
+                  type: string
+                  description: 电商工作台提交时关联当前用户的电商项目；服务端校验归属，并对新生成应用电商总开关，图片还需生图开关，视频还需电商视频与原视频开关。
+                toolId:
+                  type: string
+                presetId:
+                  type: string
+                prompt:
+                  type: string
+                  minLength: 1
+                  maxLength: 32000
+                model:
+                  type: string
+                logicalModelId:
+                  type: string
+                channelId:
+                  type: string
+                  description: 系统渠道模型没有 logicalModelId 时提交渠道 ID，二者至少一个
+                batch:
+                  type: object
+                  additionalProperties: false
+                  description: 同一次提交拆出的多个任务共用一个批次 ID，只用于列表分组展示；每个任务仍各自准入和计费。列表项通过 clientContext.batchId/batchIndex/batchCount 返回。
+                  required:
+                  - id
+                  - index
+                  - count
+                  properties:
+                    id:
+                      type: string
+                      pattern: ^[A-Za-z0-9_-]{8,64}$
+                    index:
+                      type: integer
+                      minimum: 0
+                    count:
+                      type: integer
+                      minimum: 1
+                      maximum: 20
+                modelChoice:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    logicalModelId:
+                      type: string
+                    modelName:
+                      type: string
+                workbench:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    kind:
+                      type: string
+                      enum:
+                      - image
+                      - video
+                    toolId:
+                      type: string
+                    presetId:
+                      type: string
+                parameters:
+                  type: object
+                  additionalProperties: false
+                  properties:
+                    size:
+                      type: string
+                    quality:
+                      type: string
+                    imageResolution:
+                      type: string
+                    count:
+                      type: integer
+                      minimum: 1
+                      maximum: 20
+                    seconds:
+                      type: integer
+                      minimum: 1
+                    ratio:
+                      type: string
+                    resolution:
+                      type: string
+                    generateAudio:
+                      type: boolean
+                    watermark:
+                      type: boolean
+                references:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - resourceId
+                    - kind
+                    properties:
+                      resourceId:
+                        type: string
+                      kind:
+                        type: string
+                        enum:
+                        - image
+                        - video
+                        - audio
+                      role:
+                        type: string
+                        enum:
+                        - reference
+                        - first_frame
+                        - last_frame
+                      slotKey:
+                        type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/workbench/tools:
+    get:
+      tags:
+      - workbench
+      - admin
+      summary: 管理工作台工具目录
+      parameters:
+      - in: query
+        name: kind
+        schema:
+          type: string
+          enum:
+          - image
+          - video
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '403':
+          $ref: '#/components/responses/Error'
+  /tasks:
+    get:
+      tags:
+      - tasks
+      summary: 当前空间的生成任务
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+    post:
+      tags:
+      - tasks
+      summary: 创建生成任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTaskRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+  /tasks/{id}/recover-media:
+    post:
+      tags:
+      - tasks
+      summary: 按原任务 ID 重试作品保存，不重新生成或创建计费订单
+      description: 仅当前用户有恢复记录的保存失败任务可重入队；已在队列或运行中时幂等返回。每任务最多手动恢复三次，间隔至少一分钟。已取消、已退款或归属项目不可用时拒绝。
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /tasks/{id}/text-events:
+    get:
+      tags:
+      - tasks
+      summary: 文本任务 SSE
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: after
+        schema:
+          type: integer
+        description: 递增事件游标，不要用任务 ID
+      responses:
+        '200':
+          description: text/event-stream
+  /assets:
+    get:
+      tags:
+      - assets
+      summary: 用户素材库
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+  /assets/batch-delete:
+    post:
+      tags:
+      - assets
+      summary: 批量彻底删除当前用户素材
+      description: 顶层 JSON 数组，整批属于当前空间。个人空间保留现有强制删除语义；团队空间仅所有者可清理已归档、未被使用的素材。有引用不删除整批。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              minItems: 1
+              maxItems: 1000
+              items:
+                type: string
+                minLength: 1
+            example:
+            - asset-1
+            - asset-2
+      responses:
+        '200':
+          description: 成功信封，data.ids 返回本次请求的素材 ID 数组；物理文件清理由后台执行。
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - ids
+                      properties:
+                        ids:
+                          type: array
+                          items:
+                            type: string
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+        '500':
+          $ref: '#/components/responses/Error'
+  /assets/{id}:
+    parameters:
+    - in: path
+      name: id
+      required: true
+      schema:
+        type: string
+    delete:
+      tags:
+      - assets
+      summary: 彻底删除当前用户素材
+      description: 个人空间执行强制删除。团队空间需要所有者权限，已归档且没有引用才可清理。
+      responses:
+        '200':
+          $ref: '#/components/responses/Envelope'
+        '401':
+          $ref: '#/components/responses/Error'
+        '404':
+          $ref: '#/components/responses/Error'
+  /creation-conversations:
+    get:
+      summary: 分页列出当前账号创作历史及永久删除标记
+      parameters:
+      - in: query
+        name: after
+        schema:
+          type: string
+          maxLength: 160
+      - $ref: '#/components/parameters/ExpectedHistoryUser'
+      responses:
+        '200':
+          description: 成功信封 data={items,next}，items 为摘要，ID 升序，每页至多 100 条；next 为空表示结束
+        '401':
+          description: 未登录
+        '403':
+          description: 预期账号与当前登录账号不符
+  /creation-conversations/{id}:
+    get:
+      summary: 读取当前账号创作对话及逐条消息修订
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          maxLength: 160
+      - $ref: '#/components/parameters/ExpectedHistoryUser'
+      responses:
+        '200':
+          description: 成功信封，data 为完整一致性快照
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    enum:
+                    - 0
+                  msg:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CreationHistoryDetail'
+        '401':
+          description: 未登录
+        '404':
+          description: 对话不存在或不属于当前账号
+  /creation-conversations/{id}/sync:
+    post:
+      summary: 按稳定消息 ID 和修订增量保存或永久删除创作历史
+      description: 不覆盖整数组；metadata 与每条消息独立检查修订。成功结果 conflicts 给出采用云端版本的 metadata 或消息 ID；非法输入或资源/任务越权整批回滚。delete 不混合其他修改，不级联删除任务或媒体，旧设备不得复活同
+        ID。
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+          maxLength: 160
+      - $ref: '#/components/parameters/ExpectedHistoryUser'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                metadata:
+                  type: object
+                  required:
+                  - revision
+                  - title
+                  properties:
+                    revision:
+                      type: integer
+                      minimum: 0
+                    title:
+                      type: string
+                      minLength: 1
+                      maxLength: 120
+                    mtdadaId:
+                      type: string
+                      description: 必须属于当前账号
+                messages:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: '#/components/schemas/CreationHistoryMessage'
+                delete:
+                  type: boolean
+                  description: 永久删除标记，可先于首次上传建立
+      responses:
+        '200':
+          description: 成功信封 data 为 CreationHistoryDetail，conflicts 非空表示部分修改冲突；删除过的 ID 返回 deleted=true
+        '400':
+          description: 非法字段、超限、资源/任务/画布越权或资源不可用
+        '401':
+          description: 未登录
+        '403':
+          description: 预期账号与登录账号不符
+        '500':
+          description: 持久化失败，客户端保留本机数据并可重试
+  /admin/request-protocols:
+    get:
+      tags:
+      - admin
+      summary: 列出声明式请求协议及其发行版本和渠道模型绑定
+      description: 仅管理员可用。返回当前插件注册表中的请求协议，包含每个发行版本的 SHA-256 摘要、归档清单以及绑定到对应版本的渠道模型。
+      responses:
+        '200':
+          description: 成功信封 data.protocols 为 RequestProtocolView 列表
+          content:
+            application/json:
+              schema:
+                allOf:
+                - $ref: '#/components/schemas/Envelope'
+                - type: object
+                  properties:
+                    data:
+                      type: object
+                      required:
+                      - protocols
+                      properties:
+                        protocols:
+                          type: array
+                          items:
+                            $ref: '#/components/schemas/RequestProtocolView'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+    post:
+      tags:
+      - admin
+      summary: 校验并发布声明式请求协议新版本
+      description: '仅管理员可用。复用统一声明式插件包（.mtdada-plugin）发行模型：保持稳定 pluginId/providerId，递增 SemVer 主版本号并通过原生 requestReleases 归档旧版本，不覆盖历史包或影响已入队任务。
+
+        expectedSha256 为乐观并发校验字段（新建留空，升级传当前发行包摘要），冲突返回 409。
+
+        '
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishRequestProtocolRequest'
+      responses:
+        '200':
+          description: 成功信封 data.protocol 为新发布的 RequestProtocolView
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
+  /admin/request-protocols/check:
+    post:
+      tags:
+      - admin
+      summary: 离线校验声明式请求协议映射与示例响应解析
+      description: 仅管理员可用。使用生产声明式适配器构造创建/查询/下载请求并解析示例响应，不访问真实供应商、不读取渠道密钥、不创建任务。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RequestProtocolCheck'
+      responses:
+        '200':
+          description: 成功信封 data 为 RequestProtocolCheckResult
+        '400':
+          $ref: '#/components/responses/Error'
+        '401':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: mtdada_session
+  responses:
+    Envelope:
+      description: 业务成功信封
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Envelope'
+    Error:
+      description: 业务失败信封
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    ModelQuote:
+      description: 当前参数对应的费用报价，位于信封 data.quote
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ModelQuoteEnvelope'
+  schemas:
+    DatabaseBackupSettingRequest:
+      type: object
+      required:
+      - enabled
+      - schedule
+      - storage
+      - localKeepCount
+      - remoteKeepCount
+      - maxRateMiB
+      - timeoutMinutes
+      - revision
+      properties:
+        enabled:
+          type: boolean
+        revision:
+          type: string
+        localKeepCount:
+          type: integer
+          minimum: 0
+          maximum: 100
+        remoteKeepCount:
+          type: integer
+          minimum: 1
+          maximum: 100
+        maxRateMiB:
+          type: integer
+          minimum: 1
+          maximum: 100
+        timeoutMinutes:
+          type: integer
+          minimum: 1
+          maximum: 1440
+        schedule:
+          type: object
+          properties:
+            kind:
+              type: string
+              enum:
+              - daily
+              - weekly
+              - interval
+            time:
+              type: string
+              example: 03:00
+            weekday:
+              type: integer
+              minimum: 0
+              maximum: 6
+            intervalHours:
+              type: integer
+              minimum: 1
+              maximum: 720
+            timezone:
+              type: string
+              example: Asia/Shanghai
+        storage:
+          type: object
+          properties:
+            mode:
+              type: string
+              enum:
+              - local
+              - platform
+              - independent
+            independent:
+              type: object
+              properties:
+                provider:
+                  type: string
+                  enum:
+                  - aliyun
+                  - tencent
+                  - qiniu
+                  - volcengine
+                  - s3
+                endpoint:
+                  type: string
+                region:
+                  type: string
+                bucket:
+                  type: string
+                pathPrefix:
+                  type: string
+                accessKeyId:
+                  type: string
+                accessKeySecret:
+                  type: string
+                  writeOnly: true
+                sessionToken:
+                  type: string
+                  writeOnly: true
+                s3Preset:
+                  type: string
+                pathStyle:
+                  type: boolean
+    Envelope:
+      type: object
+      required:
+      - code
+      - msg
+      properties:
+        code:
+          type: integer
+          description: 0 成功；失败时默认等于 HTTP 状态，或 status*100+n 的细分码
+        data: {}
+        msg:
+          type: string
+        reason:
+          type: string
+          description: 仅失败时出现。稳定机器可读原因。
+    APICallGenerationContent:
+      type: object
+      required:
+      - prompt
+      - references
+      - source
+      - incomplete
+      properties:
+        prompt:
+          type: string
+          description: 当次请求提示词；工具引用已展开，图片视频音频编号按各请求数组顺序，敏感地址与凭据已脱敏
+        references:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/APICallGenerationReference'
+        source:
+          type: string
+          enum:
+          - snapshot
+          - task
+          - request
+        incomplete:
+          type: boolean
+        note:
+          type: string
+    LoginLog:
+      type: object
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+          nullable: true
+        username:
+          type: string
+          description: 事件时用户名快照
+        displayName:
+          type: string
+        account:
+          type: string
+          description: 用户名或脱敏的尝试账号
+        event:
+          type: string
+          enum:
+          - login
+          - logout
+        method:
+          type: string
+          enum:
+          - password
+          - email
+          - sms
+          - linuxdo
+          - wechat
+          - oidc
+          - verification
+          - unknown
+        source:
+          type: string
+          enum:
+          - login
+          - registration
+          - logout
+        result:
+          type: string
+          enum:
+          - success
+          - failed
+        ip:
+          type: string
+        userAgent:
+          type: string
+          maxLength: 512
+          description: 客户端自报信息，不作为身份判断依据
+        sessionRef:
+          type: string
+          description: 会话 ID 的单向哈希，仅关联历史事件，不含 Token
+        reason:
+          type: string
+        message:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    FeedbackSubmission:
+      type: object
+      required:
+      - title
+      - content
+      properties:
+        type:
+          type: string
+          enum:
+          - bug
+          - feature
+          - improvement
+          - other
+        title:
+          type: string
+          minLength: 1
+          description: 最多 200 个 UTF-8 字节
+        content:
+          type: string
+          minLength: 1
+          description: 最多 10000 个 UTF-8 字节
+        contact:
+          type: string
+        attachments:
+          type: string
+          description: JSON-encoded array of FeedbackAttachment
+        environment:
+          type: string
+          description: JSON-encoded client environment object
+    UserFeedback:
+      type: object
+      required:
+      - id
+      - userId
+      - userName
+      - userEmail
+      - contact
+      - type
+      - title
+      - content
+      - attachments
+      - environment
+      - status
+      - adminReply
+      - archived
+      - createdAt
+      - updatedAt
+      properties:
+        id:
+          type: string
+        userId:
+          type: string
+        userName:
+          type: string
+        userEmail:
+          type: string
+        contact:
+          type: string
+        type:
+          type: string
+          enum:
+          - bug
+          - feature
+          - improvement
+          - other
+        title:
+          type: string
+          description: 最多 200 个 UTF-8 字节
+        content:
+          type: string
+          description: 最多 10000 个 UTF-8 字节
+        attachments:
+          type: string
+          description: JSON-encoded array of FeedbackAttachment
+        environment:
+          type: string
+          description: JSON-encoded client environment object
+        status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - resolved
+          - closed
+          - archived
+        adminReply:
+          type: string
+        repliedAt:
+          type: string
+          format: date-time
+          nullable: true
+        archived:
+          type: boolean
+        archivedAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    FeedbackAttachment:
+      type: object
+      required:
+      - id
+      - name
+      - type
+      - url
+      - size
+      - mimeType
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - image
+          - video
+        url:
+          type: string
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+        mimeType:
+          type: string
+    FeishuFeedbackSettings:
+      type: object
+      required:
+      - enabled
+      - appId
+      - baseUrl
+      - adminChatId
+      - timezone
+      - digestHour
+      - digestMinute
+      - appSecretSet
+      - verificationTokenSet
+      - encryptKeySet
+      properties:
+        enabled:
+          type: boolean
+        appId:
+          type: string
+        baseUrl:
+          type: string
+          format: uri
+        adminChatId:
+          type: string
+        timezone:
+          type: string
+          example: Asia/Shanghai
+        digestHour:
+          type: integer
+          minimum: 0
+          maximum: 23
+        digestMinute:
+          type: integer
+          minimum: 0
+          maximum: 59
+        appSecretSet:
+          type: boolean
+        verificationTokenSet:
+          type: boolean
+        encryptKeySet:
+          type: boolean
+    FeishuFeedbackSettingsInput:
+      type: object
+      required:
+      - enabled
+      properties:
+        enabled:
+          type: boolean
+        appId:
+          type: string
+        appSecret:
+          type: string
+        verificationToken:
+          type: string
+        encryptKey:
+          type: string
+        baseUrl:
+          type: string
+          format: uri
+        adminChatId:
+          type: string
+        timezone:
+          type: string
+        digestHour:
+          type: integer
+          minimum: 0
+          maximum: 23
+        digestMinute:
+          type: integer
+          minimum: 0
+          maximum: 59
+        clearSecrets:
+          type: boolean
+          default: false
+    FeishuDigestState:
+      type: object
+      required:
+      - date
+      - status
+      - count
+      - attemptedAt
+      properties:
+        date:
+          type: string
+          format: date
+        status:
+          type: string
+          enum:
+          - running
+          - sent
+          - uncertain
+        count:
+          type: integer
+          minimum: 0
+        attemptedAt:
+          type: string
+          format: date-time
+        sentAt:
+          type: string
+          format: date-time
+          nullable: true
+        error:
+          type: string
+    FeedbackListResult:
+      type: object
+      required:
+      - list
+      - total
+      - page
+      - limit
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/UserFeedback'
+        total:
+          type: integer
+          format: int64
+        page:
+          type: integer
+          minimum: 1
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+    FeedbackAdminUpdate:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - pending
+          - processing
+          - resolved
+          - closed
+        adminReply:
+          type: string
+        archived:
+          type: boolean
+    ToolMutation:
+      type: object
+      required:
+      - type
+      - label
+      - prompt
+      properties:
+        type:
+          type: string
+          enum:
+          - style
+          - motion
+          - nine_grid
+          - effect
+        label:
+          type: string
+          description: 名称最多 120 字节
+        prompt:
+          type: string
+          description: 最多 8000 字节，不允许嵌套工具标签
+        visibility:
+          type: string
+          enum:
+          - private
+          - public
+          default: private
+        desc:
+          type: string
+        tag:
+          type: string
+        cover:
+          type: string
+          description: 本人已上传完成的资源 URL，仅限私有工具
+        mediaUrl:
+          type: string
+          description: 本人已上传完成的资源 URL，仅限私有工具
+        extraInfo:
+          type: array
+          items:
+            type: string
+        ratio:
+          type: string
+    ModelRequestIntent:
+      type: object
+      required:
+      - capability
+      properties:
+        capability:
+          type: string
+          enum:
+          - text
+          - image
+          - video
+          - audio
+        operation:
+          type: string
+          description: 可选生成操作，必须符合所选模型的能力合同
+        inputs:
+          type: object
+          description: 按素材类型统计的参考数量，如 image、video、audio；另受所选模型的数量上限约束
+          additionalProperties:
+            type: integer
+            minimum: 0
+            maximum: 128
+        options:
+          type: object
+          description: 当前创作规格；未指定的参数使用服务端默认值
+          additionalProperties: true
+          example:
+            vquality: 720p
+            size: '16:9'
+            videoSeconds: 5
+            videoGenerateAudio: true
+        referenceVideoDurationsMs:
+          type: array
+          description: 仅报价使用；按顺序给出参考视频时长（毫秒），长度必须等于 inputs.video。省略时按 15 秒上限预估。真实任务不读取该字段，按秒计费的参考视频时长由后端实测
+          items:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 3600000
+    ChannelWebsiteRequest:
+      type: object
+      required:
+      - name
+      - baseUrl
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 80
+        baseUrl:
+          type: string
+          format: uri
+        apiFormat:
+          type: string
+          enum:
+          - openai
+          - gemini
+          default: openai
+        proxyUrl:
+          type: string
+          description: 可为空；网站共享代理地址
+        headers:
+          type: array
+          description: 仅允许 Anthropic-Version、OpenAI-Beta（名称不区分大小写）；鉴权和其他私有头只能保存在 Key 分组
+          items:
+            type: object
+            required:
+            - name
+            - value
+            properties:
+              name:
+                type: string
+              value:
+                type: string
+        expectedUpdatedAt:
+          type: string
+          format: date-time
+          description: 更新必填，取自最近读取的网站 updatedAt
+    ChannelModelBatchUpdateRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - models
+      properties:
+        models:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - modelId
+            - priceVersion
+            - capabilityVersion
+            - updatedAt
+            - changes
+            properties:
+              modelId:
+                type: string
+                minLength: 1
+              priceVersion:
+                type: integer
+                format: int64
+                minimum: 0
+              capabilityVersion:
+                type: integer
+                format: int64
+                minimum: 0
+              updatedAt:
+                type: string
+                format: date-time
+              changes:
+                type: object
+                minProperties: 1
+                additionalProperties: false
+                description: 仅提交需要修改的字段；缺省保留原值，不接受 null
+                properties:
+                  capability:
+                    type: string
+                    enum:
+                    - text
+                    - image
+                    - video
+                  protocol:
+                    type: string
+                  protocolRelease:
+                    type: string
+                    description: 目标插件发行版本 SHA-256 摘要；传空串表示切换到当前启用发行版，省略则沿用原行为
+                  displayName:
+                    type: string
+                    maxLength: 160
+                  description:
+                    type: string
+                    maxLength: 500
+                  enabled:
+                    type: boolean
+                  pricingEnabled:
+                    type: boolean
+                    description: 统一切换各价格档的 enabled；停用保留 priceConfigured、金额、成本、SKU 和规则，启用前校验金额完整性
+                  capabilityTemplate:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - capabilityConfig
+                    properties:
+                      protocol:
+                        type: string
+                        deprecated: true
+                        description: 兼容字段，不参与协议选择；仅 changes.protocol 可指定协议
+                      capabilityConfig:
+                        type: object
+                        description: 与模型编辑的 ModelCapabilityConfig 相同，包含 version 及对应 text/image/video 和可选 mediaTransport；最终按目标模型协议完整校验，标量不接受
+                          null
+                  pricingTemplate:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - priceCurrency
+                    - referenceVideoBilling
+                    - priceTiers
+                    properties:
+                      priceCurrency:
+                        type: string
+                        enum:
+                        - credits
+                        - USD
+                        - CNY
+                      referenceVideoBilling:
+                        type: boolean
+                      priceTiers:
+                        type: array
+                        minItems: 1
+                        maxItems: 48
+                        description: 完整替换价格档；与模型编辑的 ChannelModelPriceTierRequest 相同。每档必填 billingMode、priceConfigured、enabled，以及对应计费模式的全部金额字段；缺失金额不能视为免费，所有字段拒绝
+                          null。支持 selector、resolution、videoSeconds、providerModelKey、costPricing、Token 规则、参考视频价和 image_usage 的 imagePricing。
+                        items:
+                          type: object
+                          required:
+                          - billingMode
+                          - priceConfigured
+                          - enabled
+                          properties:
+                            billingMode:
+                              type: string
+                            imagePricing:
+                              $ref: '#/components/schemas/ImagePricing'
+                            priceConfigured:
+                              type: boolean
+                            enabled:
+                              type: boolean
+    ChannelModelBatchProtocolRequest:
+      oneOf:
+      - $ref: '#/components/schemas/ChannelModelProtocolGroup'
+      - type: object
+        additionalProperties: false
+        required:
+        - groups
+        properties:
+          groups:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items:
+              $ref: '#/components/schemas/ChannelModelProtocolGroup'
+    PublicCaptchaConfig:
+      type: object
+      required:
+      - provider
+      properties:
+        provider:
+          type: string
+          enum:
+          - none
+          - turnstile
+          - geetest
+        siteKey:
+          type: string
+          description: 仅当前服务为 Turnstile 时返回
+        captchaId:
+          type: string
+          description: 仅当前服务为极验时返回
+    GeetestProof:
+      type: object
+      description: 极验第四代 getValidate 返回的四个原始字段；服务端按已保存的 captchaId 和密钥二次校验，每个受保护操作都需要独立验证。
+      required:
+      - lot_number
+      - captcha_output
+      - pass_token
+      - gen_time
+      properties:
+        lot_number:
+          type: string
+          maxLength: 128
+        captcha_output:
+          type: string
+          maxLength: 8192
+        pass_token:
+          type: string
+          maxLength: 2048
+        gen_time:
+          type: string
+          maxLength: 20
+    AuthEmailCodeRequest:
+      allOf:
+      - $ref: '#/components/schemas/CaptchaProof'
+      - type: object
+        required:
+        - email
+        properties:
+          email:
+            type: string
+            format: email
+    CaptchaProof:
+      type: object
+      description: 服务端根据配置选择验证方，none 时可省略；不得用另一提供商的证明替代。缺失或无效证明返回 400，服务或网络异常返回 503，均不放行。
+      properties:
+        turnstileToken:
+          type: string
+          maxLength: 4096
+        geetest:
+          $ref: '#/components/schemas/GeetestProof'
+    ErrorEnvelope:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        properties:
+          code:
+            type: integer
+            enum:
+            - 400
+            - 401
+            - 403
+            - 404
+            - 409
+            - 429
+            - 500
+            - 502
+            - 503
+            - 504
+            - 40301
+            - 40302
+            - 40901
+            - 42901
+          data:
+            nullable: true
+          reason:
+            type: string
+            enum:
+            - invalid_argument
+            - unauthorized
+            - forbidden
+            - not_found
+            - conflict
+            - project_name_conflict
+            - skill_version_conflict
+            - failed_precondition
+            - quota_exceeded
+            - storage_capacity_exceeded
+            - agent_history_capacity_exceeded
+            - storage_read_only
+            - rate_limited
+            - unavailable
+            - timeout
+            - internal
+            - bad_gateway
+            - upstream_dns_failed
+            - model_capability_not_supported
+            - model_price_not_configured
+            - model_route_unavailable
+            - provider_request_failed
+            - model_catalog_mismatch
+            - invalid_model_selection
+    CreateTaskRequest:
+      type: object
+      required:
+      - type
+      properties:
+        idempotencyKey:
+          type: string
+          description: 团队提交必须提供的单次操作标识
+        maxChargeMicrocredits:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 团队提交时确认的报价上限
+        projectId:
+          type: string
+        type:
+          type: string
+        operation:
+          type: string
+    CreationHistoryDetail:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        mtdadaId:
+          type: string
+        revision:
+          type: integer
+        metadataRevision:
+          type: integer
+        deleted:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreationHistoryMessage'
+        conflicts:
+          type: array
+          items:
+            type: string
+          description: metadata 或采用云端版本的消息 ID
+    CreationHistoryMessage:
+      type: object
+      required:
+      - id
+      - revision
+      properties:
+        id:
+          type: string
+          maxLength: 160
+        revision:
+          type: integer
+          minimum: 0
+        deleted:
+          type: boolean
+          description: 单条消息删除标记；与非空 data 互斥，永久阻止旧设备复活同 ID
+        data:
+          type: object
+          description: 非删除消息必填，最多 256 KiB。白名单消息字段，媒体仅 resource 键，taskIds 必须属于当前账号；不接收渠道配置或临时 URL
+    RequestProtocolView:
+      type: object
+      required:
+      - id
+      - providerId
+      - version
+      - sha256
+      - source
+      - upstreamKind
+      - readOnly
+      - enabled
+      - updatedAt
+      - manifest
+      - bindings
+      - releases
+      properties:
+        id:
+          type: string
+        providerId:
+          type: string
+        version:
+          type: string
+        sha256:
+          type: string
+        source:
+          type: string
+        upstreamKind:
+          type: string
+          enum:
+          - official
+          - relay
+          default: relay
+        readOnly:
+          type: boolean
+        enabled:
+          type: boolean
+        updatedAt:
+          type: string
+          format: date-time
+        manifest:
+          type: object
+        bindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestProtocolBinding'
+        releases:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestProtocolRelease'
+    PublishRequestProtocolRequest:
+      type: object
+      required:
+      - id
+      - check
+      properties:
+        id:
+          type: string
+          pattern: ^[a-z][a-z0-9-]{0,39}$
+        expectedSha256:
+          type: string
+          description: 当前发行包的 SHA-256；首次发布留空，更新时用于乐观锁校验
+        check:
+          $ref: '#/components/schemas/RequestProtocolCheck'
+        prompt:
+          type: string
+        provider:
+          type: string
+        model:
+          type: string
+        logicalModelId:
+          type: string
+        input:
+          type: object
+          description: 按任务模式传入参数；模型、渠道、协议与计价由服务端重新校验。电商文本阶段的思考意图由后台阶段配置覆盖。
+          properties:
+            mode:
+              type: string
+            textOptions:
+              $ref: '#/components/schemas/MtdadaTextOptions'
+          additionalProperties: true
+    RequestProtocolCheck:
+      type: object
+      required:
+      - manifest
+      - request
+      - phase
+      properties:
+        manifest:
+          type: object
+        request:
+          type: object
+        response:
+          type: object
+        phase:
+          type: string
+          enum:
+          - create
+          - poll
+        taskId:
+          type: string
+    ModelQuoteEnvelope:
+      allOf:
+      - $ref: '#/components/schemas/Envelope'
+      - type: object
+        required:
+        - data
+        properties:
+          code:
+            type: integer
+            enum:
+            - 0
+          data:
+            type: object
+            required:
+            - quote
+            properties:
+              quote:
+                $ref: '#/components/schemas/LogicalModelQuote'
+    APICallGenerationReference:
+      type: object
+      required:
+      - id
+      - kind
+      - label
+      - name
+      - available
+      properties:
+        id:
+          type: string
+          description: 日志内稳定引用标识，不是资源 ID 或画布节点 ID
+        kind:
+          type: string
+          enum:
+          - image
+          - video
+          - audio
+        label:
+          type: string
+          description: 图片1、视频1、音频1 等
+        name:
+          type: string
+          description: 请求时媒体名称，已脱敏
+        role:
+          type: string
+          enum:
+          - reference
+          - first_frame
+          - last_frame
+        available:
+          type: boolean
+        unavailableReason:
+          type: string
+        mediaUrl:
+          type: string
+          description: 仅 available=true 提供的同源管理员媒体路径，不包含外部 URL 或访问凭据
+    ImagePricing:
+      type: object
+      required:
+      - inputPriceMicrocredits
+      - freeInputImages
+      - outputTiers
+      properties:
+        inputPriceMicrocredits:
+          type: integer
+          format: int64
+          minimum: 0
+        freeInputImages:
+          type: integer
+          minimum: 0
+          maximum: 128
+        outputTiers:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            type: object
+            required:
+            - maxPixels
+            - unitPriceMicrocredits
+            properties:
+              maxPixels:
+                type: integer
+                format: int64
+                minimum: 0
+                description: 含边界的递增像素上限；仅最后一档可用 0 表示不限
+              unitPriceMicrocredits:
+                type: integer
+                format: int64
+                minimum: 0
+    ChannelModelProtocolGroup:
+      type: object
+      additionalProperties: false
+      required:
+      - modelIds
+      - protocol
+      properties:
+        modelIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            minLength: 1
+        protocol:
+          type: string
+          minLength: 1
+    RequestProtocolBinding:
+      type: object
+      required:
+      - channelId
+      - modelId
+      - modelKey
+      properties:
+        channelId:
+          type: string
+        modelId:
+          type: string
+        modelKey:
+          type: string
+        protocolRelease:
+          type: string
+          description: 绑定的插件发行包 SHA-256，空串表示跟随当前发行版
+    RequestProtocolRelease:
+      type: object
+      required:
+      - version
+      - sha256
+      - current
+      - manifest
+      - bindings
+      properties:
+        version:
+          type: string
+        sha256:
+          type: string
+        current:
+          type: boolean
+        manifest:
+          type: object
+        bindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/RequestProtocolBinding'
+    MtdadaTextOptions:
+      type: object
+      properties:
+        stream:
+          type: boolean
+        thinkingLevel:
+          $ref: '#/components/schemas/ThinkingRequest'
+    LogicalModelQuote:
+      type: object
+      required:
+      - logicalModelId
+      - billingMode
+      - quantity
+      - amountMicrocredits
+      - estimated
+      properties:
+        logicalModelId:
+          type: string
+          description: 前台逻辑模型 ID；直接查询系统渠道模型时为空字符串
+        billingMode:
+          type: string
+          enum:
+          - fixed_request
+          - per_second
+          - token
+          - image_usage
+        quantity:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 按次为 1，按秒为生成秒数，按 Token 为预留用量（视频含平台预留余量），图片用量模式为最多输出张数
+        amountMicrocredits:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 预估预留微积分，1000000 微积分等于 1 积分；明确配置的免费价格返回 0
+        estimated:
+          type: boolean
+          description: Token 和图片用量计费为 true。图片用量报价金额为预留上限，按实际输入与逐张输出像素结算并退回差额；Token 模式沿用实际用量结算策略
+        imageUsage:
+          type: object
+          required:
+          - inputImages
+          - maxOutputImages
+          properties:
+            inputImages:
+              type: integer
+              format: int64
+              minimum: 0
+            maxOutputImages:
+              type: integer
+              format: int64
+              minimum: 1
+              maximum: 128
+        videoTokenEstimate:
+          $ref: '#/components/schemas/VideoTokenEstimate'
+        referenceVideo:
+          $ref: '#/components/schemas/QuoteReferenceVideo'
+    ThinkingRequest:
+      type: string
+      enum:
+      - ''
+      - auto
+      - deep
+      - false
+      - minimal
+      - low
+      - medium
+      - high
+      - max
+      description: 空串或省略等同 auto（模型默认）；deep 取模型支持的最高非 max 档位。具体档位按实际渠道模型的思考能力归一，不改变计价。
+    VideoTokenEstimate:
+      type: object
+      description: 仅视频 Token 报价返回；将火山公式用量和平台预留余量分开披露
+      required:
+      - formulaTokens
+      - reservedTokens
+      - outputWidth
+      - outputHeight
+      - framesPerSecond
+      - outputSeconds
+      - referenceSeconds
+      - referenceDurationEstimated
+      - dimensionsEstimated
+      - reservationMarginPercent
+      properties:
+        formulaTokens:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 按（参考视频总秒数 + 输出秒数）× 输出宽 × 输出高 × 帧率 / 1024 向上取整；上游最低计费用量可能更高
+        reservedTokens:
+          type: integer
+          format: int64
+          minimum: 1
+          description: 公式用量叠加平台预留余量后向上取整
+        outputWidth:
+          type: integer
+          format: int64
+          minimum: 1
+        outputHeight:
+          type: integer
+          format: int64
+          minimum: 1
+        framesPerSecond:
+          type: integer
+          format: int64
+          minimum: 1
+        outputSeconds:
+          type: integer
+          format: int64
+          minimum: 1
+        referenceSeconds:
+          type: number
+          format: double
+          minimum: 0
+          description: 计入公式的参考视频总秒数；报价仅有参考数量时采用预估时长
+        referenceDurationEstimated:
+          type: boolean
+          description: 参考时长未知、使用预估值时为 true
+        dimensionsEstimated:
+          type: boolean
+          description: 自适应画幅或上游型号无法确定，使用预估像素尺寸时为 true
+        reservationMarginPercent:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 平台预留余量百分比，不属于火山官方计费公式
+    QuoteReferenceVideo:
+      type: object
+      description: 仅按秒或视频 Token 计费的视频请求挂参考视频时返回（按次计费不返回），用于展示“生成 N 秒 + 参考视频 M 秒”的报价构成
+      required:
+      - count
+      - billed
+      - generatedSeconds
+      - referenceSeconds
+      - billedSeconds
+      - estimated
+      properties:
+        count:
+          type: integer
+          minimum: 1
+        billed:
+          type: boolean
+          description: true 表示模型开启参考视频计费，本次按带参考视频价格计入参考视频；false 表示参考视频不计费
+        generatedSeconds:
+          type: integer
+          format: int64
+          minimum: 0
+        referenceSeconds:
+          type: number
+          description: 参考视频总秒数；计费时为计入的秒数，不计费时为已知时长（未知为 0）
+        billedSeconds:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 按秒计费时计入数量的参考视频秒数（向上取整）；Token 计费为 0
+        estimated:
+          type: boolean
+          description: 参考视频时长未知，按 15 秒上限预估
+  parameters:
+    ExpectedHistoryUser:
+      name: X-Mtdada-Expected-User
+      in: header
+      description: 后台同步和媒体迁移使用的预期账号，防止 Cookie 切换后旧请求执行；不替代 Cookie 鉴权
+      schema:
+        type: string
