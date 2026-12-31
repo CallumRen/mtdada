@@ -74,7 +74,7 @@ func TestProbeVideoCodecReadsRealFile(t *testing.T) {
 // 曾被误判可播）落 none 的存量本地视频，启动回填必须重新按 codec 判定——
 // H.264 保持 none（幂等），MPEG-4 触发转码并最终落到 failed/ready 终态。
 func TestBackfillRejudgesLegacyNoneVideos(t *testing.T) {
-	service, db := newProjectAssetLinkTestService(t)
+	service, db := newAppTestService(t)
 	dataDir := t.TempDir()
 	service.dataDir = dataDir
 

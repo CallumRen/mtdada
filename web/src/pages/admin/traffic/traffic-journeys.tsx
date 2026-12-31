@@ -23,12 +23,12 @@ const count = new Intl.NumberFormat("zh-CN");
 const ratio = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const percent = (value: number | null) => (value === null ? "无可用分母" : `${ratio.format(value * 100)}%`);
 const pageLabel = (page: SiteTrafficPage) => (Object.hasOwn(siteTrafficPageLabels, page) ? siteTrafficPageLabels[page] : "未登记页面");
-const funnelKeys = ["inspirations", "open_create", "create", "submit"] as const;
+const funnelKeys = ["mtdada_list", "open_create", "create", "submit"] as const;
 const funnelLabels: Record<FunnelStep["key"], string> = {
-    inspirations: "浏览灵感",
-    open_create: "灵感点击进入创作",
-    create: "创作 PV",
-    submit: "提交任意模式意图",
+    mtdada_list: "画布列表",
+    open_create: "进入创作",
+    create: "创作页",
+    submit: "生成",
 };
 
 export function TrafficJourneys({ data, loading, unavailableValue, partial }: TrafficJourneysProps) {
@@ -106,7 +106,7 @@ export function TrafficJourneys({ data, loading, unavailableValue, partial }: Tr
             render: (value: number) => count.format(value),
         },
         { title: "起点到达率", dataIndex: "rate", align: "center", width: 120, render: percent },
-        { title: "相对上步比例", key: "previousRate", align: "center", width: 128, render: (_, row) => (row.key === "inspirations" ? "起点" : percent(row.previousRate)) },
+        { title: "相对上步比例", key: "previousRate", align: "center", width: 128, render: (_, row) => (row.key === "mtdada_list" ? "起点" : percent(row.previousRate)) },
     ];
 
     return (
@@ -211,11 +211,11 @@ export function TrafficJourneys({ data, loading, unavailableValue, partial }: Tr
                         </span>
                     ) : null}
                 </header>
-                <p className="admin-traffic-ops-help">运营帮助：沿固定四步找到尚未确认衔接的环节，优先核对灵感内容、进入创作入口与提交引导。</p>
+                <p className="admin-traffic-ops-help">运营帮助：沿固定四步找到尚未确认衔接的环节，优先核对画布列表、进入创作入口与提交引导。</p>
                 <p className="admin-traffic-ops-note">严格确认要求接收秒递增；同秒顺序待定不等于永久流失。提交仅为意图，不代表任务、生成或收费成功。</p>
                 <p className="admin-traffic-ops-note">两种比例均按严格确认会话计算：相对漏斗起点、相对上一步；“允许同秒”只表示可能到达。</p>
                 {data && steps[0]?.visits === 0 ? (
-                    <AdminEmpty title="当前范围暂无漏斗起点会话" description="灵感嵌于创作页，没有独立灵感 PV 起点；直接进入创作或使用内嵌灵感不补造完整四步链路。" />
+                    <AdminEmpty title="当前范围暂无漏斗起点会话" description="请选择有画布列表访问记录的时段。" />
                 ) : (
                     <AdminDataTable<FunnelStep>
                         skeletonColumns={5}
@@ -232,8 +232,7 @@ export function TrafficJourneys({ data, loading, unavailableValue, partial }: Tr
                         <ChevronDown className="size-3.5" aria-hidden="true" />
                     </summary>
                     <ul>
-                        <li>只统计所选范围内、同一会话依次到达“浏览灵感 → 灵感点击进入创作 → 创作 PV → 提交任意模式意图”的链路；直接进入创作但没有前置灵感步骤的会话不计入后续步骤。</li>
-                        <li>当前灵感嵌于创作页，没有独立灵感 PV 起点；使用内嵌灵感仅填入创作内容，不新增页面浏览或导航意图，也不补造完整链路。画布独立 Agent 提交当前无采集。</li>
+                        <li>只统计所选范围内、同一会话依次经过“画布列表 → 进入创作 → 创作页 → 生成”的链路。直接进入创作页的会话不计入后续步骤。</li>
                         <li>严格确认要求每一步接收秒严格递增；允许同秒的可能到达会话减去严格确认会话，就是同秒顺序待定。接收顺序不保证等于实际操作顺序，可能到达也不能当作已确认转化。</li>
                         <li>起点到达率为本步严格确认会话／起点会话；相对上步比例为本步严格确认会话／上步严格确认会话。零分母不计算，起点没有上步比例。</li>
                         <li>差距较大的步骤适合优先核对入口与内容承接，但未确认不等于永久流失；时段进行中应待相同截止口径再比较。最后一步是任意创作模式的提交意图，不是成功任务或计费结果。</li>

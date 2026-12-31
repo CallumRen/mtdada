@@ -7,14 +7,13 @@ import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
 import { moveMentionMenuIndex, type MentionMenuDirection } from "@/lib/mtdada/mtdada-mention-menu-navigation";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, ChevronRight, FileText, Folder, Image as ImageIcon, Music2, Pencil, Search, UserRound, Video, Workflow } from "lucide-react";
+import { ArrowLeft, ChevronRight, FileText, Folder, Image as ImageIcon, Music2, Pencil, Search, UserRound, Video } from "lucide-react";
 import { MtdadaNodeType } from "@/types/mtdada";
 import { primeVideoPreviewFrame } from "./mtdada-mention-chips";
 import { pointForOffset } from "./mtdada-mention-editable";
 import { reportResourcePreviewFailure } from "./use-resolved-mtdada-resource-references";
 import { observeMovablePopupAnchor } from "@/lib/movable-popup-anchor";
 
-// 菜单实际宽度放得下多列卡片和侧边大图时用画廊布局；Agent、批量表等窄菜单保持单列列表。
 const GALLERY_MIN_WIDTH = 520;
 const LIST_MAX_HEIGHT = 320;
 const GALLERY_MAX_HEIGHT = 480;
@@ -116,24 +115,16 @@ export function MentionMenu({
     const connectedLabel = labels?.connected ?? t("mtdadaB.mention.mtdadaNodes");
     const mediaLayout = gallery ? "grid" : "list";
     const sections: MentionMenuSection[] = [];
-    if (searching && gallery) {
-        const media = filteredReferences.filter((item) => item.kind !== "skill");
-        const skills = filteredReferences.filter((item) => item.kind === "skill");
-        sections.push({ key: "results", layout: "grid", entries: media.map(referenceEntry) });
-        sections.push({ key: "skills", heading: media.length ? { label: t("mtdadaB.mention.skillLibrary"), count: skills.length } : undefined, layout: "list", entries: skills.map(referenceEntry) });
-    } else if (searching) {
-        sections.push({ key: "results", layout: "list", entries: filteredReferences.map(referenceEntry) });
+    if (searching) {
+        sections.push({ key: "results", layout: mediaLayout, entries: filteredReferences.map(referenceEntry) });
     } else if (category) {
         sections.push({ key: `category:${category}`, layout: mediaLayout, entries: assetReferences.filter((item) => item.category === category).map(referenceEntry) });
     } else {
-        const connectedNodes = connectedReferences.filter((item) => item.kind !== "skill");
-        const skills = connectedReferences.filter((item) => item.kind === "skill");
         const folders = Object.entries(ASSET_CATEGORY_LABELS).flatMap(([value, label]) => {
             const count = assetReferences.filter((item) => item.category === value).length;
             return count ? [folderEntry(value as AssetCategory, label, count)] : [];
         });
-        sections.push({ key: "connected", heading: { label: connectedLabel, count: connectedNodes.length }, layout: mediaLayout, entries: connectedNodes.map(referenceEntry) });
-        sections.push({ key: "skills", heading: { label: t("mtdadaB.mention.skillLibrary"), count: skills.length }, layout: "list", entries: skills.map(referenceEntry) });
+        sections.push({ key: "connected", heading: { label: connectedLabel, count: connectedReferences.length }, layout: mediaLayout, entries: connectedReferences.map(referenceEntry) });
         sections.push({ key: "assets", heading: { label: t("mtdadaB.mention.assetLibrary"), count: assetReferences.length }, layout: "list", entries: folders });
     }
     const visibleSections = sections.filter((section) => section.entries.length);
@@ -338,7 +329,7 @@ function MentionReferenceRow({ reference, active, activeRef, onPointerMove, onSe
         <button
             ref={active ? activeRef : null}
             type="button"
-            className={`mtdada-resource-mention-item ${reference.kind === "skill" ? "is-skill" : ""} ${active ? "is-active" : ""}`}
+            className={`mtdada-resource-mention-item ${active ? "is-active" : ""}`}
             data-asset-kind={reference.assetKind}
             aria-selected={active}
             onPointerDown={select}
@@ -354,17 +345,8 @@ function MentionReferenceRow({ reference, active, activeRef, onPointerMove, onSe
                             {reference.assetKindLabel}
                         </span>
                     ) : null}
-                    {reference.kind === "skill" ? <em>{t("mtdadaB.mention.skill")}</em> : null}
                 </span>
-                {reference.kind === "skill" ? (
-                    <span className="mtdada-resource-mention-meta">
-                        <span>{reference.skill?.description || reference.text || t("mtdadaB.mention.workflowSkill")}</span>
-                        <small>
-                            {reference.skill?.version ? `v${reference.skill.version}` : ""}
-                            {reference.skill?.fileCount ? t("mtdadaB.mention.fileCount", { count: reference.skill.fileCount }) : ""}
-                        </small>
-                    </span>
-                ) : reference.text && reference.text !== reference.title ? (
+                {reference.text && reference.text !== reference.title ? (
                     <span className="mtdada-resource-mention-meta">
                         <span>{reference.text}</span>
                     </span>
@@ -457,15 +439,12 @@ function MentionMenuDetail({ entry, connectedLabel, keyHint }: { entry?: Mention
 function MentionReferenceDetail({ reference, connectedLabel }: { reference: MtdadaResourceReference; connectedLabel: string }) {
     const { t } = useTranslation();
     const [failedUrl, setFailedUrl] = useState("");
-    const imageUrl = reference.kind === "skill" || reference.kind === "text" ? "" : reference.previewUrl || "";
+    const imageUrl = reference.kind === "text" ? "" : reference.previewUrl || "";
     const videoUrl = !imageUrl && reference.kind === "video" ? reference.mediaUrl || "" : "";
     const Icon = referenceFallbackIcon(reference);
     const displayName = referenceDisplayLabel(reference);
-    const source = reference.assetId ? `${t("mtdadaB.mention.assetLibrary")} · ${ASSET_CATEGORY_LABELS[reference.category || "other"]}` : reference.kind === "skill" ? t("mtdadaB.mention.skillLibrary") : connectedLabel;
-    const description =
-        reference.kind === "skill"
-            ? reference.skill?.description || reference.text || t("mtdadaB.mention.workflowSkill")
-            : reference.title && reference.title !== displayName
+    const source = reference.assetId ? `${t("mtdadaB.mention.assetLibrary")} · ${ASSET_CATEGORY_LABELS[reference.category || "other"]}` : connectedLabel;
+    const description = reference.title && reference.title !== displayName
               ? reference.title
               : reference.label && reference.label !== displayName
                 ? reference.label
@@ -499,18 +478,13 @@ function MentionReferenceDetail({ reference, connectedLabel }: { reference: Mtda
             <div className="mtdada-resource-mention-detail-caption">
                 <strong>{displayName}</strong>
                 {description ? <span>{description}</span> : null}
-                <small>
-                    {source}
-                    {reference.skill?.version ? ` · v${reference.skill.version}` : ""}
-                    {reference.skill?.fileCount ? t("mtdadaB.mention.fileCount", { count: reference.skill.fileCount }) : ""}
-                </small>
+                <small>{source}</small>
             </div>
         </>
     );
 }
 
 function referenceFallbackIcon(reference: MtdadaResourceReference) {
-    if (reference.kind === "skill") return Workflow;
     if (reference.sourceType === MtdadaNodeType.Drawing) return Pencil;
     if (reference.kind === "character") return UserRound;
     if (reference.kind === "audio") return Music2;
@@ -526,13 +500,6 @@ export function ReferencePreview({ reference }: { reference: MtdadaResourceRefer
         return <video src={reference.mediaUrl} aria-hidden="true" muted playsInline preload="metadata" className="mtdada-resource-mention-preview is-video" onLoadedMetadata={(event) => primeVideoPreviewFrame(event.currentTarget)} />;
     }
     if (reference.kind === "character" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="mtdada-resource-mention-preview is-character" loading="lazy" decoding="async" />;
-    if (reference.kind === "skill") {
-        return (
-            <span className="mtdada-resource-mention-preview is-skill">
-                <Workflow aria-hidden />
-            </span>
-        );
-    }
     const Icon = referenceFallbackIcon(reference);
     return (
         <span className="mtdada-resource-mention-preview is-fallback">

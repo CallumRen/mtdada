@@ -32,16 +32,15 @@ type SystemChannelExport struct {
 }
 
 type SystemChannelExportChannel struct {
-	WebsiteName       string                     `json:"websiteName,omitempty"`
-	APIFormat         *string                    `json:"apiFormat,omitempty"`
-	MediaTransport    *ReferenceMediaTransport   `json:"mediaTransport,omitempty"`
-	Name              string                     `json:"name"`
-	BaseURL           string                     `json:"baseUrl"`
-	SortOrder         int                        `json:"sortOrder"`
-	Enabled           bool                       `json:"enabled"`
-	ConcurrencyLimit  int                        `json:"concurrencyLimit"`
-	CatalogProviderID string                     `json:"catalogProviderId,omitempty"`
-	Models            []SystemChannelExportModel `json:"models"`
+	WebsiteName      string                     `json:"websiteName,omitempty"`
+	APIFormat        *string                    `json:"apiFormat,omitempty"`
+	MediaTransport   *ReferenceMediaTransport   `json:"mediaTransport,omitempty"`
+	Name             string                     `json:"name"`
+	BaseURL          string                     `json:"baseUrl"`
+	SortOrder        int                        `json:"sortOrder"`
+	Enabled          bool                       `json:"enabled"`
+	ConcurrencyLimit int                        `json:"concurrencyLimit"`
+	Models           []SystemChannelExportModel `json:"models"`
 }
 
 type SystemChannelExportModel struct {
@@ -88,8 +87,8 @@ func (s *Service) ExportSystemChannels(actor *model.User, ids []string) (*System
 			APIFormat:      &channel.APIFormat,
 			MediaTransport: transport,
 			Name:           channel.Name, BaseURL: channel.BaseURL, SortOrder: channel.SortOrder, Enabled: channel.Enabled,
-			ConcurrencyLimit: channel.ConcurrencyLimit, CatalogProviderID: channel.CatalogProviderID,
-			Models: make([]SystemChannelExportModel, 0, len(items)),
+			ConcurrencyLimit: channel.ConcurrencyLimit,
+			Models:           make([]SystemChannelExportModel, 0, len(items)),
 		}
 		if channel.WebsiteID != "" {
 			website, err := s.repo.ChannelWebsite(channel.WebsiteID)
@@ -265,9 +264,6 @@ func (s *Service) importSystemChannel(actor *model.User, imported SystemChannelE
 	channel, err := s.CreateSystemChannel(actor, req)
 	if err != nil {
 		return "", false, err
-	}
-	if provider := strings.TrimSpace(imported.CatalogProviderID); provider != "" {
-		_ = s.repo.UpdateSystemChannelCatalogProvider(channel.ID, provider, time.Now())
 	}
 	return channel.ID, true, nil
 }

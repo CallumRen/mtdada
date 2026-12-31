@@ -10,7 +10,7 @@ import (
 )
 
 func TestUserMtdadaLibraryPageIsBoundedAndScoped(t *testing.T) {
-	service, db := newProjectWorkbenchReadTestService(t)
+	service, db := newAppTestService(t)
 	for index := 0; index < 55; index++ {
 		project := model.MtdadaProject{ID: fmt.Sprintf("mtdada-%02d", index), UserID: "owner", Title: fmt.Sprintf("Title %02d", index), PayloadJSON: `{"nodes":[{"id":"image","type":"image","metadata":{"storageKey":"resource:preview","content":"secret-inline-media","prompt":"secret-prompt"}}],"chatSessions":["secret-chat"]}`}
 		if err := db.Create(&project).Error; err != nil {
@@ -45,7 +45,7 @@ func TestUserMtdadaLibraryPageIsBoundedAndScoped(t *testing.T) {
 }
 
 func TestUserAssetsBatchIsBoundedAndScoped(t *testing.T) {
-	service, db := newProjectWorkbenchReadTestService(t)
+	service, db := newAppTestService(t)
 	for _, owner := range []string{"owner", "other"} {
 		if err := db.Create(&model.Asset{ID: owner, UserID: owner, PayloadJSON: fmt.Sprintf(`{"id":%q}`, owner)}).Error; err != nil {
 			t.Fatal(err)
@@ -75,7 +75,7 @@ func TestUserAssetsBatchIsBoundedAndScoped(t *testing.T) {
 }
 
 func TestUploadedProjectAssetReadPathsReturnWritableDocument(t *testing.T) {
-	service, db := newProjectWorkbenchReadTestService(t)
+	service, db := newAppTestService(t)
 	asset := model.Asset{
 		ID: "uploaded-video", UserID: "owner", Kind: "video", Title: "上传视频",
 		Category: model.AssetCategoryMaterial, Status: model.AssetVersionStatusConfirmed,

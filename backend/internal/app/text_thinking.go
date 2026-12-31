@@ -8,7 +8,6 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -477,8 +476,7 @@ func resolveThinkingLevel(config *TextThinkingConfig, requested string) (string,
 	return best, nil
 }
 
-// textThinkingWire 是本次请求写入思考参数时使用的协议格式。agent 为 true 时取插件的 agent 路径格式。
-func textThinkingWire(ctx context.Context, interfaceType string, agent bool) string {
+func textThinkingWire(ctx context.Context, interfaceType string) string {
 	switch interfaceType {
 	case string(model.ChannelInterfaceChatCompletion):
 		return protocolcontract.TextWireChatCompletion
@@ -488,17 +486,11 @@ func textThinkingWire(ctx context.Context, interfaceType string, agent bool) str
 		return protocolcontract.TextWireClaude
 	}
 	wire := declaredTextWire(ctx, interfaceType)
-	if agent {
-		wire = declaredAgentWire(ctx, interfaceType)
-	}
 	if wire != "" {
 		return wire
 	}
 	if adapter, ok := declarativeProtocolAdapterForContext(ctx, interfaceType); ok {
 		summary := adapter.Metadata().Create
-		if agent {
-			summary = adapter.Metadata().Agent
-		}
 		if isGeminiGenerateContentPath(protocolcontract.OperationPath(summary)) {
 			return thinkingWireGemini
 		}
@@ -530,9 +522,6 @@ func thinkingWireForProtocol(protocol string, registry *protocolcontract.Registr
 	metadata := adapter.Metadata()
 	if metadata.TextWire != "" {
 		return metadata.TextWire
-	}
-	if metadata.AgentWire != "" {
-		return metadata.AgentWire
 	}
 	if isGeminiGenerateContentPath(protocolcontract.OperationPath(metadata.Create)) {
 		return thinkingWireGemini
@@ -727,87 +716,4 @@ func intFromAny(value interface{}) int {
 		return int(number)
 	}
 	return 0
-}
-
-// markAgentReasoningWire 给带思考内容的 Agent 结果记上产生它的协议。思考签名和
-// reasoning_content 只能回传给同一协议，运行中换模型后必须丢弃。
-func markAgentReasoningWire(result map[string]interface{}, wire string) {
-	if result == nil {
-		return
-	}
-	if stringField(result, "reasoning") != "" || len(interfaceSlice(result["reasoningBlocks"])) > 0 {
-		result["reasoningWire"] = wire
-	}
-}
-
-// agentReasoningPassback 是模型步交给 Pi 运行时保存的思考回传内容，随 Pi 的 thinking 块
-// （thinkingSignature 字段）往返，下一步再还原到 canonical assistant 消息上。
-type agentReasoningPassback struct {
-	Wire   string        `json:"wire"`
-	Blocks []interface{} `json:"blocks,omitempty"`
-}
-
-func decodeAgentReasoningPassback(raw string) (agentReasoningPassback, bool) {
-	var passback agentReasoningPassback
-	if !strings.HasPrefix(strings.TrimSpace(raw), "{") || json.Unmarshal([]byte(raw), &passback) != nil || passback.Wire == "" {
-		return agentReasoningPassback{}, false
-	}
-	return passback, true
-}
-
-// canonicalAssistantReasoning 把模型步结果里的思考内容整理成 canonical assistant 消息字段。
-func canonicalAssistantReasoning(message map[string]any, reasoning, wire string, blocks []interface{}) {
-	if wire == "" {
-		return
-	}
-	if wire == protocolcontract.TextWireClaude {
-		if len(blocks) > 0 {
-			message["reasoning_blocks"] = blocks
-			message["reasoning_wire"] = wire
-		}
-		return
-	}
-	if wire == protocolcontract.TextWireChatCompletion && strings.TrimSpace(reasoning) != "" {
-		message["reasoning_content"] = reasoning
-		message["reasoning_wire"] = wire
-	}
-}
-
-// attachCanonicalAgentReasoning 只回传同协议产生的思考内容；Claude 块必须原样带签名。
-// 原始协议内容不能按展示限制截断，整体状态容量仍由已有 checkpoint 边界校验。
-func attachCanonicalAgentReasoning(converted, message map[string]interface{}, claude bool) {
-	wire := stringField(message, "reasoning_wire")
-	if claude {
-		if wire == protocolcontract.TextWireClaude {
-			if blocks := interfaceSlice(message["reasoning_blocks"]); len(blocks) > 0 {
-				converted["reasoning_blocks"] = blocks
-			}
-		}
-		return
-	}
-	if wire == protocolcontract.TextWireChatCompletion {
-		if reasoning := stringField(message, "reasoning_content"); reasoning != "" {
-			converted["reasoning_content"] = reasoning
-		}
-	}
-}
-
-// claudeToolLoopMissingThinking 判断会话是否停在一轮没有 Claude 思考块的工具循环里：
-// 最后一条 user 消息之后存在工具调用，且最近的工具调用消息没有同协议的思考块。
-func claudeToolLoopMissingThinking(source *canonicalAgentRequest) bool {
-	if source == nil {
-		return false
-	}
-	for index := len(source.Messages) - 1; index >= 0; index-- {
-		message := source.Messages[index]
-		switch {
-		case stringField(message, "role") == "user":
-			return false
-		case stringField(message, "type") == "function_call":
-			return true
-		case stringField(message, "role") == "assistant" && len(canonicalAgentToolCalls(message["tool_calls"])) > 0:
-			return stringField(message, "reasoning_wire") != protocolcontract.TextWireClaude || len(interfaceSlice(message["reasoning_blocks"])) == 0
-		}
-	}
-	return false
 }

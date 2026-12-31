@@ -3,7 +3,6 @@ import axios, { AxiosHeaders, type AxiosRequestConfig, type AxiosResponse, type 
 import { translate } from "@/i18n";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { localizedApiErrorMessage } from "@/services/api/error-codes";
-import { workspaceApiPath } from "@/lib/workspace-routes";
 
 export type ApiParams = Record<string, string | string[] | number | number[] | undefined>;
 
@@ -161,7 +160,7 @@ async function sendWithSession<T>(config: AxiosRequestConfig, mode?: "public"): 
     config.signal?.addEventListener?.("abort", abort, { once: true });
     if (snapshot.signal.aborted || config.signal?.aborted) abort();
     try {
-        const response = await apiClient.request<T>({ ...config, url: config.url && workspaceApiPath(config.url, undefined, config.method), headers, signal: controller.signal });
+        const response = await apiClient.request<T>({ ...config, url: config.url && config.url, headers, signal: controller.signal });
         assertCurrentUserSession(snapshot, mode === "public");
         return response;
     } catch (error) {

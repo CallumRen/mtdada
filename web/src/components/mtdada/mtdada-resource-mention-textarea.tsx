@@ -68,7 +68,6 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     actionsRef?: { current: MtdadaResourceMentionTextareaActions | null };
     onSelectReference?: (reference: MtdadaResourceReference, isCurrent?: () => boolean) => MtdadaResourceReference | undefined | Promise<MtdadaResourceReference | undefined>;
     onChange: (value: string) => boolean | void;
-    /** modifier：本次是 ⌘/Ctrl+Enter 触发（调用方可据此区分主次动作，例如 Agent 运行中的排队与插话）。 */
     onSubmit?: (event: { modifier: boolean }) => void;
     containerClassName?: string;
     highlightLabels?: boolean;

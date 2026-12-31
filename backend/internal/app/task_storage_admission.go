@@ -26,9 +26,6 @@ func (s *Service) requireStoredFileCapacityForTask(userID string, taskType strin
 	return s.requireStoredFileCapacityWhileLocked(userID, taskType, policy)
 }
 
-// requireStoredFileCapacityWhileLocked 与上面相同，但调用方必须已经持有 storageMu。
-// sync.Mutex 不可重入；审批改参数的干跑 admission 发生在 DecideCloudAgentApproval
-// 的临界区内，再次加锁会把测试和线上审批一起卡死。
 func (s *Service) requireStoredFileCapacityWhileLocked(userID string, taskType string, policy RuntimePolicySetting) error {
 	if !taskTypeProducesStoredFile(taskType) {
 		return nil

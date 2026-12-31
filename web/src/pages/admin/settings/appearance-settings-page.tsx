@@ -12,7 +12,6 @@ import { App, Button, Tabs, Form, Input } from "antd";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { cloneSkinDefinition, DEFAULT_CLASSIC_SKIN, normalizeSkinDefinition, type SkinDefinition, duplicateSkinDefinition } from "@/lib/skin-themes";
-import { DEFAULT_MTDADA_APPEARANCE, type MtdadaAppearance } from "@/lib/mtdada/agent-appearance";
 import { getAdminAppearance, type AdminAppearance, type AppearanceAssetSlot, resetAdminAppearance, uploadAppearanceAsset, updateAdminAppearance } from "@/services/api/appearance";
 import { normalizeDraftCopy, normalizeSingleLine, hasUnsupportedControlCharacter, validateSkinDrafts, useAppearancePreviews, AppearanceSkeleton, AssetPicker, LogoThemePreview } from "./appearance-settings-parts";
 import { type DraftFiles, FILE_RULES, type ResetState } from "./appearance-settings-parts";
@@ -27,7 +26,6 @@ export default function AppearanceSettingsPage() {
     const [activeTab, setActiveTab] = useState("brand");
     const [setting, setSetting] = useState<AdminAppearance | null>(null);
     const [brandName, setBrandName] = useState("");
-    const [mtdada, setMtdada] = useState<MtdadaAppearance>(DEFAULT_MTDADA_APPEARANCE);
     const [updates, setUpdates] = useState<UpdateAnnouncement>(DEFAULT_UPDATE_ANNOUNCEMENT);
     const [mtdadaUploading, setMtdadaUploading] = useState(false);
     const [brandSlug, setBrandSlug] = useState("");
@@ -43,7 +41,6 @@ export default function AppearanceSettingsPage() {
     const [footerCopyright, setFooterCopyright] = useState("");
     const [icpFilingEnabled, setIcpFilingEnabled] = useState(false);
     const [icpFilingNumber, setIcpFilingNumber] = useState("");
-    const [redeemPurchaseUrl, setRedeemPurchaseUrl] = useState("");
     const [files, setFiles] = useState<DraftFiles>(EMPTY_FILES);
     const [resets, setResets] = useState<ResetState>(EMPTY_RESETS);
     const [loading, setLoading] = useState(true);
@@ -62,7 +59,6 @@ export default function AppearanceSettingsPage() {
     const dirty =
         Boolean(setting) &&
         (JSON.stringify(updates) !== JSON.stringify(normalizeUpdateAnnouncement(setting?.updates)) ||
-            JSON.stringify(mtdada) !== JSON.stringify(setting?.mtdada || DEFAULT_MTDADA_APPEARANCE) ||
             mtdadaUploading ||
             brandName.trim() !== setting?.brandName ||
             brandSlug.trim().toLocaleLowerCase() !== setting?.brandSlug ||
@@ -78,7 +74,6 @@ export default function AppearanceSettingsPage() {
             normalizeSingleLine(footerCopyright) !== setting?.footerCopyright ||
             icpFilingEnabled !== setting?.icpFilingEnabled ||
             normalizeSingleLine(icpFilingNumber) !== setting?.icpFilingNumber ||
-            normalizeSingleLine(redeemPurchaseUrl) !== setting?.redeemPurchaseUrl ||
             Object.values(files).some(Boolean) ||
             Object.values(resets).some(Boolean));
     const blocker = useBlocker(dirty && !saving && !restoring);
@@ -88,7 +83,6 @@ export default function AppearanceSettingsPage() {
         const selectedID = themes.some((theme) => theme.id === value.skinId) ? value.skinId : "classic";
         setSetting({ ...value, skinThemes: themes, skinId: selectedID });
         setBrandName(value.brandName);
-        setMtdada(value.mtdada || DEFAULT_MTDADA_APPEARANCE);
         setUpdates(normalizeUpdateAnnouncement(value.updates));
         setBrandSlug(value.brandSlug);
         setAuthHeroTitle(value.authHeroTitle);
@@ -103,7 +97,6 @@ export default function AppearanceSettingsPage() {
         setFooterCopyright(value.footerCopyright);
         setIcpFilingEnabled(value.icpFilingEnabled);
         setIcpFilingNumber(value.icpFilingNumber);
-        setRedeemPurchaseUrl(value.redeemPurchaseUrl);
         setFiles(EMPTY_FILES);
         setResets(EMPTY_RESETS);
         setLoadError("");
@@ -199,7 +192,6 @@ export default function AppearanceSettingsPage() {
 
     const discardDraft = () => {
         if (!setting || saving || restoring || mtdadaUploading) return;
-        setMtdada(setting.mtdada || DEFAULT_MTDADA_APPEARANCE);
         setUpdates(normalizeUpdateAnnouncement(setting.updates));
         setBrandName(setting.brandName);
         setBrandSlug(setting.brandSlug);
@@ -215,7 +207,6 @@ export default function AppearanceSettingsPage() {
         setFooterCopyright(setting.footerCopyright);
         setIcpFilingEnabled(setting.icpFilingEnabled);
         setIcpFilingNumber(setting.icpFilingNumber);
-        setRedeemPurchaseUrl(setting.redeemPurchaseUrl);
         setFiles(EMPTY_FILES);
         setResets(EMPTY_RESETS);
         Object.values(inputRefs).forEach((ref) => {
@@ -286,7 +277,6 @@ export default function AppearanceSettingsPage() {
         const nextSeoKeywords = normalizeSingleLine(seoKeywords);
         const nextFooterCopyright = normalizeSingleLine(footerCopyright);
         const nextIcpFilingNumber = normalizeSingleLine(icpFilingNumber);
-        const nextRedeemPurchaseUrl = normalizeSingleLine(redeemPurchaseUrl);
         if (!nextBrandName || Array.from(nextBrandName).length > 40) {
             setActiveTab("brand");
             message.error("品牌名称必须为 1 到 40 个字符");
@@ -325,16 +315,6 @@ export default function AppearanceSettingsPage() {
             message.error("显示备案号前请先填写备案号");
             return;
         }
-        if (nextRedeemPurchaseUrl) {
-            try {
-                const parsed = new URL(nextRedeemPurchaseUrl);
-                if (parsed.protocol !== "https:" || !parsed.host) throw new Error("invalid");
-            } catch {
-                setActiveTab("footer");
-                message.error("兑换码购买链接必须是有效的 HTTPS 地址");
-                return;
-            }
-        }
         const skinError = validateSkinDrafts(skinThemes, skinId);
         if (skinError) {
             setActiveTab("skins");
@@ -358,7 +338,6 @@ export default function AppearanceSettingsPage() {
                 ids[slot] = resource.id;
             }
             const updated = await updateAdminAppearance({
-                mtdada,
                 updates,
                 brandName: nextBrandName,
                 brandSlug: nextBrandSlug,
@@ -378,7 +357,6 @@ export default function AppearanceSettingsPage() {
                 footerCopyright: nextFooterCopyright,
                 icpFilingEnabled,
                 icpFilingNumber: nextIcpFilingNumber,
-                redeemPurchaseUrl: nextRedeemPurchaseUrl,
             });
             applySetting(updated);
             commitPublicAppearance(updated.public);
@@ -469,7 +447,7 @@ export default function AppearanceSettingsPage() {
                                     <strong>{dirty ? "站点配置有调整待保存" : "站点及外观已与服务端同步"}</strong>
                                     <AdminStatusBadge label={dirty ? "尚未生效" : "服务端当前值"} tone={dirty ? "warning" : "neutral"} />
                                 </div>
-                                <p>{dirty ? "切换分类保留草稿；保存修改会一次应用品牌、登录页、更新公告、SEO、备案和皮肤调整。" : "按分类管理站点配置；欢迎页开关独立即时保存，其余修改统一保存。"}</p>
+                                <p>{dirty ? "切换分类保留草稿；保存修改会一次应用品牌、登录页、更新公告、SEO、备案和皮肤调整。" : "可按分类调整站点配置，点击“保存修改”后统一生效。"}</p>
                             </div>
                         </div>
                         <div className="admin-appearance-command-actions">
@@ -687,7 +665,7 @@ export default function AppearanceSettingsPage() {
                                                     <Input value={seoTitle} maxLength={70} showCount placeholder={draftBrandName} onChange={(event) => setSeoTitle(event.target.value)} />
                                                 </Form.Item>
                                                 <Form.Item label="SEO 关键词" extra="以逗号分隔；Google 不使用该标签排名，仍可供其他工具读取。">
-                                                    <Input value={seoKeywords} maxLength={300} showCount placeholder="AI 影视, AI 短剧, 创作工作台" onChange={(event) => setSeoKeywords(event.target.value)} />
+                                                    <Input value={seoKeywords} maxLength={300} showCount placeholder="AI 图片, AI 视频, 创作工作台" onChange={(event) => setSeoKeywords(event.target.value)} />
                                                 </Form.Item>
                                             </div>
                                             <Form.Item label="SEO 描述" extra="建议用一到两句话准确概括站点，避免重复堆砌关键词；留空时自动生成品牌描述。">
@@ -696,7 +674,7 @@ export default function AppearanceSettingsPage() {
                                                     maxLength={200}
                                                     showCount
                                                     autoSize={{ minRows: 3, maxRows: 5 }}
-                                                    placeholder={`${draftBrandName}，面向 AI 影视与短剧创作的工作台。`}
+                                                    placeholder={`${draftBrandName}，面向 AI 图片与视频创作的工作台。`}
                                                     onChange={(event) => setSeoDescription(event.target.value)}
                                                 />
                                             </Form.Item>

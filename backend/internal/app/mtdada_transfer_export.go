@@ -62,9 +62,9 @@ func transferClaim() (string, error) {
 	return hex.EncodeToString(raw), nil
 }
 
-func (s *Service) CreateMtdadaTransferExport(userID string, req MtdadaTransferExportRequest, teamID ...string) (MtdadaTransferExportResponse, error) {
+func (s *Service) CreateMtdadaTransferExport(userID string, req MtdadaTransferExportRequest) (MtdadaTransferExportResponse, error) {
 	var result MtdadaTransferExportResponse
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return result, err
 	}
@@ -192,8 +192,8 @@ func (s *Service) CreateMtdadaTransferExport(userID string, req MtdadaTransferEx
 	return result, nil
 }
 
-func (s *Service) WriteMtdadaTransferExport(userID, id string, writer io.Writer, teamID ...string) error {
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+func (s *Service) WriteMtdadaTransferExport(userID, id string, writer io.Writer) error {
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return err
 	}
@@ -231,16 +231,16 @@ func (s *Service) WriteMtdadaTransferExport(userID, id string, writer io.Writer,
 	})
 }
 
-func (s *Service) CloseMtdadaTransferExport(userID, id string, teamID ...string) error {
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+func (s *Service) CloseMtdadaTransferExport(userID, id string) error {
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return err
 	}
 	return scope.write(s.repo, func(tx *repository.Repository) error { return tx.DisableMtdadaTransferExport(scope.ownerKey, id) })
 }
 
-func (s *Service) MtdadaTransferExports(userID string, teamID ...string) ([]MtdadaTransferExportResponse, error) {
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+func (s *Service) MtdadaTransferExports(userID string) ([]MtdadaTransferExportResponse, error) {
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return nil, err
 	}

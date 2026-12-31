@@ -1,10 +1,6 @@
-import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
-import { useMtdadaTransferAccess } from "@/hooks/use-mtdada-transfer-access";
 import { MtdadaWorkspacePanel } from "@/components/mtdada/mtdada-workspace-panel";
 import { MtdadaGestureRenderWindow } from "./mtdada-gesture-render-window";
 import { MtdadaNodeResizeMotionProvider } from "@/components/mtdada/mtdada-node-resize-motion";
-import "@/lib/plugins/builtin/ai-art-critique";
-import "@/lib/plugins/builtin/media-conversion";
 import { useMtdadaImageLayerGroups } from "./use-mtdada-image-layer-groups";
 import { useMtdadaImageLayerMaterials } from "./use-mtdada-image-layer-materials";
 import { isMtdadaNodeGenerating } from "@/lib/mtdada/mtdada-node-task-state";
@@ -21,7 +17,7 @@ import { mtdadaAssetHandoffIds } from "@/lib/mtdada/mtdada-asset-handoff";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createMtdadaGenerationLiveProjectAdapter, registerMtdadaGenerationLiveProject } from "@/services/mtdada-generation-consumer";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
+import { getResource, getResourceAccess, resolveResourceAccessURL, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
 import { imageMetadata } from "@/lib/mtdada/mtdada-generation-task-sync";
 import copyToClipboard from "copy-to-clipboard";
@@ -45,10 +41,6 @@ import { getNodeSpec } from "@/constant/mtdada";
 import { MtdadaConfigComposer } from "@/components/mtdada/mtdada-config-composer";
 import { MtdadaConfigNodePanel } from "@/components/mtdada/mtdada-config-node-panel";
 import { MtdadaActiveTaskPanel } from "@/components/mtdada/mtdada-active-task-panel";
-import { MtdadaDramaSidebar } from "@/components/mtdada/mtdada-drama-sidebar";
-import { MtdadaDramaAdoptModal } from "@/components/mtdada/mtdada-drama-adopt-modal";
-import { mtdadaStoryboardToDramaSource } from "@/lib/mtdada/drama-mtdada-projection";
-import { MtdadaProjectAssetModal } from "@/components/mtdada/mtdada-project-asset-modal";
 import { MtdadaCharacterLibraryModal } from "@/components/mtdada/mtdada-character-library-modal";
 import { MtdadaPoseLibraryModal } from "@/components/mtdada/mtdada-pose-library-modal";
 import { MtdadaCharacterReferenceNodeContent } from "@/components/mtdada/mtdada-character-reference-node";
@@ -80,16 +72,14 @@ import { handleListGenerate } from "./list-mode-generator";
 import { MtdadaToolbar } from "@/components/mtdada/mtdada-toolbar";
 import { useMtdadaCreateCommands } from "@/components/mtdada/use-mtdada-create-commands";
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/mtdada/asset-picker-modal";
-import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
+import { listCharacters, type ProjectAsset } from "@/services/api/projects";
 import { MtdadaZoomControls } from "@/components/mtdada/mtdada-zoom-controls";
 import { MtdadaEmptyViewportNotice } from "@/components/mtdada/mtdada-empty-viewport-notice";
-import { persistMtdadaAgentCameraFollow, readMtdadaAgentCameraFollow } from "@/lib/mtdada/mtdada-agent-camera-follow";
 import { MtdadaShareModal } from "@/components/mtdada/mtdada-share-modal";
 import { MtdadaScriptEditor, MtdadaScriptNodeContent } from "@/components/mtdada/mtdada-script-node";
 import { StoryboardAssetPickerModal } from "@/components/mtdada/storyboard-asset-picker-modal";
 import { bindingForConnectedNode, replaceStoryboardRowAssets, storyboardRowReferenceNodeIds } from "@/lib/mtdada/mtdada-storyboard-materializer";
 import { normalizeStoryboardAssetBindings } from "@/lib/mtdada/mtdada-storyboard-assets";
-import { normalizeAssetCategory } from "@/lib/asset-category";
 import { MtdadaBatchTableNodeContent } from "@/components/mtdada/mtdada-batch-table-node";
 import { BatchGenerationSettingsDialog } from "@/components/mtdada/batch-generation-settings-dialog";
 import { promoteLegacyBatchTableSize } from "@/lib/mtdada/mtdada-batch-table";
@@ -106,7 +96,6 @@ import { mtdadaReferenceCycleNodeIds, mtdadaResourceMentionConfigId, mtdadaResou
 import { writeMtdadaNodePrompt } from "@/lib/mtdada/mtdada-node-prompt";
 import {
     applyMtdadaConnectionPromptSync,
-    buildMtdadaAgentMentionReferences,
     mtdadaResourceMentionToken,
     buildMtdadaNodeMentionReferenceMap,
     buildMtdadaResourceReferences,
@@ -116,21 +105,14 @@ import {
     replaceMtdadaReferenceMentions,
     type MtdadaResourceReference,
 } from "@/lib/mtdada/mtdada-resource-references";
-import { buildImageToPrevisAgentPrompt, buildImageToPrevisDisplayText } from "@/lib/mtdada/image-to-previs-agent";
-import type { CloudAgentMessagePresentation } from "@/services/cloud-agent-conversations";
 import { MtdadaConnectionCreateMenu, MtdadaNodePanelOverlay } from "@/components/mtdada/mtdada-workspace-overlays";
 import { MtdadaOverlayLayerContainer, MtdadaOverlayLayerProvider } from "@/components/mtdada/mtdada-overlay-layer";
 import { MtdadaLeaferGraphicsLayer } from "@/components/mtdada/mtdada-leafer-graphics-layer";
 import {
-    MtdadaDramaEmptyState,
     MtdadaFreeformEmptyState,
-    MtdadaLinkedProjectEmptyState,
-    MtdadaShortDramaEmptyState,
-    MtdadaShortDramaGuide,
     MtdadaStoryInputNodeContent,
     MtdadaStylePlaceholderNodeContent,
-} from "@/components/mtdada/mtdada-short-drama-entry";
-import { resolveMtdadaEmptyStateKind } from "@/lib/mtdada/mtdada-starter";
+} from "@/components/mtdada/mtdada-empty-state";
 import { failedImageBatchChildren, markImageBatchRetrying, reconcileImageBatchRoot, restoreUnsubmittedImageBatchChild } from "@/lib/mtdada/mtdada-image-batch-retry";
 import { cinematicStoryboardColumns, createMtdadaNode, getInputSummary, isHiddenBatchChild } from "@/lib/mtdada/mtdada-project-domain";
 import { buildVideoRemakeDraft } from "@/lib/mtdada/mtdada-video-remake";
@@ -143,7 +125,7 @@ import { mtdadaAssetHandoffAttempt, finalizeMtdadaAssetHandoff, uninsertedMtdada
 import { expandBatchSourceNodeIds } from "@/lib/mtdada/mtdada-batch-connection";
 import { isFrameNode } from "@/lib/mtdada/mtdada-frame";
 import { deriveStoryboardPipelineProgress } from "@/lib/mtdada/mtdada-storyboard-progress";
-import { MtdadaOperationChangeToast, MtdadaUploadStatusToast } from "./mtdada-project-feedback";
+import { MtdadaUploadStatusToast } from "./mtdada-project-feedback";
 import { getGenerationCount, videoDraftFinalResolutions } from "@/lib/mtdada/mtdada-project-generation";
 import { mtdadaReferenceImageDimensions } from "@/lib/mtdada/mtdada-reference-image-size";
 import { cancelGenerationTask } from "@/services/api/task-center";
@@ -163,7 +145,6 @@ import { MtdadaProjectStatusDialogs } from "./mtdada-project-status-dialogs";
 import { MtdadaProjectWorldLayers } from "./mtdada-project-world-layers";
 import { MtdadaNodeActionContext, type MtdadaNodeActionContextValue } from "@/components/mtdada/mtdada-node-action-context";
 import { bringMtdadaNodeToFront, type MtdadaNodeStackOrder } from "@/lib/mtdada/mtdada-node-stack-order";
-import { AiArtCritiqueModal } from "@/components/mtdada/art-critique/ai-art-critique-modal";
 import { MtdadaNodeGraphContext, type MtdadaNodeGraphContextValue } from "@/components/mtdada/mtdada-node-graph-context";
 import { MtdadaRefreshShell } from "./mtdada-refresh-shell";
 import { mtdadaNodeCanResyncTask } from "@/lib/mtdada/mtdada-task-state";
@@ -171,9 +152,6 @@ import type { MtdadaImageEmotionPayload } from "@/components/mtdada/mtdada-node-
 import { MtdadaEmotionWorkspace } from "@/components/mtdada/mtdada-emotion-workspace";
 import { removeMtdadaDrawing } from "@/lib/mtdada/mtdada-drawing-storage";
 import { useMtdadaConnectionController } from "./use-mtdada-connection-controller";
-import { useMtdadaOperationHistory } from "./use-mtdada-operation-history";
-import { useMtdadaAssistantVisibility } from "./use-mtdada-assistant-visibility";
-import { useGlobalAgentStore, type AgentInsertedNode } from "@/stores/use-global-agent-store";
 import { useMtdadaActiveTasks } from "./use-mtdada-active-tasks";
 import { useMtdadaStyleWorkflow } from "./use-mtdada-style-workflow";
 import { useMtdadaPrevis } from "./use-mtdada-previs";
@@ -193,21 +171,15 @@ import { applyMtdadaImport } from "./mtdada-import-save";
 import { waitForMtdadaSync } from "@/lib/mtdada/sync-recovery";
 import { useMtdadaRenderModel } from "./use-mtdada-render-model";
 import { useMtdadaSelectionController } from "./use-mtdada-selection-controller";
-import { useMtdadaShortDrama } from "./use-mtdada-short-drama";
-import { useMtdadaDrama, type UseMtdadaDramaInput } from "./use-mtdada-drama";
 import { useMtdadaStoryboard } from "./use-mtdada-storyboard";
 import { useMtdadaUpload } from "./use-mtdada-upload";
-import { useMtdadaProjectAssetPicker } from "./use-mtdada-project-asset-picker";
 import { useMtdadaViewportController } from "./use-mtdada-viewport-controller";
 import { useMtdadaEmptyViewportNotice } from "./use-mtdada-empty-viewport-notice";
 import { isNodeHiddenByCollapsedFrame } from "@/lib/mtdada/mtdada-frame";
-import "./mtdada-agent-focus.css";
 import {
     MtdadaNodeType,
     type MtdadaAssistantSession,
     type MtdadaConnection,
-    type MtdadaFolderStyle,
-    type MtdadaFolderTheme,
     type MtdadaNodeData,
     type MtdadaNodeMetadata,
     type StoryboardColumn,
@@ -219,7 +191,6 @@ import {
     type Position,
     type ViewportTransform,
 } from "@/types/mtdada";
-import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { copyImageToSystemClipboard } from "./mtdada-clipboard";
 
 const MtdadaDrawingEditorModal = lazy(() => import("@/components/mtdada/mtdada-drawing-editor-modal").then((module) => ({ default: module.MtdadaDrawingEditorModal })));
@@ -260,7 +231,6 @@ export default function MtdadaPage() {
 }
 
 function MtdadaViewportPage() {
-    const transferAccess = useMtdadaTransferAccess();
     // 命令式确认必须走 App.useApp().modal；静态 Modal.confirm 拿不到主题和 App 上下文。
     const { message, modal } = App.useApp();
     const queryClient = useQueryClient();
@@ -281,7 +251,6 @@ function MtdadaViewportPage() {
     const setTheme = useMtdadaThemeStore((state) => state.setTheme);
     const theme = mtdadaThemes[colorTheme];
     const defaultDrawingEngine = useUserStore((state) => state.drawingEngine.defaultEngine);
-    const shortDramaEnabled = useUserStore((state) => state.features.shortDramaEnabled) && !workspaceTeamId;
     const previsOnboardingScope = useUserStore((state) => state.user?.id?.trim() || "");
     const nodesRef = useRef<MtdadaNodeData[]>([]);
     const [nodes, setNodesState] = useState<MtdadaNodeData[]>([]);
@@ -313,14 +282,12 @@ function MtdadaViewportPage() {
     const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     // 每次发送带递增 id：重复发送同一节点时文本相同，仍需触发一次追加。
-    const [agentPrefillRequest, setAgentPrefillRequest] = useState<(CloudAgentMessagePresentation & { id: number; text: string; autoSubmit?: boolean; requiresVision?: boolean }) | null>(null);
     const [isMiniMapOpen, setIsMiniMapOpen] = useState(false);
     const [mtdadaAppearance, setMtdadaAppearance] = useState<MtdadaAppearance>(() => mtdadaAppearanceForTheme(colorTheme));
     const [backgroundMode, setBackgroundMode] = useState<MtdadaBackgroundMode>(DEFAULT_MTDADA_BACKGROUND_MODE);
     const [showImageInfo, setShowImageInfo] = useState(false);
     const [mtdadaTool, setMtdadaTool] = useState<MtdadaToolMode>("box-select");
     const [hideNodeConnections, setHideNodeConnections] = useState(readMtdadaHideNodeConnections);
-    const [agentFollowCamera] = useState(readMtdadaAgentCameraFollow);
     const [projectLoaded, setProjectLoaded] = useState(false);
     useLayoutEffect(() => {
         if (!projectLoaded) return;
@@ -355,20 +322,13 @@ function MtdadaViewportPage() {
     const [superResolveNodeId, setSuperResolveNodeId] = useState<string | null>(null);
     const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
     const [scriptEditorNodeId, setScriptEditorNodeId] = useState<string | null>(null);
-    const [artCritiqueNodeId, setArtCritiqueNodeId] = useState<string | null>(null);
-    const artCritiqueRunningRef = useRef(false);
-    const [artCritiqueStartRequest, setArtCritiqueStartRequest] = useState<{ nodeId: string; id: string; restart: boolean } | null>(null);
     const [scriptScrollTopById, setScriptScrollTopById] = useState<Record<string, number>>({});
     const [batchScrollById, setBatchScrollById] = useState<Record<string, BatchScroll>>({});
     const [previsNodeId, setPrevisNodeId] = useState<string | null>(null);
-    const [dramaPrevisEntry, setDramaPrevisEntry] = useState<{ nodeId: string; mode: "layout" | "animate" } | null>(null);
     const [libTVImportOpen, setLibTVImportOpen] = useState(false);
     const [titleEditing, setTitleEditing] = useState(false);
     const [titleDraft, setTitleDraft] = useState("");
     const [shortcutRequestNonce, setShortcutRequestNonce] = useState(0);
-    const [cinematicAgentEntry, setCinematicAgentEntry] = useState(false);
-    const { assistantOpen, closeAgent, openAgent: openAssistant } = useMtdadaAssistantVisibility();
-    const agentMentionReferences = useMemo(() => buildMtdadaAgentMentionReferences(nodes), [nodes]);
 
     const savedProject = useMtdadaStore((state) => state.projects.some((project) => project.id === projectId));
     const { tasks: activeTasks } = useMtdadaActiveTasks(projectId, projectLoaded && savedProject);
@@ -396,9 +356,6 @@ function MtdadaViewportPage() {
         persistMtdadaHideNodeConnections(hideNodeConnections);
     }, [hideNodeConnections]);
 
-    useEffect(() => {
-        persistMtdadaAgentCameraFollow(agentFollowCamera);
-    }, [agentFollowCamera]);
 
     useEffect(() => {
         didInitialCenterRef.current = false;
@@ -486,7 +443,7 @@ function MtdadaViewportPage() {
         [cleanupAssetImages, getHistoryCleanupContext],
     );
 
-    const { loadError, retryLoad, addedSkills, agentFocus, clearMtdadaFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveMtdadaProject, persistLocalEdits, updateProject } = useMtdadaProjectLifecycle({
+    const { loadError, retryLoad, clearMtdadaFiles, createAndOpenProject, currentProject, deleteCurrentProject, renameCurrentProject, saveMtdadaProject, persistLocalEdits, updateProject } = useMtdadaProjectLifecycle({
         projectId,
         projectLoaded,
         nodes,
@@ -517,58 +474,6 @@ function MtdadaViewportPage() {
         cleanupMtdadaFiles,
     });
 
-    const openAgent = useCallback(() => {
-        if (workspaceTeamId) {
-            void message.info("当前空间尚未开放 Agent");
-            return;
-        }
-        openAssistant();
-    }, [message, openAssistant]);
-
-    const sendSelectionToAgent = useCallback(
-        (nodeId?: string) => {
-            const ids = nodeId ? [nodeId] : Array.from(selectedNodeIdsRef.current);
-            const references = ids.map((id) => agentMentionReferences.find((reference) => reference.nodeId === id)).filter((reference): reference is MtdadaResourceReference => Boolean(reference));
-            if (!references.length) return;
-            if (nodeId && !selectedNodeIdsRef.current.has(nodeId)) {
-                const selection = new Set([nodeId]);
-                selectedNodeIdsRef.current = selection;
-                setSelectedNodeIds(selection);
-            }
-            const text = `${references.map(mtdadaResourceMentionToken).join(" ")} `;
-            setAgentPrefillRequest((current) => ({ id: (current?.id ?? 0) + 1, text }));
-            openAgent();
-            setContextMenu(null);
-        },
-        [agentMentionReferences, openAgent],
-    );
-
-    const sendImageToPrevisAgent = useCallback(
-        (node: MtdadaNodeData) => {
-            if (node.type !== MtdadaNodeType.Image) return;
-            const reference = agentMentionReferences.find((item) => item.nodeId === node.id && item.kind === "image");
-            if (!reference) {
-                message.warning("这张图片暂时没有可供 Agent 引用的画布资源");
-                return;
-            }
-            if (!selectedNodeIdsRef.current.has(node.id)) {
-                const selection = new Set([node.id]);
-                selectedNodeIdsRef.current = selection;
-                setSelectedNodeIds(selection);
-            }
-            setAgentPrefillRequest((current) => ({
-                id: (current?.id ?? 0) + 1,
-                text: buildImageToPrevisAgentPrompt(reference),
-                displayText: buildImageToPrevisDisplayText(),
-                mtdadaReferenceNodeId: reference.nodeId,
-                autoSubmit: true,
-                requiresVision: true,
-            }));
-            openAgent();
-            setContextMenu(null);
-        },
-        [agentMentionReferences, message, openAgent],
-    );
     const applyImportedMtdada = useCallback(
         async (importedNodes: MtdadaNodeData[], importedConnections: MtdadaConnection[]) => {
             return applyMtdadaImport(importedNodes, importedConnections, {
@@ -589,35 +494,6 @@ function MtdadaViewportPage() {
         },
         [persistLocalEdits, projectId, setConnections, setNodes],
     );
-    const linkedProjectId = shortDramaEnabled ? currentProject?.projectId || "" : "";
-    const linkedProjectQuery = useQuery({ queryKey: ["project", linkedProjectId], queryFn: () => getProject(linkedProjectId), enabled: Boolean(linkedProjectId) });
-    const refetchLinkedProject = linkedProjectQuery.refetch;
-    const archiveNodesToLinkedFolder = useCallback(
-        (folder: MtdadaNodeData, droppedNodes: MtdadaNodeData[]) => {
-            const folderId = folder.metadata?.folder?.assetFolderId;
-            const domainProjectId = folder.metadata?.folder?.projectId || linkedProjectId;
-            if (!folderId || !domainProjectId || !droppedNodes.length) return;
-            void Promise.all(droppedNodes.map((node) => ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, folderId, node, source: "mtdada-manual" })))
-                .then((results) => {
-                    const archivedByNodeId = new Map(droppedNodes.map((node, index) => [node.id, { assetId: results[index].assetId, content: node.metadata?.content, previousAssetId: node.metadata?.assetId }]));
-                    setNodes((current) =>
-                        current.map((node) => {
-                            const archived = archivedByNodeId.get(node.id);
-                            if (!archived || node.metadata?.content !== archived.content || node.metadata?.assetId !== archived.previousAssetId) return node;
-                            return { ...node, metadata: { ...node.metadata, assetId: archived.assetId } };
-                        }),
-                    );
-                    void refetchLinkedProject();
-                    message.success(`已归档到“${folder.title}”`);
-                })
-                .catch((error) => message.error(error instanceof Error ? error.message : "素材归档失败"));
-        },
-        [linkedProjectId, message, projectId, refetchLinkedProject, setNodes],
-    );
-    useEffect(() => {
-        if (!projectLoaded || !linkedProjectQuery.data) return;
-        setNodes((current) => refreshMtdadaCharacterReferenceNodes(current, linkedProjectQuery.data.assets));
-    }, [linkedProjectQuery.data, projectLoaded, setNodes]);
     const mtdadaCharacterIds = useMemo(() => {
         const ids = new Set<string>();
         for (const node of nodes) {
@@ -632,7 +508,7 @@ function MtdadaViewportPage() {
         const assets = characterCardsQuery.data.characters.map((item) => ({ ...item.asset, character: item.character })) as ProjectAsset[];
         setNodes((current) => refreshMtdadaCharacterReferenceNodes(current, assets));
     }, [characterCardsQuery.data, projectLoaded, setNodes]);
-    const mtdadaContext = useMemo(() => summarizeMtdadaContext(nodes, selectedNodeIds, linkedProjectQuery.data?.units), [linkedProjectQuery.data?.units, nodes, selectedNodeIds]);
+    const mtdadaContext = useMemo(() => summarizeMtdadaContext(nodes, selectedNodeIds), [nodes, selectedNodeIds]);
     // 扩展节点（对比/图表/调色）要读自己的上游才能渲染，经 Context 下发；
     // 取上游复用 mtdada-resource-references 的实现，别在这里另写一份。必须 memo——
     // 每帧新对象会让所有节点跟着重渲染，错题本里多条崩溃都出在画布高频更新。
@@ -641,7 +517,6 @@ function MtdadaViewportPage() {
     const { applyGenerationTaskResult, bindGenerationTask, finishGenerationRequest, openNodeTaskDetails, resyncGenerationTaskNode, runningNodeId, setRunningNodeId, setTaskDetail, startGenerationRequest, taskDetail, taskDetailLoading, taskDetailLogs } =
         useMtdadaGeneration({
             projectId,
-            domainProjectId: linkedProjectId,
             projectLoaded,
             nodes,
             nodesRef,
@@ -656,7 +531,7 @@ function MtdadaViewportPage() {
             }
             modal.confirm({
                 title: "取消生成任务？",
-                content: "任务会立即停止本地执行；如果已经提交到上游，系统会继续核对取消结果和积分状态。",
+                content: "任务会立即停止本地执行；如果已经提交到上游，系统会继续核对取消结果。",
                 okText: "取消任务",
                 okButtonProps: { danger: true },
                 cancelText: "继续等待",
@@ -690,31 +565,20 @@ function MtdadaViewportPage() {
         } else {
             activeChatIdRef.current = sessionId;
             setActiveChatId(sessionId);
-            openAgent();
         }
         const next = new URLSearchParams(searchParams);
         next.delete("conversation");
         setSearchParams(next, { replace: true });
-    }, [projectLoaded, chatSessions, searchParams, setSearchParams, openAgent, message]);
+    }, [projectLoaded, chatSessions, searchParams, setSearchParams, message]);
 
-    useEffect(() => {
-        if (!projectLoaded || searchParams.get("agent") !== "1") return;
-        openAgent();
-        const next = new URLSearchParams(searchParams);
-        next.delete("agent");
-        setSearchParams(next, { replace: true });
-    }, [projectLoaded, searchParams, setSearchParams, openAgent]);
-
-    // 沉浸专注进入时收起智能体与小地图、重置 Dock 唤出态；仅响应「进入」瞬间，避免关闭专注内主动唤出的面板。
     const prevFocusModeRef = useRef(focusMode);
     useEffect(() => {
         const enteredFocus = focusMode && !prevFocusModeRef.current;
         prevFocusModeRef.current = focusMode;
         if (!enteredFocus) return;
-        closeAgent();
         setIsMiniMapOpen(false);
         setFocusDockRevealed(false);
-    }, [closeAgent, focusMode]);
+    }, [focusMode]);
 
     useEffect(() => {
         if (!dialogNodeId) setNodeImageSettingsOpen(false);
@@ -772,8 +636,6 @@ function MtdadaViewportPage() {
         zoomMtdadaOut,
         zoomToActualSize,
     } = useMtdadaViewportController({
-        agentFocus,
-        agentFollowCamera,
         containerRef,
         size,
         viewportRef,
@@ -810,60 +672,6 @@ function MtdadaViewportPage() {
         return pointer ? screenToMtdada(pointer.clientX, pointer.clientY) : null;
     }, [screenToMtdada]);
 
-    // 关联短剧的精修画布：投送、过期提示与采用弹窗。定位节点要用到后面才定义的视图切换，经 ref 转发。
-    const dramaFocusRef = useRef<(nodeIds: string[]) => void>(() => {});
-    const focusDramaNodes = useCallback((nodeIds: string[]) => dramaFocusRef.current(nodeIds), []);
-    const dramaPrevisRef = useRef<UseMtdadaDramaInput["openPrevis"]>(async () => {
-        throw new Error("预演台尚未就绪，请稍后重试");
-    });
-    const openDramaPrevis = useCallback<UseMtdadaDramaInput["openPrevis"]>((request, editor) => dramaPrevisRef.current(request, editor), []);
-    const drama = useMtdadaDrama({
-        mtdadaId: projectId,
-        dramaId: linkedProjectId,
-        projectLoaded,
-        nodes,
-        nodesRef,
-        connectionsRef,
-        setNodes,
-        setConnections,
-        focusNodes: focusDramaNodes,
-        openPrevis: openDramaPrevis,
-        searchParams,
-        setSearchParams,
-    });
-
-    useEffect(() => {
-        // 短剧的画风写在制作设置里，由短剧流水线使用；精修画布不再生成项目画风节点。
-        if (drama.active) return;
-        const project = linkedProjectQuery.data?.project;
-        const preset = resolveProjectMtdadaStyle(project?.stylePresetId, project?.styleProfileJson);
-        if (!projectLoaded || !preset) return;
-        const profile = resolveStyleProfile(project?.stylePresetId, project?.styleProfileJson, preset.profile || createStyleProfileSnapshot(preset));
-        if (!profile) return;
-        const current = nodesRef.current.find((node) => node.type === MtdadaNodeType.Text && node.metadata?.workflowKind === "styleboard");
-        const nextMetadata = {
-            content: profile.prompt,
-            prompt: profile.prompt,
-            status: NODE_STATUS_SUCCESS,
-            workflowKind: "styleboard" as const,
-            workflowTitle: "项目画风",
-            workflowDescription: profile.description,
-            stylePresetId: profile.presetId,
-            styleProfileJson: serializeStyleProfile(profile),
-            fontSize: 14,
-            locked: true,
-        };
-        if (current) {
-            if (current.metadata?.stylePresetId === profile.presetId && current.metadata?.content === profile.prompt && current.metadata?.styleProfileJson === nextMetadata.styleProfileJson && current.metadata?.locked) return;
-            setNodes((nodes) => nodes.map((node) => (node.id === current.id ? { ...node, title: `项目画风 · ${profile.title}`, metadata: { ...node.metadata, ...nextMetadata } } : node)));
-            return;
-        }
-        const node = createMtdadaNode(MtdadaNodeType.Text, getMtdadaCenter(), nextMetadata);
-        node.title = `项目画风 · ${profile.title}`;
-        node.width = 420;
-        node.height = 240;
-        setNodes((nodes) => [...nodes, node]);
-    }, [drama.active, getMtdadaCenter, linkedProjectQuery.data?.project, projectLoaded, setNodes]);
 
     const {
         assetPickerOpen,
@@ -879,7 +687,6 @@ function MtdadaViewportPage() {
         handleFileDragOver,
         handleImageInputChange,
         handleProjectAssetsInsert,
-        handleProjectChapterInsert,
         handleUploadFiles,
         handleUploadRequest,
         imageInputRef,
@@ -892,7 +699,6 @@ function MtdadaViewportPage() {
         uploadStatus,
     } = useMtdadaUpload({
         mtdadaId: projectId,
-        domainProjectId: linkedProjectId,
         nodesRef,
         selectedNodeIdsRef,
         getMtdadaCenter,
@@ -919,12 +725,7 @@ function MtdadaViewportPage() {
     );
     const { actions: batchReferences, pickerModal: batchReferencePickerModal } = useMtdadaBatchReferences({ nodesRef, connectionsRef, setNodes, setConnections, createFileNode });
     const { rotateImageNode, rotatingNodeId } = useMtdadaImageRotation({ projectId, nodesRef, setNodes, setConnections, setSelectedNodeIds, readOnly: false });
-    const audioStem = useMtdadaAudioStem({ projectId, domainProjectId: linkedProjectId, nodesRef, setNodes, setConnections });
-    const { projectAssetOpen, projectAssetInitialCategory, projectAssetInitialFolderId, projectAssetInsertPosition, handleProjectAssetSelection, openProjectAssets, closeProjectAssets } = useMtdadaProjectAssetPicker({
-        linkedProjectId,
-        refetchLinkedProject,
-        handleProjectAssetsInsert,
-    });
+    const audioStem = useMtdadaAudioStem({ projectId, nodesRef, setNodes, setConnections });
     const openCharacterLibrary = useCallback((position?: Position) => {
         setCharacterLibraryPosition(position);
         setCharacterLibraryOpen(true);
@@ -1050,7 +851,6 @@ function MtdadaViewportPage() {
         processVideoNode,
     } = useMtdadaMediaTools({
         projectId,
-        domainProjectId: linkedProjectId,
         nodesRef,
         connectionsRef,
         selectedNodeIdsRef,
@@ -1070,7 +870,7 @@ function MtdadaViewportPage() {
     });
 
     useMtdadaImageLayerGroups({ projectId, enabled: projectLoaded, nodes, nodesRef, setNodes, runningNodeId, activeLayerGroupIds });
-    const extractLayerMaterials = useMtdadaImageLayerMaterials({ projectId, domainProjectId: currentProject?.projectId, enabled: projectLoaded, nodes, nodesRef, setNodes, setConnections });
+    const extractLayerMaterials = useMtdadaImageLayerMaterials({ projectId, enabled: projectLoaded, nodes, nodesRef, setNodes, setConnections });
 
     const handleNodesDeleted = useCallback(
         (removedIds: Set<string>, nextNodes: MtdadaNodeData[], removedNodes: MtdadaNodeData[]) => {
@@ -1095,7 +895,6 @@ function MtdadaViewportPage() {
             setPreviewNodeId(clearDeletedId);
             setRunningNodeId(clearDeletedId);
             setScriptEditorNodeId(clearDeletedId);
-            setArtCritiqueNodeId(clearDeletedId);
             setPrevisNodeId(clearDeletedId);
             setScriptScrollTopById((current) => Object.fromEntries(Object.entries(current).filter(([id]) => !removedIds.has(id))));
             setContextMenu((current) => (current?.type === "node" && removedIds.has(current.nodeId) ? null : current));
@@ -1112,7 +911,6 @@ function MtdadaViewportPage() {
             projectId,
             setAngleNodeId,
             setAnnotationNodeId,
-            setArtCritiqueNodeId,
             setCropNodeId,
             setEmotionNodeId,
             setFrameDialogNodeId,
@@ -1312,9 +1110,6 @@ function MtdadaViewportPage() {
                 setDialogNodeId(node.id);
             } else if (node.type === MtdadaNodeType.Frame) {
                 setDialogNodeId((current) => (current === node.id ? current : null));
-            } else if (node.type === ART_CRITIQUE_NODE_TYPE) {
-                setDialogNodeId(null);
-                setArtCritiqueNodeId(node.id);
             } else if (node.type === MtdadaNodeType.Panorama) {
                 // 全景节点是纯查看器，没有可编辑提示词，不弹提示词面板。
                 setDialogNodeId(null);
@@ -1349,7 +1144,6 @@ function MtdadaViewportPage() {
                 node.type === MtdadaNodeType.Script ||
                 node.type === MtdadaNodeType.Drawing ||
                 node.type === MtdadaNodeType.Panorama ||
-                node.type === ART_CRITIQUE_NODE_TYPE ||
                 (node.metadata?.workflowKind === "character" && (node.metadata.characterAssetId || node.metadata.officialAssetId))
             ) {
                 setDialogNodeId(null);
@@ -1390,7 +1184,6 @@ function MtdadaViewportPage() {
         onNodeClick: handleSelectedNodeClick,
         onNodeDragEnd: handleNodeDragEnd,
         onBatchConnectionTarget: handleBatchConnectionTargetClick,
-        onLinkedFolderDrop: archiveNodesToLinkedFolder,
         onDeselect: handleMtdadaDeselect,
         onViewportChange: setViewport,
     });
@@ -1417,7 +1210,6 @@ function MtdadaViewportPage() {
         config: effectiveConfig,
         mtdadaId: projectId,
         mtdadaTitle: currentProject?.title || "未命名画布",
-        domainProjectId: linkedProjectId,
         nodesRef,
         setNodes,
         setSelectedNodeIds,
@@ -1470,79 +1262,6 @@ function MtdadaViewportPage() {
         [connectionsRef, nodesRef, setConnections, setNodes],
     );
 
-    const handleProjectFolderInsert = useCallback(
-        (folderId: string) => {
-            const folder = linkedProjectQuery.data?.assetFolders.find((item) => item.id === folderId);
-            if (!folder || !linkedProjectId) throw new Error("素材文件夹已不存在，请刷新后重试");
-            const style: MtdadaFolderStyle = folder.style === "stacked" || folder.style === "midnight" || folder.style === "paper" || folder.style === "cinema" || folder.style === "compact" ? folder.style : "glass";
-            const theme: MtdadaFolderTheme = folder.theme === "obsidian" || folder.theme === "ember" || folder.theme === "pearl" ? folder.theme : "aurora";
-            createFolder(projectAssetInsertPosition, { id: folder.id, projectId: linkedProjectId, title: folder.name, style, theme, createdAt: folder.createdAt });
-        },
-        [createFolder, linkedProjectId, linkedProjectQuery.data?.assetFolders, projectAssetInsertPosition],
-    );
-
-    const handleFrameToggle = useCallback(
-        (nodeId: string) => {
-            const node = nodesRef.current.find((item) => item.id === nodeId);
-            const linkedFolderId = node?.metadata?.folder?.assetFolderId;
-            if (linkedFolderId) {
-                openProjectAssets("all", node ? { x: node.position.x + node.width + 40, y: node.position.y } : undefined, linkedFolderId);
-                return;
-            }
-            toggleFrameCollapsed(nodeId);
-        },
-        [nodesRef, openProjectAssets, toggleFrameCollapsed],
-    );
-
-    const linkedFolderPreviewNodesById = useMemo(() => {
-        const result = new Map<string, MtdadaNodeData[]>();
-        const localById = new Map(assets.map((asset) => [asset.id, asset]));
-        for (const asset of linkedProjectQuery.data?.assets || []) {
-            if (!asset.folderId) continue;
-            const local = localById.get(asset.id);
-            const characterCover = asset.character?.representations.find((item) => item.role === "turnaround_sheet") || asset.character?.representations.find((item) => item.role === "primary") || asset.character?.representations[0];
-            const type = asset.category === "character" || asset.mediaType === "image" ? MtdadaNodeType.Image : asset.mediaType === "video" ? MtdadaNodeType.Video : asset.mediaType === "audio" ? MtdadaNodeType.Audio : MtdadaNodeType.Text;
-            const remoteResourceId = resourceIdFromStorageKey(asset.storageKey);
-            const storageKey = characterCover ? `resource:${characterCover.resourceId}` : local?.kind === "image" || local?.kind === "video" || local?.kind === "audio" ? local.data.storageKey : remoteResourceId ? asset.storageKey : undefined;
-            const content = characterCover
-                ? resourceFileUrl(characterCover.resourceId)
-                : local?.kind === "image"
-                  ? local.data.dataUrl || local.coverUrl
-                  : local?.kind === "video" || local?.kind === "audio"
-                    ? local.data.url
-                    : local?.kind === "text"
-                      ? local.data.content
-                      : remoteResourceId
-                        ? resourceFileUrl(remoteResourceId)
-                        : asset.previewText || "";
-            const preview: MtdadaNodeData = { id: asset.id, type, title: asset.title, position: { x: 0, y: 0 }, width: 240, height: 160, metadata: { assetId: asset.id, content, storageKey } };
-            const current = result.get(asset.folderId) || [];
-            current.push(preview);
-            result.set(asset.folderId, current);
-        }
-        return result;
-    }, [assets, linkedProjectQuery.data?.assets]);
-
-    useEffect(() => {
-        const folders = linkedProjectQuery.data?.assetFolders;
-        if (!folders?.length) return;
-        const byId = new Map(folders.map((folder) => [folder.id, folder]));
-        setNodes((current) => {
-            let changed = false;
-            const next = current.map((node) => {
-                const folderId = node.metadata?.folder?.assetFolderId;
-                const folder = folderId ? byId.get(folderId) : undefined;
-                if (!folder) return node;
-                const style: MtdadaFolderStyle = folder.style === "stacked" || folder.style === "midnight" || folder.style === "paper" || folder.style === "cinema" || folder.style === "compact" ? folder.style : "glass";
-                const theme: MtdadaFolderTheme = folder.theme === "obsidian" || folder.theme === "ember" || folder.theme === "pearl" ? folder.theme : "aurora";
-                if (node.title === folder.name && node.metadata?.folder?.style === style && node.metadata?.folder?.theme === theme) return node;
-                changed = true;
-                return { ...node, title: folder.name, metadata: { ...node.metadata, folder: { ...node.metadata!.folder!, style, theme, themeCover: undefined } } };
-            });
-            return changed ? next : current;
-        });
-    }, [linkedProjectQuery.data?.assetFolders, setNodes]);
-
     const {
         activePrevisScene,
         activeNodeId,
@@ -1572,7 +1291,6 @@ function MtdadaViewportPage() {
         resourceReferenceByNodeId,
         selectedNodeBounds,
         selectedVideoNodes,
-        skillMentionReferences,
         superResolveNode,
         toolbarNode,
         upscaleNode,
@@ -1588,7 +1306,6 @@ function MtdadaViewportPage() {
         selectedNodeIds,
         dragPreview,
         collapsingBatchIds,
-        addedSkills,
         previsScenes: currentProject?.previsScenes,
         infoNodeId,
         cropNodeId,
@@ -1678,7 +1395,7 @@ function MtdadaViewportPage() {
                 states.set(nodeId, removable.has(nodeId) ? "selected" : "linked");
                 continue;
             }
-            const canSelect = !receiverLocked && !cycleNodeIds.has(nodeId) && kind !== "tool" && kind !== "skill" && isMtdadaReferenceTypeAllowed(disallowedTypes, kind);
+            const canSelect = !receiverLocked && !cycleNodeIds.has(nodeId) && kind !== "tool" && isMtdadaReferenceTypeAllowed(disallowedTypes, kind);
             states.set(nodeId, canSelect ? "available" : "blocked");
         }
         return states;
@@ -1718,7 +1435,6 @@ function MtdadaViewportPage() {
     // first preview transform is painted and never affect drag layout.
     const isMtdadaNodeMoving = isNodeDragging || Boolean(dragPreview?.nodeIds.size);
     const deferDragOverlays = useDeferredValue(isMtdadaNodeMoving);
-    const dramaAdoptNode = drama.adoptNodeId ? nodeById.get(drama.adoptNodeId) || null : null;
     const comparedImages = comparedImageIds?.map((id) => nodeById.get(id)).filter((node): node is MtdadaNodeData => Boolean(node)) || [];
     const selectionImages = nodes.filter((node) => selectedNodeIds.has(node.id) && node.type === MtdadaNodeType.Image && Boolean(node.metadata?.content || node.metadata?.storageKey));
     const canCreateImageCollage = selectionImages.length === selectedNodeIds.size && selectionImages.length >= 2 && selectionImages.length <= COLLAGE_MAX_IMAGES;
@@ -1730,14 +1446,6 @@ function MtdadaViewportPage() {
     const textEditorNode = textEditorNodeId ? nodeById.get(textEditorNodeId) || null : null;
     const characterReferenceNode = characterReferenceNodeId ? nodeById.get(characterReferenceNodeId) || null : null;
     const drawingNode = drawingNodeId ? nodeById.get(drawingNodeId) || null : null;
-    const artCritiqueNode = artCritiqueNodeId ? nodeById.get(artCritiqueNodeId) || null : null;
-    const artCritiqueInputs = artCritiqueNode
-        ? connections
-              .filter((connection) => connection.toNodeId === artCritiqueNode.id)
-              .sort((left, right) => left.id.localeCompare(right.id))
-              .map((connection) => nodeById.get(connection.fromNodeId))
-              .filter((node): node is MtdadaNodeData => Boolean(node))
-        : [];
     const pendingConnectionSourceNode = pendingConnectionCreate?.connection.handleType === "source" ? nodeById.get(pendingConnectionCreate.connection.nodeId) : null;
     const canCreateDrawingFromConnection = !pendingConnectionCreate?.batchSourceNodeIds?.length && pendingConnectionSourceNode?.type === MtdadaNodeType.Image && Boolean(pendingConnectionSourceNode.metadata?.content);
 
@@ -1763,14 +1471,6 @@ function MtdadaViewportPage() {
         setDrawingNodeId(node.id);
     }, []);
 
-    const openArtCritique = useCallback((node: MtdadaNodeData) => {
-        if (node.type !== ART_CRITIQUE_NODE_TYPE) return;
-        setSelectedNodeIds(new Set([node.id]));
-        setSelectedConnectionId(null);
-        setContextMenu(null);
-        setDialogNodeId(null);
-        setArtCritiqueNodeId(node.id);
-    }, []);
     const duplicateNodeFromContent = useCallback((node: MtdadaNodeData) => duplicateNode(node.id), [duplicateNode]);
     const deleteNodeFromContent = useCallback((node: MtdadaNodeData) => deleteNodes(new Set([node.id])), [deleteNodes]);
     const updateNodeFromContent = useCallback((nodeId: string, update: (node: MtdadaNodeData) => MtdadaNodeData) => {
@@ -1815,25 +1515,18 @@ function MtdadaViewportPage() {
             updateNode: updateNodeFromContent,
             getNode: getNodeFromContent,
             updateMediaNode: updateMediaNodeFromContent,
-            openArtCritique,
             addPanoramaCaptureNode,
             extractLayerMaterials,
             toggleBatchExpanded,
             openMediaVersions: (node: MtdadaNodeData) => setMediaVersionNodeId(node.id),
-            dramaStaleNodeIds: drama.staleNodeIds,
-            refreshFromDrama: drama.active ? drama.refreshNode : undefined,
         }),
         [
             addPanoramaCaptureNode,
             deleteNodeFromContent,
             downloadNodeImage,
-            drama.active,
-            drama.refreshNode,
-            drama.staleNodeIds,
             duplicateNodeFromContent,
             extractLayerMaterials,
             getNodeFromContent,
-            openArtCritique,
             replaceMtdadaNodeMedia,
             updateMediaNodeFromContent,
             updateNodeFromContent,
@@ -1841,31 +1534,8 @@ function MtdadaViewportPage() {
             toggleBatchExpanded,
         ],
     );
-    const { dismissLastAgentChange, lastAgentChange, undoAgentOps, viewLastAgentChange } = useMtdadaOperationHistory({
-        projectId,
-        domainProjectId: currentProject?.projectId,
-        projectTitle: currentProject?.title || "未命名画布",
-        nodes,
-        connections,
-        selectedNodeIds,
-        viewport,
-        nodesRef,
-        connectionsRef,
-        selectedNodeIdsRef,
-        viewportRef,
-        generateNodeRef,
-        setNodes,
-        setConnections,
-        setSelectedNodeIds,
-        setSelectedConnectionId,
-        setViewport,
-        setContextMenu,
-        focusSelection: fitMtdadaSelection,
-    });
 
-    const { selectMtdadaStyle, styleApplying } = useMtdadaStyleWorkflow({
-        mtdadaId: projectId,
-        domainProjectId: currentProject?.projectId,
+    const { selectMtdadaStyle } = useMtdadaStyleWorkflow({
         nodesRef,
         selectedNodeIdsRef,
         getMtdadaCenter,
@@ -1876,9 +1546,8 @@ function MtdadaViewportPage() {
         setStylePickerOpen,
     });
 
-    const { addPrevisToMtdada, applyPrevisOutput, createPrevisShot, openPrevisWorkbench, prepareDramaPrevis, savePrevisScene } = useMtdadaPrevis({
+    const { addPrevisToMtdada, applyPrevisOutput, createPrevisShot, openPrevisWorkbench, savePrevisScene } = useMtdadaPrevis({
         projectId,
-        domainProjectId: currentProject?.projectId,
         previsNodeId,
         previsScenes: currentProject?.previsScenes || [],
         nodesRef,
@@ -1892,38 +1561,6 @@ function MtdadaViewportPage() {
         updateProject,
     });
 
-    dramaPrevisRef.current = async (request, editor) => {
-        const nodeId = await prepareDramaPrevis(request);
-        setDramaPrevisEntry({ nodeId, mode: editor === "timeline" ? "animate" : "layout" });
-        setPrevisNodeId(nodeId);
-    };
-
-    const {
-        activateStep: activateShortDramaStep,
-        createPipeline: createShortDramaPipeline,
-        guideCollapsed: shortDramaGuideCollapsed,
-        openStoryInput,
-        progress: shortDramaProgress,
-        setGuideCollapsed: setShortDramaGuideCollapsed,
-        skipGuide: skipShortDramaGuide,
-    } = useMtdadaShortDrama({
-        nodes,
-        connections,
-        nodesRef,
-        connectionsRef,
-        selectedNodeIdsRef,
-        getMtdadaCenter,
-        setNodes,
-        setConnections,
-        setSelectedNodeIds,
-        setSelectedConnectionId,
-        setStylePickerOpen,
-        fitMtdadaSelection,
-        focusMtdadaNode,
-        openTextEditor: openTextNodeEditor,
-    });
-
-    const shortDramaGuide = shortDramaEnabled && !currentProject?.projectId && shortDramaProgress.active ? { progress: shortDramaProgress, collapsed: shortDramaGuideCollapsed, onToggle: () => setShortDramaGuideCollapsed((value) => !value) } : undefined;
 
     const clearMtdada = useCallback(() => {
         const drawingIds = nodesRef.current.flatMap((node) => (node.type === MtdadaNodeType.Drawing && node.metadata?.drawingId ? [node.metadata.drawingId] : []));
@@ -1943,7 +1580,6 @@ function MtdadaViewportPage() {
         setEmotionNodeId(null);
         setPreviewNodeId(null);
         setRunningNodeId(null);
-        setArtCritiqueNodeId(null);
         deselectMtdada();
         setClearConfirmOpen(false);
         clearMtdadaFiles();
@@ -2113,7 +1749,7 @@ function MtdadaViewportPage() {
                     handleConfigNodeChange(node.id, imageMetadata(uploaded));
                     persistedNode = { ...node, metadata: { ...node.metadata, ...imageMetadata(uploaded) } };
                 }
-                const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId: currentProject?.projectId, node: persistedNode, source: "mtdada-manual" });
+                const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: persistedNode, source: "mtdada-manual" });
                 handleConfigNodeChange(node.id, { assetId: asset.assetId });
                 await syncResourceToArkPrivateAsset(resourceID);
                 message.success({ key: feedbackKey, content: "已同步到方舟素材库，Seedance 将自动复用该素材", duration: 4 });
@@ -2123,7 +1759,7 @@ function MtdadaViewportPage() {
                 setArkPrivateAssetUploadNodeId((current) => (current === node.id ? null : current));
             }
         },
-        [arkPrivateAssetUploadNodeId, currentProject?.projectId, handleConfigNodeChange, message, projectId],
+        [arkPrivateAssetUploadNodeId, handleConfigNodeChange, message, projectId],
     );
 
     const confirmUploadNodeImageToArkPrivateAsset = useCallback(
@@ -2175,8 +1811,6 @@ function MtdadaViewportPage() {
 
     const handleGenerateNode = useMtdadaGenerationExecutor({
         projectId,
-        domainProjectId: currentProject?.projectId,
-        addedSkills,
         assets,
         nodesRef,
         connectionsRef,
@@ -2247,7 +1881,6 @@ function MtdadaViewportPage() {
     const { addScriptRow, createAndGenerateScriptVideos, createScriptActionBoards, createScriptImageNodes, createScriptVideoNodes, generateScriptImages, generateScriptRows, generateScriptVideos, removeScriptRow, replaceScriptRows, updateScriptRow } =
         useMtdadaStoryboard({
             projectId,
-            addedSkills,
             nodesRef,
             connectionsRef,
             setNodes,
@@ -2328,8 +1961,6 @@ function MtdadaViewportPage() {
 
     const handleRetryNode = useMtdadaGenerationRetry({
         projectId,
-        domainProjectId: currentProject?.projectId,
-        addedSkills,
         assets,
         nodesRef,
         connectionsRef,
@@ -2375,10 +2006,6 @@ function MtdadaViewportPage() {
 
     const generateImageFromTextNode = useCallback(
         (node: MtdadaNodeData) => {
-            if (workspaceTeamId) {
-                message.info("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
-                return;
-            }
             const prompt = (node.metadata?.content || node.metadata?.prompt || "").trim();
             if (!prompt) {
                 message.warning("文本节点为空，无法生图");
@@ -2434,7 +2061,6 @@ function MtdadaViewportPage() {
                     mtdadaId={projectId}
                     value={panelNode.metadata?.composerContent ?? panelNode.metadata?.prompt ?? ""}
                     inputs={configInputsById.get(panelNode.id) || []}
-                    skillReferences={skillMentionReferences}
                     generationMode={panelNode.metadata?.generationMode}
                     metadata={panelNode.metadata}
                     workspaceMode={workspaceMode}
@@ -2469,7 +2095,7 @@ function MtdadaViewportPage() {
                         ),
                     ]}
                     onAddReference={async (nodeId, reference, isCurrent = () => true) => {
-                        if (reference.active || reference.kind === "skill") return reference;
+                        if (reference.active) return reference;
                         if (!isCurrent()) return undefined;
                         const scope = getActiveUserScope();
                         try {
@@ -2556,7 +2182,6 @@ function MtdadaViewportPage() {
             setDialogNodeId,
             setNodes,
             setRunningNodeId,
-            skillMentionReferences,
             workspaceMode,
         ],
     );
@@ -2570,7 +2195,7 @@ function MtdadaViewportPage() {
                 return <MtdadaStylePlaceholderNodeContent onChoose={() => setStylePickerOpen(true)} />;
             }
             if (contentNode.metadata?.workflowKind === "story_input") {
-                return <MtdadaStoryInputNodeContent node={contentNode} onEdit={() => openStoryInput(contentNode.id)} />;
+                return <MtdadaStoryInputNodeContent node={contentNode} onEdit={() => openTextNodeEditor(contentNode)} />;
             }
             if (contentNode.type === MtdadaNodeType.BatchTable) {
                 return (
@@ -2699,7 +2324,6 @@ function MtdadaViewportPage() {
             handleNodeResize,
             mentionReferencesByNodeId,
             openPrevisWorkbench,
-            openStoryInput,
             patchBatchTable,
             removeBatchReferenceColumn,
             removeBatchRow,
@@ -2809,7 +2433,7 @@ function MtdadaViewportPage() {
             : [];
     const freeformCreateCommands = useMtdadaCreateCommands({
         workspaceMode,
-        isProjectLinked: Boolean(shortDramaEnabled && currentProject?.projectId),
+        isProjectLinked: false,
         handlers: {
             onAddText: () => createNode(MtdadaNodeType.Text),
             onAddImage: () => createNode(MtdadaNodeType.Image),
@@ -2829,57 +2453,9 @@ function MtdadaViewportPage() {
             onOpenPoseLibrary: () => openPoseLibrary(),
         },
     });
-    const emptyStateKind = resolveMtdadaEmptyStateKind({
-        nodeCount: nodes.length,
-        shortDramaEnabled,
-        isProjectLinked: Boolean(currentProject?.projectId),
-        starterMode: currentProject?.starterMode,
-    });
-    // 短剧精修画布：左侧换成短剧侧栏，不再显示通用工作区轨道（主页/节点/素材库/任务/历史），底部工具条收紧。
-    // 关联的不是短剧（404）时 loadFailed 为真，回到普通画布。
-    const dramaMtdada = Boolean(drama.dramaId) && !drama.loadFailed;
-    const dramaFirstEpisode = drama.summary?.episodes.find((episode) => episode.stats.segments > 0);
-    const emptyMtdadaState =
-        emptyStateKind === "freeform" ? (
-            <MtdadaFreeformEmptyState commands={freeformCreateCommands} />
-        ) : emptyStateKind === "linked" && drama.summary ? (
-            <MtdadaDramaEmptyState
-                dramaName={drama.summary.project.name}
-                studioPath={`/projects/${encodeURIComponent(drama.summary.project.id)}`}
-                episodeLabel={dramaFirstEpisode ? `第 ${dramaFirstEpisode.number} 集` : undefined}
-                onProjectEpisode={dramaFirstEpisode ? () => void drama.projectEpisode(dramaFirstEpisode.id) : undefined}
-                onAddText={() => createNode(MtdadaNodeType.Text)}
-            />
-        ) : emptyStateKind === "linked" && drama.dramaId && !drama.loadFailed ? null : emptyStateKind === "linked" ? (
-            <MtdadaLinkedProjectEmptyState
-                projectName={linkedProjectQuery.data?.project.name || currentProject?.title || "项目画布"}
-                hasChapter={Boolean(linkedProjectQuery.data?.units.length)}
-                onAddFirstChapter={() => {
-                    const first = linkedProjectQuery.data?.units.slice().sort((left, right) => left.position - right.position)[0];
-                    if (first) void handleProjectChapterInsert({ id: first.id, projectId: linkedProjectId, title: first.title, position: first.position });
-                }}
-                onOpenAssets={() => openProjectAssets()}
-                onAddText={() => createNode(MtdadaNodeType.Text)}
-            />
-        ) : emptyStateKind === "guided" ? (
-            <MtdadaShortDramaEmptyState
-                onCreatePipeline={createShortDramaPipeline}
-                onSubmitPrompt={(text) => {
-                    setCinematicAgentEntry(true);
-                    // 有输入时直接作为首条消息提交；空输入只打开面板。
-                    if (text) setAgentPrefillRequest((current) => ({ id: (current?.id ?? 0) + 1, text, autoSubmit: true }));
-                    openAgent();
-                }}
-                onStartFreeform={() => updateProject(projectId, { starterMode: "freeform" })}
-                onUpload={() => handleUploadRequest()}
-                onAddText={() => createNode(MtdadaNodeType.Text)}
-                onAddScript={() => createNode(MtdadaNodeType.Script)}
-            />
-        ) : null;
-    // Agent 面板体量很大且已 memo：传入稳定引用，避免画布每次提交视口/拖拽都带着它整棵重渲染。
-    const agentSelectedNodeIds = useMemo(() => Array.from(selectedNodeIds), [selectedNodeIds]);
-    const agentFocusNodeRef = useRef<(nodeId: string) => void>(() => {});
-    agentFocusNodeRef.current = (nodeId: string) => {
+    const emptyMtdadaState = nodes.length === 0 ? <MtdadaFreeformEmptyState commands={freeformCreateCommands} /> : null;
+    const assetFocusNodeRef = useRef<(nodeId: string) => void>(() => {});
+    assetFocusNodeRef.current = (nodeId: string) => {
         const currentNodes = nodesRef.current;
         const target = currentNodes.find((node) => node.id === nodeId);
         if (!target) {
@@ -2893,7 +2469,6 @@ function MtdadaViewportPage() {
         if (batchRoot && isHiddenBatchChild(target, currentNodes) && !batchRoot.metadata?.imageBatchExpanded) toggleBatchExpanded(batchRoot.id);
         focusMtdadaNode(nodeId);
     };
-    const handleAgentFocusNode = useCallback((nodeId: string) => agentFocusNodeRef.current(nodeId), []);
     const changeMtdadaView = useCallback(
         (view: MtdadaProjectView) => {
             setSearchParams(
@@ -2920,7 +2495,7 @@ function MtdadaViewportPage() {
             selectedNodeIdsRef.current = selection;
             setSelectedNodeIds(selection);
             setSelectedConnectionId(null);
-            agentFocusNodeRef.current(nodeId);
+            assetFocusNodeRef.current(nodeId);
         },
         [changeMtdadaView],
     );
@@ -2930,34 +2505,6 @@ function MtdadaViewportPage() {
             setDialogNodeId(nodeId);
         },
         [locateAssetNode],
-    );
-    // 短剧投送或定位后：切回画布视图，选中这些节点并把视口移过去。
-    dramaFocusRef.current = (nodeIds: string[]) => {
-        const byId = new Map(nodesRef.current.map((node) => [node.id, node]));
-        const ids = nodeIds.filter((id) => byId.has(id));
-        if (!ids.length) return;
-        for (const parentId of new Set(ids.map((id) => byId.get(id)?.parentId))) {
-            if (parentId && byId.get(parentId)?.metadata?.frame?.collapsed) toggleFrameCollapsed(parentId);
-        }
-        if (mtdadaView === "assets") changeMtdadaView("mtdada");
-        const selection = new Set(ids);
-        selectedNodeIdsRef.current = selection;
-        setSelectedNodeIds(selection);
-        setSelectedConnectionId(null);
-        setContextMenu(null);
-        fitMtdadaSelection();
-    };
-    const createDramaFromStoryboard = useCallback(
-        (node: MtdadaNodeData) => {
-            const source = mtdadaStoryboardToDramaSource(node);
-            if (!source) {
-                message.warning("分镜脚本里还没有可转录的镜头");
-                return;
-            }
-            // 未关联项目的画布在作品创建后关联到新短剧，成为它的精修画布；已关联的画布保持原关联。
-            navigate("/projects/new", { state: { prefill: { name: node.title || currentProject?.title || "画布分镜", sourceFormat: "storyboard", text: source.text, mtdadaId: currentProject?.projectId ? undefined : projectId } } });
-        },
-        [currentProject?.projectId, currentProject?.title, message, navigate, projectId],
     );
     const renameAssetNodes = useCallback(
         (updates: Array<{ nodeId: string; title: string }>) => {
@@ -2983,118 +2530,13 @@ function MtdadaViewportPage() {
         },
         [adoptNodeMediaVersion, message, nodesRef, setBatchPrimary, setPrimaryVersion],
     );
-    // Agent 输入框的附件放到画布中心附近（按 3 列网格排开），不改选区、不弹全局进度；上传状态写在节点上。
-    const insertAgentFiles = useCallback(
-        (files: File[], onError?: (nodeId: string, details: string) => void) => {
-            const center = getMtdadaCenter();
-            const columns = Math.min(files.length, 3);
-            return files.map((file, index) => {
-                const nodeId = `upload-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-                const position = { x: center.x + ((index % 3) - (columns - 1) / 2) * 380, y: center.y + Math.floor(index / 3) * 300 };
-                void createFileNode(file, position, undefined, { quiet: { nodeId, onError: onError ? (details) => onError(nodeId, details) : undefined } });
-                return nodeId;
-            });
-        },
-        [createFileNode, getMtdadaCenter],
-    );
-    const insertAgentText = useCallback(
-        (text: string, title: string) => {
-            const node = { ...createMtdadaNode(MtdadaNodeType.Text, getMtdadaCenter(), { content: text, prompt: text, status: "success" }), title };
-            setNodes((current) => [...current, node]);
-            return node.id;
-        },
-        [getMtdadaCenter, setNodes],
-    );
-    const insertAgentMarkdown = useCallback(
-        (markdown: string, title: string) => {
-            const node = { ...createMtdadaNode(MtdadaNodeType.Text, getMtdadaCenter(), { content: markdown, textFormat: "markdown", status: "success" }), title, width: 420, height: 360 };
-            setNodes((current) => [...current, node]);
-            return node.id;
-        },
-        [getMtdadaCenter, setNodes],
-    );
-    const insertAgentAssets = useCallback(
-        async (payloads: InsertAssetPayload[]): Promise<AgentInsertedNode[]> =>
-            (await handleAssetsInsert(payloads)).map((node) => ({
-                nodeId: node.id,
-                title: node.title || "素材",
-                kind: node.type === MtdadaNodeType.Image ? "image" : node.type === MtdadaNodeType.Video ? "video" : node.type === MtdadaNodeType.Audio ? "audio" : "text",
-                previewUrl: node.type === MtdadaNodeType.Image ? node.metadata?.content : undefined,
-            })),
-        [handleAssetsInsert],
-    );
-    const insertAgentImageAsset = useCallback(
-        async (assetId: string) => {
-            const asset = useAssetStore.getState().assets.find((item): item is ImageAsset => item.kind === "image" && item.id === assetId);
-            if (!asset) return null;
-            return createImageAssetNode(asset, undefined, { quiet: true });
-        },
-        [createImageAssetNode],
-    );
-    // 只删除没有连线的节点：用户已经把它接到别的节点上，说明它不再只是这条消息的附件。
-    const discardAgentNodes = useCallback(
-        (nodeIds: string[]) => {
-            const linked = new Set(connectionsRef.current.flatMap((connection) => [connection.fromNodeId, connection.toNodeId]));
-            const removable = nodeIds.filter((id) => !linked.has(id) && nodesRef.current.some((node) => node.id === id));
-            if (removable.length) deleteNodes(new Set(removable));
-        },
-        [deleteNodes, nodesRef],
-    );
-    // 草稿也需要绑定 Agent 的发送目标，服务端确认的画布版本从 1 开始。
-    const publishAgentMtdada = useGlobalAgentStore((state) => state.setMtdada);
     const hasCloudRevision = (currentProject?.revision ?? 0) > 0;
-    useEffect(() => {
-        if (!projectLoaded || !projectId) return;
-        publishAgentMtdada({
-            mtdadaId: projectId,
-            hasCloudRevision,
-            domainProjectId: currentProject?.projectId,
-            mtdadaNodes: nodes,
-            runningNodeId,
-            nodeCount: nodes.length,
-            selectedNodeIds: agentSelectedNodeIds,
-            references: agentMentionReferences,
-            prefillRequest: agentPrefillRequest,
-            onFocusNode: handleAgentFocusNode,
-            insertAgentFiles,
-            insertAgentText,
-            insertAgentMarkdown,
-            insertAgentAssets,
-            insertAgentImageAsset,
-            discardAgentNodes,
-        });
-    }, [
-        projectLoaded,
-        projectId,
-        hasCloudRevision,
-        currentProject?.projectId,
-        nodes,
-        runningNodeId,
-        agentSelectedNodeIds,
-        agentMentionReferences,
-        agentPrefillRequest,
-        handleAgentFocusNode,
-        publishAgentMtdada,
-        insertAgentFiles,
-        insertAgentText,
-        insertAgentMarkdown,
-        insertAgentAssets,
-        insertAgentImageAsset,
-        discardAgentNodes,
-    ]);
-    // 离开画布（卸载或切换到另一个画布）时撤回上下文：之后的对话轮次不再绑定这个画布。
-    useEffect(() => {
-        return () => {
-            const current = useGlobalAgentStore.getState().mtdada;
-            if (current?.mtdadaId === projectId) useGlobalAgentStore.getState().setMtdada(null);
-        };
-    }, [projectId]);
     if (!projectLoaded && loadError)
         return (
             <main className="flex h-full flex-col items-center justify-center gap-4">
                 <p role="alert">{loadError}</p>
                 <Button onClick={retryLoad}>重新加载</Button>
-                <Link to={workspacePath("/mtdada")}>返回画布库</Link>
+                <Link to={"/mtdada"}>返回画布库</Link>
             </main>
         );
     if (!projectLoaded) return <MtdadaRefreshShell />;
@@ -3120,16 +2562,6 @@ function MtdadaViewportPage() {
             onRedo={redoMtdada}
             syncIcon={<MtdadaSyncStatus projectId={projectId} />}
             onOpenSearch={() => setNodeSearchOpen(true)}
-            projectContext={
-                shortDramaEnabled && currentProject?.projectId
-                    ? {
-                          ...mtdadaContext,
-                          projectId: currentProject.projectId,
-                          projectName: drama.summary?.project.name || linkedProjectQuery.data?.project.name || currentProject.title,
-                          ...(drama.active ? { kind: "drama" as const } : {}),
-                      }
-                    : undefined
-            }
         />
     );
 
@@ -3143,12 +2575,11 @@ function MtdadaViewportPage() {
             </a>
             <main
                 id="mtdada-main"
-                data-project-sidebar={!focusMode && drama.summary ? "" : undefined}
                 tabIndex={-1}
-                className={`relative flex h-full min-h-0 overflow-clip outline-none ${!focusMode && !dramaMtdada ? `mtdada-main-with-workspace ${workspaceOpen ? "mtdada-workspace-expanded" : ""}` : ""}`}
+                className={`relative flex h-full min-h-0 overflow-clip outline-none ${!focusMode ? `mtdada-main-with-workspace ${workspaceOpen ? "mtdada-workspace-expanded" : ""}` : ""}`}
                 style={{ background: resolvedMtdadaAppearance.background, color: theme.node.text }}
             >
-                {!focusMode && !dramaMtdada ? (
+                {!focusMode ? (
                     <MtdadaWorkspacePanel
                         key={projectId}
                         heading={projectHeading}
@@ -3160,7 +2591,6 @@ function MtdadaViewportPage() {
                         selectedNodeIds={selectedNodeIds}
                         onClose={() => setWorkspaceOpen(false)}
                         onAssets={() => openAssetsAtPosition()}
-                        onProjectAssets={currentProject?.projectId ? () => openProjectAssets() : undefined}
                         onCancelTask={cancelMtdadaTask}
                         onFocus={(nodeId) => {
                             if (mtdadaView === "assets") changeMtdadaView("mtdada");
@@ -3177,44 +2607,28 @@ function MtdadaViewportPage() {
                         }}
                     />
                 ) : null}
-                {!focusMode && drama.summary ? (
-                    <MtdadaDramaSidebar
-                        summary={drama.summary}
-                        cast={drama.cast}
-                        presence={drama.presence}
-                        busyKey={drama.busyKey}
-                        onProjectCast={drama.projectCast}
-                        onProjectSegment={drama.projectSegment}
-                        onProjectEpisode={drama.projectEpisode}
-                        onProjectFinal={drama.projectFinal}
-                    />
-                ) : null}
                 <MtdadaOverlayLayerProvider>
                     <div className="mtdada-editor-shell relative flex min-w-0 flex-1" data-previs-open={previsNodeId && activePrevisScene ? "" : undefined}>
                         <section data-mtdada-editor className="relative min-w-0 flex-1 flex flex-col min-h-0 overflow-clip">
                             {!focusMode ? (
                                 <MtdadaTopBar
-                                    projectHeading={dramaMtdada ? projectHeading : undefined}
                                     view={mtdadaView}
                                     onViewChange={changeMtdadaView}
                                     onImportLibTV={() => setLibTVImportOpen(true)}
                                     onImportTapNow={() => setTapNowImportOpen(true)}
                                     onImportJimeng={() => setJimengImportOpen(true)}
                                     onImportMtdada={
-                                        !transferAccess.allowed
-                                            ? undefined
-                                            : () => {
+                                          () => {
                                                   commitHistoryNow();
                                                   useMtdadaTransferStore
                                                       .getState()
                                                       .openImport({ target: { mtdadaId: projectId, revision: currentProject?.revision, x: (size.width / 2 - viewport.x) / viewport.k, y: (size.height / 2 - viewport.y) / viewport.k } });
                                               }
                                     }
-                                    onShare={workspaceTeamId ? undefined : () => setShareModalOpen(true)}
+                                    onShare={() => setShareModalOpen(true)}
                                     shortcutRequestNonce={shortcutRequestNonce}
                                     onOpenSearch={() => setNodeSearchOpen(true)}
                                     onEnterFocusMode={enterFocusMode}
-                                    shortDramaGuide={shortDramaGuide}
                                 />
                             ) : null}
 
@@ -3236,12 +2650,9 @@ function MtdadaViewportPage() {
                                 }}
                             />
 
-                            {!focusMode && shortDramaGuide ? (
-                                <MtdadaShortDramaGuide progress={shortDramaGuide.progress} collapsed={shortDramaGuide.collapsed} onToggle={shortDramaGuide.onToggle} onSkip={skipShortDramaGuide} onStepClick={activateShortDramaStep} />
-                            ) : null}
 
                             {batchReferencePickerModal}
-                            {!workspaceTeamId && <MtdadaShareModal projectId={projectId} open={shareModalOpen} onClose={() => setShareModalOpen(false)} beforeCreate={saveMtdadaProject} />}
+                            <MtdadaShareModal projectId={projectId} open={shareModalOpen} onClose={() => setShareModalOpen(false)} beforeCreate={saveMtdadaProject} />
                             {libTVImportOpen ? (
                                 <Suspense fallback={null}>
                                     <LibTVImportDialog key={projectId} open projectId={projectId} viewport={viewport} viewportSize={size} onClose={() => setLibTVImportOpen(false)} onApply={applyImportedMtdada} />
@@ -3258,7 +2669,7 @@ function MtdadaViewportPage() {
                                 </Suspense>
                             ) : null}
 
-                            <MtdadaStylePickerModal open={stylePickerOpen} value={activeStylePresetId} applying={styleApplying} onClose={() => setStylePickerOpen(false)} onSelect={selectMtdadaStyle} />
+                            <MtdadaStylePickerModal open={stylePickerOpen} value={activeStylePresetId} onClose={() => setStylePickerOpen(false)} onSelect={selectMtdadaStyle} />
 
                             <div className="relative flex min-h-0 min-w-0 flex-1">
                                 <div className="relative min-w-0 flex-1 overflow-clip">
@@ -3331,7 +2742,6 @@ function MtdadaViewportPage() {
                                                             nodeRenderLODById={nodeRenderLODById}
                                                             nodeStackOrder={nodeStackOrder}
                                                             frameChildrenById={frameChildrenById}
-                                                            linkedFolderPreviewNodesById={linkedFolderPreviewNodesById}
                                                             dragPreview={dragPreview}
                                                             selectedNodeIds={selectedNodeIds}
                                                             frameDropTargetId={frameDropTargetId}
@@ -3362,7 +2772,7 @@ function MtdadaViewportPage() {
                                                             onNodeHoverEnd={handleMtdadaNodeHoverEnd}
                                                             onConnectStart={handleConnectStart}
                                                             onNodeResize={handleNodeResize}
-                                                            onToggleFrame={handleFrameToggle}
+                                                            onToggleFrame={toggleFrameCollapsed}
                                                             onFolderStyleChange={handleFolderStyleChange}
                                                             onFolderThemeChange={handleFolderThemeChange}
                                                             onNodeTitleChange={handleNodeTitleChange}
@@ -3420,7 +2830,7 @@ function MtdadaViewportPage() {
                                             workspaceMode={workspaceMode}
                                             mtdadaTool={mtdadaTool}
                                             onToolChange={setMtdadaTool}
-                                            isProjectLinked={Boolean(shortDramaEnabled && currentProject?.projectId)}
+                                            isProjectLinked={false}
                                             canUndo={historyState.canUndo}
                                             canRedo={historyState.canRedo}
                                             appearance={mtdadaAppearance}
@@ -3454,7 +2864,7 @@ function MtdadaViewportPage() {
                                             }}
                                             onOpenProjectCharacters={() => openCharacterLibrary()}
                                             onOpenPoseLibrary={() => openPoseLibrary()}
-                                            compact={dramaMtdada}
+                                            compact={false}
                                         />
                                     ) : null}
                                 </div>
@@ -3589,22 +2999,10 @@ function MtdadaViewportPage() {
                                     onBatchConnect={() => beginBatchConnectionMode(batchSourceNodeIds)}
                                     onCompareImages={selectedNodeIds.size === 2 && selectionImages.length === 2 ? () => setComparedImageIds(selectionImages.map((node) => node.id)) : undefined}
                                     onCreateImageCollage={canCreateImageCollage ? () => setCollageSources(selectionImages) : undefined}
-                                    onSendSelectionToAgent={() => sendSelectionToAgent()}
                                 />
                             ) : null}
 
                             {uploadStatus ? <MtdadaUploadStatusToast status={uploadStatus} theme={theme} /> : null}
-                            {lastAgentChange ? (
-                                <MtdadaOperationChangeToast
-                                    change={lastAgentChange}
-                                    theme={theme}
-                                    onView={viewLastAgentChange}
-                                    onUndo={() => {
-                                        undoAgentOps();
-                                    }}
-                                    onClose={dismissLastAgentChange}
-                                />
-                            ) : null}
 
                             <MtdadaAudioStemDialog
                                 open={Boolean(audioStem.nodeId)}
@@ -3660,7 +3058,6 @@ function MtdadaViewportPage() {
                                     setLightingNodeId((current) => (current === node.id ? null : node.id));
                                 }}
                                 onPanorama={openPanoramaConfig}
-                                onPrevis={sendImageToPrevisAgent}
                                 onViewImage={(node) => setPreviewNodeId(node.id)}
                                 onExtractVideoFrames={openVideoFrameExtractor}
                                 onExtractAudioFromVideo={(node) => void extractAudioFromVideo(node)}
@@ -3673,8 +3070,6 @@ function MtdadaViewportPage() {
                                 onEnhanceVideo={videoProcessingModels.enhance.length ? (node) => openVideoProcessing(node, "enhance") : undefined}
                                 onDepthVideo={videoProcessingModels.depth.length ? (node) => openVideoProcessing(node, "depth") : undefined}
                                 onVersions={(node) => setMediaVersionNodeId(node.id)}
-                                onAdoptToDrama={drama.active ? drama.openAdopt : undefined}
-                                onRefreshFromDrama={toolbarNode && drama.staleNodeIds.has(toolbarNode.id) ? drama.refreshNode : undefined}
                                 extractingVideoFrames={toolbarNode?.id === extractingVideoFramesNodeId}
                                 extractingAudio={segmentRunningMode === "audio"}
                                 trimmingVideo={segmentRunningMode === "video"}
@@ -3718,7 +3113,7 @@ function MtdadaViewportPage() {
                                 menu={contextMenu}
                                 node={contextMenuNode}
                                 workspaceMode={workspaceMode}
-                                isProjectLinked={Boolean(currentProject?.projectId)}
+                                isProjectLinked={false}
                                 canUndo={historyState.canUndo}
                                 canRedo={historyState.canRedo}
                                 canPaste={hasCopiedNodes || Boolean(navigator.clipboard)}
@@ -3782,15 +3177,12 @@ function MtdadaViewportPage() {
                                         return next;
                                     });
                                 }}
-                                onToggleFrame={(node) => handleFrameToggle(node.id)}
+                                onToggleFrame={(node) => toggleFrameCollapsed(node.id)}
                                 onSpreadSelection={spreadSelectedNodes}
                                 onCopySelection={copySelectedNodes}
                                 onDeleteSelection={() => deleteNodes(selectedNodeIds)}
-                                onSendToAgent={() => sendSelectionToAgent(contextMenu?.type === "node" && selectedNodeIds.size <= 1 ? contextMenu.nodeId : undefined)}
                                 downloadableSelectionCount={contextMenu && selectedNodeIds.size > 1 ? nodes.filter((node) => selectedNodeIds.has(node.id) && canDownloadMtdadaNodeMedia(node)).length : 0}
                                 onDownloadSelection={() => void downloadNodesMedia(nodesRef.current.filter((node) => selectedNodeIds.has(node.id)))}
-                                onAdoptToDrama={drama.active ? drama.openAdopt : undefined}
-                                onCreateDramaFromStoryboard={shortDramaEnabled ? createDramaFromStoryboard : undefined}
                             />
 
                             <MtdadaUploadModal open={uploadModalOpen} onClose={closeUploadModal} onUpload={handleUploadFiles} />
@@ -3799,7 +3191,6 @@ function MtdadaViewportPage() {
 
                             <MtdadaNodeInfoModal node={infoNode} open={Boolean(infoNode)} onClose={() => setInfoNodeId(null)} onMetadataChange={handleConfigNodeChange} />
 
-                            {drama.summary && dramaAdoptNode ? <MtdadaDramaAdoptModal node={dramaAdoptNode} nodes={nodes} summary={drama.summary} cast={drama.cast} onClose={drama.closeAdopt} onAdopted={drama.markAdopted} /> : null}
 
                             <MtdadaMediaVersionModal
                                 node={mediaVersionNode}
@@ -3916,19 +3307,6 @@ function MtdadaViewportPage() {
                                 </Suspense>
                             ) : null}
 
-                            <AiArtCritiqueModal
-                                startRequestId={artCritiqueStartRequest && artCritiqueStartRequest.nodeId === artCritiqueNode?.id ? artCritiqueStartRequest.id : undefined}
-                                restartRequested={artCritiqueStartRequest?.nodeId === artCritiqueNode?.id && artCritiqueStartRequest?.restart}
-                                onRunningChange={(running) => {
-                                    artCritiqueRunningRef.current = running;
-                                }}
-                                node={artCritiqueNode}
-                                upstreamNodes={artCritiqueInputs}
-                                open={Boolean(artCritiqueNode)}
-                                onClose={() => setArtCritiqueNodeId(null)}
-                                onUpdateState={(nodeId, state) => handleConfigNodeChange(nodeId, { artCritique: state })}
-                            />
-
                             <MtdadaPanoramaConfigModal
                                 open={Boolean(panoramaConfigNodeId)}
                                 onCancel={() => setPanoramaConfigNodeId(null)}
@@ -3951,7 +3329,6 @@ function MtdadaViewportPage() {
                                     nodes={nodes}
                                     bindings={storyboardAssetBindings}
                                     shotNumber={storyboardAssetRow.shotNumber}
-                                    detail={linkedProjectQuery.data}
                                     onClose={() => setStoryboardAssetTarget(null)}
                                     onSave={(bindings) => {
                                         const result = replaceStoryboardRowAssets(nodesRef.current, connectionsRef.current, storyboardAssetNode.id, storyboardAssetRow.id, bindings);
@@ -3983,9 +3360,7 @@ function MtdadaViewportPage() {
                                                               mimeType: resource.mimeType,
                                                           }
                                                         : payload;
-                                                const node = await createAssetPayloadNode(input, { x: storyboardAssetNode.position.x - 440, y: storyboardAssetNode.position.y + index * 260 });
-                                                const source = linkedProjectQuery.data?.assets.find((asset) => asset.id === payload.assetId);
-                                                return source ? { ...node, metadata: { ...node.metadata, assetCategory: normalizeAssetCategory(source.category) } } : node;
+                                                return createAssetPayloadNode(input, { x: storyboardAssetNode.position.x - 440, y: storyboardAssetNode.position.y + index * 260 });
                                             }),
                                         );
                                         if (!nodesRef.current.some((node) => node.id === storyboardAssetNode.id && node.metadata?.storyboard?.rows.some((row) => row.id === storyboardAssetRow.id))) throw new Error("镜头已不存在，请重新选择");
@@ -4105,15 +3480,6 @@ function MtdadaViewportPage() {
                                 onInsert={async (payloads) => {
                                     await handleProjectAssetsInsert(payloads, characterLibraryPosition);
                                 }}
-                            />
-                            <MtdadaProjectAssetModal
-                                open={projectAssetOpen}
-                                detail={linkedProjectQuery.data}
-                                initialCategory={projectAssetInitialCategory}
-                                initialFolderId={projectAssetInitialFolderId}
-                                onClose={closeProjectAssets}
-                                onInsert={handleProjectAssetSelection}
-                                onInsertFolder={handleProjectFolderInsert}
                             />
 
                             {mtdadaView === "assets" && typeof document !== "undefined"

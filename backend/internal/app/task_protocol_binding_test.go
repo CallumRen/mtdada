@@ -21,7 +21,8 @@ import (
 func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
-	t.Setenv("MTDADA_OFFICIAL_PLUGIN_DIR", t.TempDir())
+	officialDir := t.TempDir()
+	t.Setenv("MTDADA_OFFICIAL_PLUGIN_DIR", officialDir)
 	svc, db := newMediaRecoveryTestService(t)
 	var err error
 	svc.coordinator, err = platform.NewCoordinator("sqlite")
@@ -35,7 +36,6 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	restart()
 	requests := []string{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		requests = append(requests, req.Method+" "+req.URL.Path)
@@ -48,17 +48,22 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
-	const providerID = "release-video"
+	const providerID = "newapi"
 	archive := func(version, path string) []byte {
-		return testPluginPackage(t, []byte(fmt.Sprintf(`{"apiVersion":"mtdada.plugin/v2","id":"release-family","version":%q,"name":"Release test","author":"Test","documentation":"# Test","contributes":{"providers":[{"id":"release-video","label":"Release video","capabilities":["video"],"scopes":["admin.system-channel","mtdada"],"detachedPolling":true,"create":{"method":"POST","path":"/%[2]s/jobs","body":{"model":{"$ref":"request.model"}}},"poll":{"method":"GET","path":"/%[2]s/jobs/{{taskId}}"},"cancel":{"method":"DELETE","path":"/%[2]s/jobs/{{taskId}}"},"response":{"taskIdPaths":["id"],"statusPaths":["status"]}}]}}`, version, path)))
+		return testPluginPackage(t, []byte(fmt.Sprintf(`{"apiVersion":"mtdada.plugin/v2","id":"openai-videos","version":%q,"name":"Release test","author":"Test","enabled":true,"documentation":"# Test","contributes":{"providers":[{"id":"newapi","label":"Release video","capabilities":["video"],"scopes":["admin.system-channel","mtdada"],"detachedPolling":true,"create":{"method":"POST","path":"/%[2]s/jobs","body":{"model":{"$ref":"request.model"}}},"poll":{"method":"GET","path":"/%[2]s/jobs/{{taskId}}"},"cancel":{"method":"DELETE","path":"/%[2]s/jobs/{{taskId}}"},"response":{"taskIdPaths":["id"],"statusPaths":["status"]}}]}}`, version, path)))
 	}
 	install := func(version, path string) PluginView {
 		t.Helper()
-		item, err := svc.InstallPlugin(archive(version, path), "release.mtdada-plugin")
-		if err != nil {
+		if version == "2.0.0" {
+			if err := os.Remove(filepath.Join(officialDir, "openai-videos.mtdada-plugin")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(officialDir, "openai-videos.mtdada-plugin"), archive(version, path), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return item
+		restart()
+		return svc.pluginRuntime.plugins["openai-videos"].view()
 	}
 	save := func(key, digest string, previous *model.ChannelModel) *model.ChannelModel {
 		t.Helper()
@@ -105,7 +110,7 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	oldJob := create(oldSKU.ModelKey)
 	var binding taskProtocolBinding
-	if err := json.Unmarshal([]byte(oldJob.ProtocolBindingJSON), &binding); err != nil || binding.Digest != first.SHA256 || binding.PluginID != "release-family" || binding.ProviderID != providerID {
+	if err := json.Unmarshal([]byte(oldJob.ProtocolBindingJSON), &binding); err != nil || binding.Digest != first.SHA256 || binding.PluginID != "openai-videos" || binding.ProviderID != providerID {
 		t.Fatalf("bad admitted binding: %v %v", binding, err)
 	}
 	attempt, err := svc.beginTaskRouteAttempt(oldJob)
@@ -114,9 +119,6 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	}
 	run(oldJob)
 	second := install("2.0.0", "second")
-	if _, err := svc.InstallPlugin(archive("1.0.0", "modified"), "changed.mtdada-plugin"); err == nil {
-		t.Fatal("replaced archived release")
-	}
 	if _, err := selectModelRelease(svc.protocolRegistry(), "other-provider", first.SHA256); err == nil {
 		t.Fatal("accepted unrelated provider")
 	}
@@ -165,7 +167,7 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 		if target.digest == second.SHA256 {
 			wantVersion = "2.0.0"
 		}
-		if trace := contract.LogProtocol(); trace.ProtocolPluginVersion != wantVersion || trace.ProtocolPluginID != "release-family" || trace.ProtocolProviderID != providerID || trace.ProtocolPluginName != "Release test" {
+		if trace := contract.LogProtocol(); trace.ProtocolPluginVersion != wantVersion || trace.ProtocolPluginID != "openai-videos" || trace.ProtocolProviderID != providerID || trace.ProtocolPluginName != "Release test" {
 			t.Fatalf("proxy protocol for %s = %+v", target.path, trace)
 		}
 	}
@@ -193,7 +195,7 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 			t.Fatalf("missing request for task %s", sample.taskID)
 		}
 		entry := page.Logs[index]
-		want := model.APICallProtocol{ProtocolPluginID: "release-family", ProtocolPluginName: "Release test", ProtocolPluginVersion: sample.version, ProtocolProviderID: providerID}
+		want := model.APICallProtocol{ProtocolPluginID: "openai-videos", ProtocolPluginName: "Release test", ProtocolPluginVersion: sample.version, ProtocolProviderID: providerID}
 		if entry.APICallProtocol != want || sample.taskID == oldJob.ID && entry.PollCount != 1 {
 			t.Fatalf("request after upgrade and poll: protocol=%+v, polls=%d", entry.APICallProtocol, entry.PollCount)
 		}
@@ -220,23 +222,14 @@ func TestModelReleaseSurvivesUpgradeAndRestart(t *testing.T) {
 	if requests[len(requests)-1] != "DELETE /v1/first/jobs/original-job" {
 		t.Fatal(requests)
 	}
-	if _, err := svc.SetPluginEnabled("release-family", false); err != nil {
+	if _, err := svc.SetPluginEnabled("openai-videos", false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.providerCancellationInput(resumed); err == nil {
 		t.Fatal("disabled release still executable")
 	}
-	if _, err := svc.SetPluginEnabled("release-family", true); err != nil {
+	if _, err := svc.SetPluginEnabled("openai-videos", true); err != nil {
 		t.Fatal(err)
-	}
-	if err := svc.UninstallPlugin("release-family"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.CreateTask(userID, taskRequest(unboundSKU.ModelKey)); err == nil {
-		t.Fatal("unbound model admitted a new task after the plugin was withdrawn")
-	}
-	if _, _, err := svc.processTask(t.Context(), *queued); err == nil || !strings.Contains(err.Error(), "已撤下") {
-		t.Fatalf("withdrawn release submitted queued task: %v", err)
 	}
 	if err := db.Model(resumed).Update("status", model.TaskStatusFailed).Error; err != nil {
 		t.Fatal(err)

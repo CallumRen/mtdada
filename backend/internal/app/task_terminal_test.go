@@ -48,7 +48,7 @@ func TestTaskTerminalConflictDoesNotRefundOrFinalize(t *testing.T) {
 	repo := &taskTerminalRepositoryStub{terminalConflict: true}
 	billing, replay := &taskTerminalBillingStub{}, &taskTerminalReplayStub{}
 	logger := &taskTerminalLoggerStub{}
-	c := newTaskTerminalCoordinatorForTest(repo, billing, replay, logger, &taskTerminalOutputStub{})
+	c := newTaskTerminalCoordinatorForTest(repo, billing, replay, logger)
 	task := &model.Task{ID: "task", LeaseOwner: "stale", Status: model.TaskStatusRunning}
 	err := c.handleExecutionFailure(task, errors.New("upstream failed"), false, false)
 	if !errors.Is(err, repository.ErrTaskStateConflict) {
@@ -106,23 +106,12 @@ func (l *taskTerminalLoggerStub) log(_ string, _ string, _ string, message strin
 	return nil
 }
 
-type taskTerminalOutputStub struct {
-	calls int
-	err   error
-}
-
-func (o *taskTerminalOutputStub) RegisterTaskOutputFromTask(model.Task) error {
-	o.calls++
-	return o.err
-}
-
-func newTaskTerminalCoordinatorForTest(repo taskTerminalRepository, billing *taskTerminalBillingStub, replay *taskTerminalReplayStub, logger *taskTerminalLoggerStub, outputs *taskTerminalOutputStub) *taskTerminalCoordinator {
+func newTaskTerminalCoordinatorForTest(repo taskTerminalRepository, billing *taskTerminalBillingStub, replay *taskTerminalReplayStub, logger *taskTerminalLoggerStub) *taskTerminalCoordinator {
 	return &taskTerminalCoordinator{
 		repo:              repo,
 		billing:           billing,
 		replay:            replay,
 		logger:            logger,
-		outputs:           outputs,
 		userFacingMessage: func(err error) string { return "public: " + err.Error() },
 	}
 }
@@ -133,7 +122,7 @@ func TestTaskTerminalCoordinatorHandlesCancellation(t *testing.T) {
 	billing := &taskTerminalBillingStub{}
 	replay := &taskTerminalReplayStub{}
 	logger := &taskTerminalLoggerStub{}
-	coordinator := newTaskTerminalCoordinatorForTest(repo, billing, replay, logger, &taskTerminalOutputStub{})
+	coordinator := newTaskTerminalCoordinatorForTest(repo, billing, replay, logger)
 
 	if err := coordinator.handleExecutionFailure(task, context.Canceled, false, false); err != nil {
 		t.Fatalf("handleExecutionFailure() error = %v", err)
@@ -158,7 +147,7 @@ func TestTaskTerminalCoordinatorRefundsFailureBeforeProviderRequest(t *testing.T
 	billing := &taskTerminalBillingStub{}
 	replay := &taskTerminalReplayStub{}
 	logger := &taskTerminalLoggerStub{}
-	coordinator := newTaskTerminalCoordinatorForTest(repo, billing, replay, logger, &taskTerminalOutputStub{})
+	coordinator := newTaskTerminalCoordinatorForTest(repo, billing, replay, logger)
 	failure := errors.New("provider unavailable")
 
 	if err := coordinator.handleExecutionFailure(task, failure, false, true); !errors.Is(err, failure) {
@@ -182,7 +171,6 @@ func TestTaskTerminalCoordinatorLogsUnrecordedProviderFailure(t *testing.T) {
 		&taskTerminalBillingStub{},
 		&taskTerminalReplayStub{},
 		&taskTerminalLoggerStub{},
-		&taskTerminalOutputStub{},
 	)
 	var loggedTask model.Task
 	var loggedErr error
@@ -209,7 +197,6 @@ func TestTaskTerminalCoordinatorReturnsTerminalStateWriteError(t *testing.T) {
 		&taskTerminalBillingStub{},
 		&taskTerminalReplayStub{},
 		&taskTerminalLoggerStub{},
-		&taskTerminalOutputStub{},
 	)
 
 	providerError := errors.New("provider unavailable")
@@ -227,33 +214,11 @@ func TestTaskTerminalCoordinatorReturnsBillingRefundError(t *testing.T) {
 		billing,
 		&taskTerminalReplayStub{},
 		&taskTerminalLoggerStub{},
-		&taskTerminalOutputStub{},
 	)
 
 	providerError := errors.New("provider unavailable")
 	if err := coordinator.handleExecutionFailure(task, providerError, false, true); !errors.Is(err, providerError) || !errors.Is(err, billingError) {
 		t.Fatalf("handleExecutionFailure() error = %v, want provider and billing errors", err)
-	}
-}
-
-func TestTaskTerminalCoordinatorReturnsOutputRegistrationErrorAfterSuccess(t *testing.T) {
-	task := &model.Task{ID: "task-1", UserID: "user-1", BillingOrderID: "order-1"}
-	outputError := errors.New("project output unavailable")
-	outputs := &taskTerminalOutputStub{err: outputError}
-	billing := &taskTerminalBillingStub{}
-	coordinator := newTaskTerminalCoordinatorForTest(
-		&taskTerminalRepositoryStub{task: task},
-		billing,
-		&taskTerminalReplayStub{},
-		&taskTerminalLoggerStub{},
-		outputs,
-	)
-
-	if err := coordinator.handleSuccess(task); !errors.Is(err, outputError) {
-		t.Fatalf("handleSuccess() error = %v, want %v", err, outputError)
-	}
-	if outputs.calls != 1 || billing.settleCalls != 1 {
-		t.Fatalf("expected output registration and billing settlement, calls=%d settle=%d", outputs.calls, billing.settleCalls)
 	}
 }
 
@@ -266,7 +231,6 @@ func TestTaskTerminalCoordinatorReturnsTaskReadErrorAfterSuccess(t *testing.T) {
 		billing,
 		&taskTerminalReplayStub{},
 		&taskTerminalLoggerStub{},
-		&taskTerminalOutputStub{},
 	)
 
 	if err := coordinator.handleSuccess(task); !errors.Is(err, taskError) {

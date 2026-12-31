@@ -63,7 +63,6 @@ type MtdadaNodeToolbarProps = {
     onAngle: (node: MtdadaNodeData) => void;
     onLighting: (node: MtdadaNodeData) => void;
     onPanorama: (node: MtdadaNodeData) => void;
-    onPrevis: (node: MtdadaNodeData) => void;
     onViewImage: (node: MtdadaNodeData) => void;
     onExtractVideoFrames: (node: MtdadaNodeData) => void;
     onExtractAudioFromVideo: (node: MtdadaNodeData) => void;
@@ -74,8 +73,6 @@ type MtdadaNodeToolbarProps = {
     onEnhanceVideo?: (node: MtdadaNodeData) => void;
     onDepthVideo?: (node: MtdadaNodeData) => void;
     onVersions?: (node: MtdadaNodeData) => void;
-    onAdoptToDrama?: (node: MtdadaNodeData) => void;
-    onRefreshFromDrama?: (node: MtdadaNodeData) => void;
     extractingVideoFrames: boolean;
     extractingAudio: boolean;
     trimmingVideo: boolean;
@@ -140,7 +137,6 @@ export function MtdadaNodeToolbar({
     onAngle,
     onLighting,
     onPanorama,
-    onPrevis,
     onViewImage,
     onExtractVideoFrames,
     onExtractAudioFromVideo,
@@ -151,8 +147,6 @@ export function MtdadaNodeToolbar({
     onEnhanceVideo,
     onDepthVideo,
     onVersions,
-    onAdoptToDrama,
-    onRefreshFromDrama,
     extractingVideoFrames,
     extractingAudio,
     trimmingVideo,
@@ -306,7 +300,6 @@ export function MtdadaNodeToolbar({
         onAngle,
         onLighting,
         onPanorama,
-        onPrevis,
         onViewImage,
         onCopyPrompt: copyImagePrompt,
         onReversePrompt,
@@ -352,8 +345,6 @@ export function MtdadaNodeToolbar({
         onNodeVersions: onVersions,
         onNodeToggleLocked: onToggleLocked,
         onNodeCopyPrompt: copyImagePrompt,
-        onNodeAdoptToDrama: onAdoptToDrama,
-        onNodeRefreshFromDrama: onRefreshFromDrama,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 
     const nodeHoverCtx: ToolContext = {

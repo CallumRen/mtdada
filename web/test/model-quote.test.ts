@@ -44,23 +44,21 @@ describe("model quote API targets", () => {
     });
 });
 
-test("video estimates disclose platform reserves, unknown references and final settlement", () => {
+test("video cost estimates expose formula and unknown reference lengths", () => {
     const description = modelQuoteDescription({
         ...quote,
         videoTokenEstimate: { formulaTokens: 100_000, reservedTokens: 110_000, outputWidth: 1280, outputHeight: 720, framesPerSecond: 24, outputSeconds: 5, referenceSeconds: 15, referenceDurationEstimated: true, dimensionsEstimated: true, reservationMarginPercent: 10 },
     });
-    expect(description).toContain("预计消耗 0.5 积分");
+    expect(description).toContain("预计成本 0.5 积分");
     expect(description).toContain("公式预估 100,000 视频 Token");
     expect(description).toContain("平台额外预留 10%");
     expect(description).toContain("15 秒");
-    expect(description).toContain("并非费用上限");
-    expect(description).toContain("未返回用量时按火山引擎公式结算");
-    expect(description).toContain("额外预留不计入公式结算");
-    expect(description).toContain("补扣或退回差额");
+    expect(description).toContain("尺寸按当前参数估算");
+    expect(description).toContain("110,000 Token");
 });
 
-test("text Token quotes retain upstream usage settlement without a video formula", () => {
+test("text Token quotes show cost without a video formula", () => {
     const description = modelQuoteDescription(quote);
-    expect(description).toContain("实际用量结算");
+    expect(description).toBe("预计成本 0.5 积分");
     expect(description).not.toContain("火山引擎公式");
 });

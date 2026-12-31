@@ -3,7 +3,6 @@ import type { MediaConversionNodeState } from "@/lib/media-conversion/contracts"
 import type { AssetCategory } from "@/lib/asset-category";
 import type { PortraitTextureSettings } from "@/lib/mtdada/mtdada-portrait-texture";
 import type { StyleExecutionPlan } from "@/lib/mtdada/style-profile";
-import type { ArtCritiqueNodeState } from "@/lib/art-critique/contracts";
 import type { CameraControlOptions } from "@/lib/mtdada/camera-prompt-library";
 import type { SrtEntry, SubtitleHighlight, SubtitleStyle } from "@/types/timeline";
 import type { GenerationSpec } from "@/lib/mtdada/generation-contract.generated";
@@ -40,9 +39,7 @@ export enum MtdadaNodeType {
     BatchTable = "batch-table",
 }
 
-/** Runtime IDs contributed by plugins share the persisted node type field. */
-export type PluginMtdadaNodeType = string & { readonly __pluginMtdadaNodeType?: unique symbol };
-export type MtdadaNodeTypeId = MtdadaNodeType | PluginMtdadaNodeType;
+export type MtdadaNodeTypeId = MtdadaNodeType | (string & {});
 
 export function isBuiltinMtdadaNodeType(type: MtdadaNodeTypeId): type is MtdadaNodeType {
     return Object.values(MtdadaNodeType).includes(type as MtdadaNodeType);
@@ -138,7 +135,7 @@ export type StoryboardRow = {
     videoNodeId?: string;
     status?: MtdadaNodeStatus;
     errorDetails?: string;
-    /** 与该分镜行关联的世界引擎场景 ID。由 Agent 或用户创建预演后写入。 */
+    /** 与该分镜行关联的世界引擎场景 ID。创建预演后写入。 */
     previsSceneId?: string;
     /** 最后一次生成白膜预演后的缩略图 URL，用于在分镜行内展示预览图。 */
     previsSnapshotUrl?: string;
@@ -272,32 +269,12 @@ export type MtdadaMediaVersion = {
     generation?: MtdadaMediaVersionGeneration;
 };
 
-/**
- * 从短剧投送到精修画布的对象：设定参考图（cast）、剧情段（segment，挂在段框与段视频上）、成片（final）。
- * 采用到短剧、侧栏定位和“短剧侧已更新”提示都依赖它；画布只保存绑定与投送时的快照，短剧数据以服务端为准。
- */
-export type MtdadaDramaRef = {
-    projectId: string;
-    kind: "cast" | "segment" | "final";
-    id: string;
-    /** 区分作品设定和段内参考图，使拖动到其他分组后仍能定位原设定。 */
-    castRole?: "setting" | "reference";
-    episodeId?: string;
-    segmentIndex?: number;
-    /** 投送或最近一次同步时短剧侧的当前资源；短剧现状与它不同且与节点媒体也不同，说明短剧侧已更新。 */
-    baseResourceId?: string;
-};
-
 export type MtdadaNodeMetadata = {
     /** Credential-free editable generation contract; submitted recipes live with tasks. */
     generationSpec?: GenerationSpec;
-    dramaRef?: MtdadaDramaRef;
-    /** 段内图片的原始引用槽，精修换图或移出组后仍用于避免重复投送。 */
-    dramaSegmentImage?: { segmentId: string; slot: string };
     /** Namespaced extension ownership for nodes contributed by a unified plugin. */
     pluginId?: string;
     pluginNodeId?: string;
-    pluginData?: Record<string, unknown>;
     importSource?:
         | {
               provider: "libtv";
@@ -382,11 +359,6 @@ export type MtdadaNodeMetadata = {
     producedModel?: string;
     /** 本次生成已提交、尚未成功落盘的模型身份。失败或改下拉都不改产出模型。 */
     producedModelCandidate?: string;
-    workflowProvider?: "model" | "runninghub";
-    runningHubWorkflowId?: string;
-    runningHubWorkflowKind?: "workflow" | "app";
-    /** 当前画布节点覆盖的工作流动态字段，键为 source:* 或 field:nodeId:fieldName。 */
-    workflowParameters?: Record<string, unknown>;
     size?: string;
     /** 图片尺寸来源：user 为用户在图像设置中选择；default / reference 为模型默认值或参考图比例填入，图生图时继续跟随参考图。缺省且已有 size 按用户选择处理。 */
     imageSizeSource?: "user" | "default" | "reference";
@@ -500,9 +472,6 @@ export type MtdadaNodeMetadata = {
     stylePresetId?: string;
     styleProfileJson?: string;
     styleExecutionPlan?: StyleExecutionPlan;
-    skillIds?: string[];
-    skillVersions?: Array<{ skillId: string; versionId: string; version: string }>;
-    skillFiles?: Array<{ skillId: string; path: string; sha256?: string }>;
     chapterId?: string;
     chapterTitle?: string;
     shotIndex?: number;
@@ -562,15 +531,6 @@ export type MtdadaNodeMetadata = {
     taskUpdatedAt?: string;
     generationEffectKeys?: string[];
     generationOutputCount?: number;
-    agentGenerationContinuation?: {
-        id: string;
-        taskId: string;
-        conversationId?: string;
-        messageId?: string;
-        source?: "online" | "local";
-        status: "pending" | "completed" | "failed";
-        effectKey?: string;
-    };
     sessionId?: string;
     /** 视频画质增强任务参数；重试按这里重建请求，而不是沿用源节点的生成配置。 */
     videoEnhance?: {
@@ -643,7 +603,7 @@ export type MtdadaNodeMetadata = {
         collapsed: boolean;
         expandedWidth: number;
         expandedHeight: number;
-        /** 语义色名（如 Agent 搭看板时按幕着色），具体颜色由主题样式映射。 */
+        /** 语义色名（如看板按幕着色），具体颜色由主题样式映射。 */
         color?: MtdadaFrameColor;
     };
     folder?: {
@@ -697,7 +657,6 @@ export type MtdadaNodeMetadata = {
     };
     portraitTexture?: PortraitTextureSettings;
     /** AI 审美批改节点只保存当前报告和输入指纹，不保存图片二进制。 */
-    artCritique?: ArtCritiqueNodeState;
     /** 摄像机控制选项，启用后生成时自动追加摄影机/镜头/焦距/光圈提示词。 */
     cameraControl?: CameraControlOptions;
     /** 全景节点配置：投影方式、生成方式和比例兜底开关。 */

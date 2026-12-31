@@ -27,11 +27,11 @@ describe("mtdada smart references", () => {
         }
     });
 
-    test("skips inactive, library and skill references and ambiguous names", () => {
+    test("skips inactive, library and tool references and ambiguous names", () => {
         const excluded: MtdadaResourceReference[] = [
             { ...smartReferences[0], active: false },
             { ...smartReferences[1], assetId: "library" },
-            { ...smartReferences[1], kind: "skill" },
+            { ...smartReferences[1], kind: "tool" },
         ];
         expect(autoMentionMtdadaResourceReferences("宫门全景 唐妙菱 1", excluded)).toBe("宫门全景 唐妙菱 1");
         expect(findMtdadaResourceAutoLinkMatch("唐妙菱", 3, excluded)).toBeNull();

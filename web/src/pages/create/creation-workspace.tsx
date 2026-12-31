@@ -1,6 +1,5 @@
 import { ImageSizePicker } from "@/components/image-size-picker";
 import { ParameterSettingSection, VideoDurationMenu, VideoSettingsMenu } from "@/components/video-parameter-fields";
-import { workspaceTeamId } from "@/lib/workspace-routes";
 import { ImageParameterFields } from "@/components/image-parameter-fields";
 import { imageResolutionUsesQuality, imageSizePresets } from "@/lib/image-size-presets";
 import { createPortal } from "react-dom";
@@ -20,7 +19,6 @@ import { VoiceRecordingButton } from "@/components/conversation/voice-recording-
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
 import { CreationModelPicker } from "./creation-model-picker";
 import { aceternityMotion } from "@/lib/aceternity-motion";
-import { CreditSymbol, requestCreditCost } from "@/constant/credits";
 import { ASSET_CATEGORY_LABELS } from "@/lib/asset-category";
 import { formatShotOrdinal } from "@/lib/shot-label";
 import { buildImageResolutionOptions, formatImageResolutionSize, supportsImageResolutionPresets } from "@/lib/image-resolution-tiers";
@@ -29,12 +27,8 @@ import { mediaSettingIssues } from "@/lib/media-settings";
 import { MediaSettingsNotice } from "@/components/media-settings-notice";
 import { mergedImageCapabilityConfig, type ModelRequirements } from "@/lib/model-selection";
 import { imageQualityLabel } from "@/lib/image-quality";
-import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
-import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
-import { modelOptionName, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
-import { useUserStore } from "@/stores/use-user-store";
-import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
-import type { PromptOptimizerProvider } from "@/lib/plugins/plugin-types";
+import type { AiConfig } from "@/stores/use-config-store";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import { type CreationReference } from "./creation-references";
 import { hasCreationReferenceDrop, readCreationReferenceDrop, type CreationReferenceDrop } from "./creation-reference-drop";
 import { creationAttachmentKind, type CreationAttachment, type CreationMode } from "./creation-assets";
@@ -47,7 +41,6 @@ import { CreationAttachmentThumbnail, CreationMediaPreviewModal } from "./creati
 export { CreationHistoryDrawer } from "./creation-workspace-history";
 export { CreationMessageView } from "./creation-workspace-messages";
 
-const MtdadaPromptOptimizerDrawer = lazy(() => import("@/components/mtdada/mtdada-prompt-optimizer-drawer").then((module) => ({ default: module.MtdadaPromptOptimizerDrawer })));
 
 export const creationAssetCategoryLabels: Record<string, string> = { all: "全部素材", ...ASSET_CATEGORY_LABELS };
 
@@ -199,9 +192,7 @@ type ComposerProps = {
     textThinkingLevel: ThinkingLevel | "";
     textThinkingRequest: ThinkingRequest;
     setTextThinkingLevel: (value: ThinkingRequest) => void;
-    promptOptimizerProvider: PromptOptimizerProvider | null;
     composerFocusRef: RefObject<HTMLTextAreaElement | null>;
-    onPromptFocus: () => void;
     placeholderOverride?: string;
     onSubmit: () => void;
 };
@@ -221,7 +212,6 @@ export function CreationComposer(props: ComposerProps) {
     const [previewUrl, setPreviewUrl] = useState("");
     const [previewStorageKey, setPreviewStorageKey] = useState<string | undefined>(undefined);
     const [previewType, setPreviewType] = useState<"image" | "video">("image");
-    const [promptOptimizerOpen, setPromptOptimizerOpen] = useState(false);
     const [promptHeight, setPromptHeight] = useState(CREATION_PROMPT_MIN_HEIGHT);
     const [referenceFilter, setReferenceFilter] = useState<CreationReferenceFilter>("all");
     const [canDragReferences, setCanDragReferences] = useState(false);
@@ -238,45 +228,7 @@ export function CreationComposer(props: ComposerProps) {
         .map((item) => item.message)
         .join("；");
     const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
-    const userId = useUserStore((state) => state.user?.id);
-    const priceChannel = resolveModelChannel(props.config, props.model);
-    // 实际提交单数与 index.tsx 的 taskCount 同样 clamp。
-    const imageTaskCount = Math.max(1, Math.min(imageBatchLimit, Math.floor(Number(props.count)) || 1));
-    // 服务端按单任务报价，图片按每单 1 张询价，显示时再乘实际单数。
-    const quoteRequirements = useMemo(() => (props.mode === "image" ? { ...props.modelRequirements, options: { ...props.modelRequirements.options, count: 1 } } : props.modelRequirements), [props.mode, props.modelRequirements]);
-    const quoteRequest = useMemo(() => modelQuoteRequest(props.config, props.model, props.mode, quoteRequirements), [props.config, props.mode, props.model, quoteRequirements]);
-    const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | null>(null);
-    const canOptimizePrompt = Boolean(props.promptOptimizerProvider) && (props.mode === "image" || props.mode === "video");
-    const optimizerReferences = props.references.filter((reference) => reference.active && reference.kind !== "skill");
-    const credits = requestCreditCost({
-        channelMode: priceChannel.scope === "system" ? "remote" : "local",
-        modelCosts: priceChannel.modelCosts,
-        model: modelOptionName(props.model),
-        count: props.mode === "image" ? imageTaskCount : 1,
-        seconds: props.mode === "video" ? props.seconds : 1,
-        capability: props.mode,
-        config: props.config,
-        requirements: props.modelRequirements,
-    });
-    useEffect(() => {
-        if (!userId || !creditsEnabled || !quoteRequest) {
-            setRouteQuote(null);
-            return;
-        }
-        const controller = new AbortController();
-        setRouteQuote(null);
-        quoteModel(quoteRequest, controller.signal)
-            .then(({ quote }) => setRouteQuote(quote))
-            .catch(() => {
-                if (!controller.signal.aborted) setRouteQuote(null);
-            });
-        return () => controller.abort();
-    }, [creditsEnabled, quoteRequest, userId]);
-    const generationCredits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, props.mode === "image" ? imageTaskCount : 1) : credits;
-    const showCost = creditsEnabled && generationCredits !== null && generationCredits !== undefined;
-    const formattedCredits = generationCredits?.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
-    const actionLabel = props.referenceReplacementBusy ? "正在替换参考图" : interactionBusy || (props.generationActive && !canSubmit) ? "生成中" : showCost ? `${!userId || routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分，发送` : "发送";
+    const actionLabel = props.referenceReplacementBusy ? "正在替换参考图" : interactionBusy || (props.generationActive && !canSubmit) ? "生成中" : "发送";
     // Send-button working state must span the WHOLE generation (not just the
     // submit-lock window): spinner + glow stay while a message is pending and
     // the composer is empty; typing a next prompt returns the arrow so the
@@ -381,9 +333,6 @@ export function CreationComposer(props: ComposerProps) {
         },
         [props.attachments, props.onReorderAttachments, referenceFilter, visibleAttachments],
     );
-    useEffect(() => {
-        if (!canOptimizePrompt) setPromptOptimizerOpen(false);
-    }, [canOptimizePrompt]);
 
     const scrollAttachmentTrack = (direction: -1 | 1) => {
         const track = attachmentTrackRef.current;
@@ -457,7 +406,6 @@ export function CreationComposer(props: ComposerProps) {
                             mentionMenuWidth={400}
                             mentionMenuLabels={{ connected: t("create.references.currentTitle") }}
                             sendOnEnter
-                            onFocus={props.onPromptFocus}
                             onChange={props.setPrompt}
                             onSubmit={props.onSubmit}
                             onContentSizeChange={props.variant === "empty" ? handlePromptContentSizeChange : undefined}
@@ -465,7 +413,7 @@ export function CreationComposer(props: ComposerProps) {
                             className="creation-chat-mention-editor creation-scrollbar"
                             style={{ color: "var(--creation-text)" }}
                             placeholder={props.placeholderOverride || (props.variant === "empty" ? emptyPlaceholder : placeholder)}
-                            aria-label="创作提示词，可使用 @ 引用当前参考内容或技能；回车发送，Shift+回车换行"
+                            aria-label="创作提示词，可使用 @ 引用当前参考内容；回车发送，Shift+回车换行"
                             spellCheck
                             disabled={interactionBusy}
                             activeDropReferenceId={dropTargetReferenceId}
@@ -590,7 +538,7 @@ export function CreationComposer(props: ComposerProps) {
             </div>
             <footer className="creation-chat-dock">
                 <div className="creation-chat-controls">
-                    {props.variant === "thread" && !workspaceTeamId ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
+                    {props.variant === "thread" ? <ModePicker mode={props.mode} onModeChange={props.onModeChange} /> : null}
                     {referencesSupported && !props.attachments.length ? (
                         <Tooltip title={addReferenceLabel}>
                             <button type="button" className="creation-chat-control" onClick={props.onOpenLibrary} disabled={interactionBusy || !canAddMoreReferences} aria-label={addReferenceLabel}>
@@ -600,14 +548,6 @@ export function CreationComposer(props: ComposerProps) {
                         </Tooltip>
                     ) : null}
                     <VoiceRecordingButton className="creation-voice-trigger" disabled={interactionBusy} onTranscribed={(text) => props.setPrompt(props.prompt.trim() ? `${props.prompt} ${text}` : text)} />
-                    {canOptimizePrompt ? (
-                        <Tooltip title="用 AI 优化提示词">
-                            <button type="button" className="creation-chat-control" onClick={() => setPromptOptimizerOpen(true)} aria-label="优化提示词" aria-expanded={promptOptimizerOpen} aria-haspopup="dialog">
-                                <PenLine />
-                                <span>优化</span>
-                            </button>
-                        </Tooltip>
-                    ) : null}
                     <CreationModelPicker config={props.config} value={props.model} onChange={props.onModelChange} mode={props.mode} requirements={props.modelRequirements} />
                     {props.mode === "video" ? (
                         <VideoSettingsMenu profile={props.videoProfile} ratio={props.ratio} onRatioChange={props.setRatio} videoQuality={props.videoQuality} onVideoQualityChange={props.setVideoQuality} />
@@ -632,7 +572,7 @@ export function CreationComposer(props: ComposerProps) {
                 {embedded && clearButton}
                 <Button
                     type="text"
-                    className={`creation-submit ${showCost ? "has-cost" : ""}`}
+                    className="creation-submit"
                     disabled={interactionBusy || !canSubmit}
                     style={
                         {
@@ -645,12 +585,6 @@ export function CreationComposer(props: ComposerProps) {
                     title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
                 >
                     {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
-                    {showCost ? (
-                        <span className="creation-submit-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : undefined}>
-                            <CreditSymbol />
-                            <span>{routeQuote?.estimated ? `预估:${formattedCredits}` : formattedCredits}</span>
-                        </span>
-                    ) : null}
                     <span className="creation-submit-action" aria-hidden>
                         {showWorkingSpinner ? <LoaderCircle className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
                         <span>{showWorkingSpinner ? "生成中" : "开始创作"}</span>
@@ -691,27 +625,7 @@ export function CreationComposer(props: ComposerProps) {
         </div>
     );
 
-    if (!promptOptimizerOpen) return composer;
-
-    return (
-        <Suspense fallback={composer}>
-            <MtdadaPromptOptimizerDrawer
-                open={promptOptimizerOpen}
-                prompt={props.prompt}
-                generationMode={props.mode === "video" ? "video" : "image"}
-                targetModel={modelOptionName(props.model) || props.model}
-                targetProtocol={priceChannel.modelCosts?.find((item) => item.model === modelOptionName(props.model))?.protocol || priceChannel.interfaceType}
-                config={props.config}
-                optimizerModel={props.config.textModel}
-                references={optimizerReferences}
-                provider={props.promptOptimizerProvider}
-                onClose={() => setPromptOptimizerOpen(false)}
-                onApply={props.setPrompt}
-            >
-                {composer}
-            </MtdadaPromptOptimizerDrawer>
-        </Suspense>
-    );
+    return composer;
 }
 
 const creationModeItems: { mode: CreationMode; icon: ReactNode; label: string }[] = [

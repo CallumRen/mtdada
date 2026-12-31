@@ -31,15 +31,11 @@ func TestHasValidPriceUsesChannelProtocolForTokenTiers(t *testing.T) {
 	}
 }
 
-func TestHasValidPriceAcceptsQwenAudioTokenTierOnly(t *testing.T) {
+func TestHasValidPriceRejectsAudioTokenTier(t *testing.T) {
 	tier := model.ChannelModelPriceTier{Enabled: true, PriceConfigured: true, BillingMode: "token", InputTokenPriceMicrocredits: 221_000, OutputTokenPriceMicrocredits: 1_765_000}
-	qwen := &model.ChannelModel{Capability: "audio", Protocol: model.ChannelInterfaceEvoLinkQwenAudioTTS, PriceTiers: []model.ChannelModelPriceTier{tier}}
-	if !HasValidPrice(qwen) {
-		t.Fatal("Qwen TTS Token tier should be valid")
-	}
-	seed := &model.ChannelModel{Capability: "audio", Protocol: model.ChannelInterfaceEvoLinkSeedAudio, PriceTiers: []model.ChannelModelPriceTier{tier}}
-	if HasValidPrice(seed) {
-		t.Fatal("Seed Audio cannot be priced by Token usage")
+	audio := &model.ChannelModel{Capability: "audio", Protocol: model.ChannelInterfaceMiniMaxSpeech, PriceTiers: []model.ChannelModelPriceTier{tier}}
+	if HasValidPrice(audio) {
+		t.Fatal("audio cannot be priced by Token usage")
 	}
 }
 

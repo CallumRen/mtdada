@@ -135,7 +135,7 @@ func TestPerSecondReferenceBillingTaskPathRejectsReferenceOutsideResourceLibrary
 	}
 	// 客户端声明的 durationMs 不能替代后端实测。
 	resolved["referenceVideos"] = []any{map[string]any{"url": "https://example.com/reference.mp4", "durationMs": 3000}}
-	_, err = svc.taskBillingOrder("quote-user", &model.Task{ID: "video-task", Type: "mtdada_video"}, resolved)
+	_, err = svc.quoteTestTask("quote-user", &model.Task{ID: "video-task", Type: "mtdada_video"}, resolved)
 	if err == nil || !strings.Contains(err.Error(), "无法测量时长") {
 		t.Fatalf("reference outside resource library must be rejected, got %v", err)
 	}

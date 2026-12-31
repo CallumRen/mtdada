@@ -54,7 +54,7 @@ export function AdminUserStoragePanel({ userId }: { userId: string }) {
             content: (
                 <div className="space-y-2">
                     <p className="text-sm text-foreground/60">撤销后立即减少该用户的有效容量；如已用超出新容量，将进入 7 天宽限期后只读。</p>
-                    <Input.TextArea rows={3} maxLength={500} placeholder="撤销原因（必填），例如：线下退款" onChange={(event) => (reason = event.target.value)} />
+                    <Input.TextArea rows={3} maxLength={500} placeholder="撤销原因（必填），例如：重复分配" onChange={(event) => (reason = event.target.value)} />
                 </div>
             ),
             okText: "撤销",

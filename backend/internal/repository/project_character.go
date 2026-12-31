@@ -11,18 +11,6 @@ import (
 	"gorm.io/gorm/clause"
 )
 
-func (r *Repository) ProjectCharacterAsset(userID string, projectID string, assetID string) (*model.Asset, error) {
-	var asset model.Asset
-	err := r.db.Table("assets").Select("assets.*").
-		Joins("JOIN project_asset_links ON project_asset_links.asset_id = assets.id").
-		Where("assets.id = ? AND assets.user_id = ? AND assets.category = ? AND project_asset_links.project_id = ?", assetID, userID, model.AssetCategoryCharacter, projectID).
-		First(&asset).Error
-	if err != nil {
-		return nil, err
-	}
-	return &asset, nil
-}
-
 func (r *Repository) UserCharacterAsset(userID string, assetID string) (*model.Asset, error) {
 	var asset model.Asset
 	err := r.db.Where("id = ? AND user_id = ? AND category = ? AND kind = ?", assetID, userID, model.AssetCategoryCharacter, "entity").First(&asset).Error
@@ -105,15 +93,6 @@ func (r *Repository) AssetRepresentationsForTask(taskID string) ([]model.AssetRe
 	var representations []model.AssetRepresentation
 	err := r.db.Where("task_id = ?", taskID).Order("role asc, created_at asc").Find(&representations).Error
 	return representations, err
-}
-
-func (r *Repository) UnboundCharacterTurnaroundTasks(userID string, projectID string) ([]model.Task, error) {
-	var tasks []model.Task
-	err := r.db.Where("user_id = ? AND project_id = ? AND status = ? AND type = ?", userID, projectID, model.TaskStatusSucceeded, "mtdada_image").
-		Where("input_json LIKE ?", "%character_turnaround%").
-		Where("NOT EXISTS (SELECT 1 FROM asset_representations WHERE asset_representations.task_id = tasks.id)").
-		Order("created_at asc").Limit(100).Find(&tasks).Error
-	return tasks, err
 }
 
 func (r *Repository) CharacterVoiceBinding(assetVersionID string) (*model.CharacterVoiceBinding, error) {
@@ -227,62 +206,10 @@ func (r *Repository) CreateOfficialCharacterCopy(asset *model.Asset, version *mo
 	})
 }
 
-// CreateProjectCharacter 将角色身份、首版本和项目关联放入同一事务。
-func (r *Repository) CreateProjectCharacter(projectID string, asset *model.Asset, version *model.AssetVersion, link *model.ProjectAssetLink) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(asset).Error; err != nil {
-			return err
-		}
-		if err := tx.Create(version).Error; err != nil {
-			return err
-		}
-		if err := tx.Create(link).Error; err != nil {
-			return err
-		}
-		return tx.Model(&model.Project{}).Where("id = ?", projectID).
-			Updates(map[string]any{"revision": gorm.Expr("revision + 1"), "updated_at": asset.UpdatedAt}).Error
-	})
-}
-
 // SaveCharacterVersion 通过不可变版本替换角色当前状态，旧镜头仍可继续引用历史版本。
-func (r *Repository) SaveCharacterVersion(projectID string, asset *model.Asset, version *model.AssetVersion, representations []model.AssetRepresentation, voice *model.CharacterVoiceBinding) error {
+func (r *Repository) SaveCharacterVersion(asset *model.Asset, version *model.AssetVersion, representations []model.AssetRepresentation, voice *model.CharacterVoiceBinding) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := saveCharacterVersion(tx, asset, version, representations, voice); err != nil {
-			return err
-		}
-		projectIDs := []string{}
-		if projectID != "" {
-			projectIDs = append(projectIDs, projectID)
-		} else if err := tx.Model(&model.ProjectAssetLink{}).Where("asset_id = ?", asset.ID).Distinct("project_id").Pluck("project_id", &projectIDs).Error; err != nil {
-			return err
-		}
-		for _, linkedProjectID := range projectIDs {
-			if err := tx.Model(&model.Project{}).Where("id = ?", linkedProjectID).
-				Updates(map[string]any{"revision": gorm.Expr("revision + 1"), "updated_at": time.Now()}).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// ConfirmProjectCharacterCandidate 保证角色归并版本与候选确认同时生效，失败时不会留下孤立版本。
-func (r *Repository) ConfirmProjectCharacterCandidate(candidate *model.ProjectAssetCandidate, asset *model.Asset, version *model.AssetVersion, representations []model.AssetRepresentation, voice *model.CharacterVoiceBinding) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := saveCharacterVersion(tx, asset, version, representations, voice); err != nil {
-			return err
-		}
-		result := tx.Model(&model.ProjectAssetCandidate{}).
-			Where("id = ? AND project_id = ? AND status = ?", candidate.ID, candidate.ProjectID, "pending_confirmation").
-			Updates(map[string]any{"status": candidate.Status, "resolved_asset_id": candidate.ResolvedAssetID, "updated_at": candidate.UpdatedAt})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrInvalidData
-		}
-		return tx.Model(&model.Project{}).Where("id = ?", candidate.ProjectID).
-			Updates(map[string]any{"revision": gorm.Expr("revision + 1"), "updated_at": candidate.UpdatedAt}).Error
+		return saveCharacterVersion(tx, asset, version, representations, voice)
 	})
 }
 
@@ -311,4 +238,19 @@ func saveCharacterVersion(tx *gorm.DB, asset *model.Asset, version *model.AssetV
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+func (r *Repository) AssetRepresentationsByVersionIDs(versionIDs []string) ([]model.AssetRepresentation, error) {
+	if len(versionIDs) == 0 {
+		return []model.AssetRepresentation{}, nil
+	}
+	var representations []model.AssetRepresentation
+	err := r.db.Where("asset_version_id IN ?", versionIDs).Order("asset_version_id asc, role asc, created_at asc").Find(&representations).Error
+	return representations, err
+}
+
+func (r *Repository) AssetVersions(assetID string) ([]model.AssetVersion, error) {
+	var versions []model.AssetVersion
+	err := r.db.Where("asset_id = ?", assetID).Order("version desc").Find(&versions).Error
+	return versions, err
 }

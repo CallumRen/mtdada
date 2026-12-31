@@ -146,11 +146,6 @@
 :root[data-skin="longying-ink"].dark .app-user-workspace .creation-composer {
     background-color: #1b1915;
 }
-:root[data-skin="longying-ink"].dark .app-user-workspace .app-workspace-topbar-credit-pill {
-    border-color: rgba(236, 229, 214, 0.11);
-    background: #1f1c18;
-    color: rgba(236, 229, 214, 0.72);
-}
 :root[data-skin="longying-ink"] .app-user-workspace .app-workspace-sidebar-profile-menu :is(a, button):hover {
     background: rgba(62, 46, 24, 0.07);
     color: inherit;
@@ -188,24 +183,6 @@
 :root[data-skin="longying-ink"] .app-user-workspace :is(.app-workspace-sidebar-checkin-claim, .app-workspace-sidebar-checkin.is-collapsed) {
     background: #1f1c18;
     color: #f7f3ea;
-}
-
-/* 积分中心弹窗：上游是紫青粉流光，换成墨、朱砂、黛青三团淡墨晕 */
-:root[data-skin="longying-ink"] .workspace-wallet-modal .ant-modal-container::before {
-    background: radial-gradient(22% 26% at 25% 25%, rgba(46, 36, 22, 0.22), transparent 70%), radial-gradient(20% 24% at 72% 30%, rgba(176, 64, 45, 0.2), transparent 70%), radial-gradient(22% 24% at 60% 72%, rgba(47, 93, 88, 0.16), transparent 70%);
-}
-:root[data-skin="longying-ink"] .workspace-wallet-shell::before {
-    background: radial-gradient(20% 24% at 75% 20%, rgba(46, 36, 22, 0.16), transparent 70%), radial-gradient(18% 22% at 30% 70%, rgba(47, 93, 88, 0.14), transparent 70%), radial-gradient(18% 20% at 82% 78%, rgba(181, 131, 47, 0.14), transparent 70%);
-    mix-blend-mode: multiply;
-}
-:root[data-skin="longying-ink"].dark .workspace-wallet-modal .ant-modal-container::before {
-    background:
-        radial-gradient(22% 26% at 25% 25%, rgba(236, 229, 214, 0.16), transparent 70%), radial-gradient(20% 24% at 72% 30%, rgba(226, 118, 91, 0.24), transparent 70%), radial-gradient(22% 24% at 60% 72%, rgba(111, 165, 156, 0.18), transparent 70%);
-}
-:root[data-skin="longying-ink"].dark .workspace-wallet-shell::before {
-    background:
-        radial-gradient(20% 24% at 75% 20%, rgba(236, 229, 214, 0.1), transparent 70%), radial-gradient(18% 22% at 30% 70%, rgba(111, 165, 156, 0.14), transparent 70%), radial-gradient(18% 20% at 82% 78%, rgba(217, 166, 80, 0.12), transparent 70%);
-    mix-blend-mode: screen;
 }
 
 /* ---------- 画布浮动工具条：半透明纸面 ---------- */
@@ -835,7 +812,7 @@
     }
 }
 
-/* ===== 第二批（2026-11-06）：404 远山、加载墨晕、积分朱印、技能与插件小图标归墨 ===== */
+/* ===== 第二批（2026-11-06）：404 远山、加载墨晕、技能与插件小图标归墨 ===== */
 
 /* 404：页面底部两层淡墨远山（只在水墨皮肤下显示），标题用宋体。 */
 .not-found-hills {
@@ -937,19 +914,6 @@
     box-shadow: none;
     color: var(--ink-sheet);
     transform: rotate(-4deg);
-}
-
-/* 积分朱印：比礼盒小一号，不要礼盒的投影；悬停时胶囊不再泛橙色。 */
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-credit-gift.is-ink-seal,
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-credit-gift.is-ink-seal svg {
-    width: 18px;
-    height: 18px;
-    filter: none;
-}
-
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-topbar-credit-pill:hover {
-    border-color: color-mix(in srgb, var(--ink-ink) 22%, transparent);
-    background: var(--ink-sheet);
 }
 
 /* 素材库空状态说明：品牌名和后半句之间留一点空，品牌名用宋体。 */

@@ -2,21 +2,13 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-import { AGENT_AVATAR_STATES, DEFAULT_MTDADA_APPEARANCE, agentAvatarPreset, type AgentAvatarState, type MtdadaAppearance } from "@/lib/mtdada/agent-appearance";
 import { DEFAULT_CLASSIC_SKIN } from "@/lib/skin-themes";
 import { themePackFor } from "@/themes/registry";
 import { useAppearanceStore } from "./use-appearance-store";
 import { useUserStore } from "./use-user-store";
 
-export type PersonalAssistantAvatar = {
-    type: "bundle" | "live2d";
-    resourceId: string;
-    entry?: string;
-    clipStates?: Partial<Record<AgentAvatarState, string>>;
-};
-export type PersonalAvatarChoice = "site" | "classic" | "orb" | "custom" | `preset:${string}`;
-export type PersonalAppearancePreferences = { skinId: string; avatar: PersonalAvatarChoice; customAvatar?: PersonalAssistantAvatar };
-const DEFAULT_PREFERENCES: PersonalAppearancePreferences = { skinId: "", avatar: "site" };
+export type PersonalAppearancePreferences = { skinId: string };
+const DEFAULT_PREFERENCES: PersonalAppearancePreferences = { skinId: "" };
 
 type AppearancePreferencesStore = {
     byUser: Record<string, PersonalAppearancePreferences>;
@@ -27,29 +19,10 @@ export function personalSkin(skinId: string) {
     return skinId === DEFAULT_CLASSIC_SKIN.id ? DEFAULT_CLASSIC_SKIN : themePackFor(skinId)?.skin;
 }
 
-function normalizeCustomAvatar(value: unknown): PersonalAssistantAvatar | undefined {
-    if (!value || typeof value !== "object") return undefined;
-    const avatar = value as PersonalAssistantAvatar;
-    if (typeof avatar.resourceId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(avatar.resourceId)) return undefined;
-    if (avatar.type === "live2d") {
-        const entry = avatar.entry;
-        if (typeof entry !== "string" || entry.length > 240 || !entry.endsWith(".model3.json") || entry.split("/").some((part) => !part || part === "." || part === "..") || /[\\:%?#\u0000-\u001f]/.test(entry)) return undefined;
-        return { type: "live2d", resourceId: avatar.resourceId, entry };
-    }
-    if (avatar.type !== "bundle") return undefined;
-    const clips = avatar.clipStates;
-    if (clips && (typeof clips !== "object" || Object.entries(clips).some(([state, clip]) => !AGENT_AVATAR_STATES.some(({ id }) => id === state) || typeof clip !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(clip)))) return undefined;
-    return { type: "bundle", resourceId: avatar.resourceId, ...(clips ? { clipStates: { ...clips } } : {}) };
-}
-
 function normalizePreferences(value: unknown): PersonalAppearancePreferences {
     const candidate = value && typeof value === "object" ? (value as Partial<PersonalAppearancePreferences>) : {};
-    const customAvatar = normalizeCustomAvatar(candidate.customAvatar);
-    const preset = candidate.avatar?.startsWith("preset:") ? agentAvatarPreset(candidate.avatar.slice("preset:".length)) : undefined;
     return {
         skinId: typeof candidate.skinId === "string" && candidate.skinId.length <= 128 ? candidate.skinId : "",
-        avatar: candidate.avatar === "custom" && customAvatar ? "custom" : candidate.avatar === "classic" || candidate.avatar === "orb" ? candidate.avatar : preset ? candidate.avatar! : "site",
-        ...(customAvatar ? { customAvatar } : {}),
     };
 }
 
@@ -60,11 +33,8 @@ export const useAppearancePreferencesStore = create<AppearancePreferencesStore>(
             update: (userId, patch) => {
                 if (!userId) throw new Error("An account is required to save appearance preferences");
                 if (patch.skinId && !personalSkin(patch.skinId)) throw new Error("Unknown theme");
-                if (patch.avatar && !["site", "classic", "orb", "custom"].includes(patch.avatar) && !(patch.avatar.startsWith("preset:") && agentAvatarPreset(patch.avatar.slice("preset:".length)))) throw new Error("Unknown assistant appearance");
-                if (patch.customAvatar && !normalizeCustomAvatar(patch.customAvatar)) throw new Error("Invalid assistant appearance");
                 set((state) => {
                     const next = { ...state.byUser[userId], ...patch };
-                    if (next.avatar === "custom" && !normalizeCustomAvatar(next.customAvatar)) throw new Error("Upload an assistant appearance first");
                     return { byUser: { ...state.byUser, [userId]: normalizePreferences(next) } };
                 });
             },
@@ -90,35 +60,4 @@ export function useEffectiveSkin() {
     const siteSkin = useAppearanceStore((state) => state.appearance.activeSkin);
     const preferences = usePersonalAppearancePreferences();
     return personalSkin(preferences.skinId) ?? siteSkin;
-}
-
-export function resolvePersonalMtdadaAppearance(site: MtdadaAppearance, avatar: PersonalAppearancePreferences["avatar"], custom?: PersonalAssistantAvatar): MtdadaAppearance {
-    if (avatar === "site") return site;
-    if (avatar === "custom") {
-        const uploaded = normalizeCustomAvatar(custom);
-        if (!uploaded) return site;
-        return {
-            ...site,
-            avatarAssetScope: "personal",
-            avatarType: uploaded.type,
-            avatarBundleResourceId: uploaded.type === "bundle" ? uploaded.resourceId : "",
-            avatarImage: "",
-            avatarClipStates: uploaded.clipStates,
-            live2dResourceId: uploaded.type === "live2d" ? uploaded.resourceId : "",
-            live2dEntry: uploaded.entry ?? "",
-        };
-    }
-    if (avatar === "orb") return { ...site, avatarType: "orb", avatarImage: "" };
-    if (avatar.startsWith("preset:")) {
-        const preset = agentAvatarPreset(avatar.slice("preset:".length));
-        if (!preset) return site;
-        return { ...site, avatarType: "image", avatarImage: preset.image, avatarBundleResourceId: "", live2dResourceId: "", live2dEntry: "" };
-    }
-    return { ...site, avatarType: "bundle", avatarBundleResourceId: "", avatarImage: "", avatarClipStates: DEFAULT_MTDADA_APPEARANCE.avatarClipStates };
-}
-
-export function useEffectiveMtdadaAppearance() {
-    const site = useAppearanceStore((state) => state.appearance.mtdada) ?? DEFAULT_MTDADA_APPEARANCE;
-    const { avatar, customAvatar } = usePersonalAppearancePreferences();
-    return useMemo(() => resolvePersonalMtdadaAppearance(site, avatar, customAvatar), [site, avatar, customAvatar]);
 }

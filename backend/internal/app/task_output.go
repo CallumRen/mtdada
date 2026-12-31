@@ -47,19 +47,13 @@ type TaskSummary struct {
 }
 
 type TaskClientContext struct {
-	NodeID           string `json:"nodeId,omitempty"`
-	AssetTitle       string `json:"assetTitle,omitempty"`
-	ConversationID   string `json:"conversationId,omitempty"`
-	MessageID        string `json:"messageId,omitempty"`
-	BatchID          string `json:"batchId,omitempty"`
-	BatchIndex       int    `json:"batchIndex,omitempty"`
-	BatchCount       int    `json:"batchCount,omitempty"`
-	DomainProjectID  string `json:"domainProjectId,omitempty"`
-	ChapterID        string `json:"chapterId,omitempty"`
-	ChapterOperation string `json:"chapterOperation,omitempty"`
-	ShotID           string `json:"shotId,omitempty"`
-	WorkflowStepID   string `json:"workflowStepId,omitempty"`
-	ArtifactType     string `json:"artifactType,omitempty"`
+	NodeID         string `json:"nodeId,omitempty"`
+	AssetTitle     string `json:"assetTitle,omitempty"`
+	ConversationID string `json:"conversationId,omitempty"`
+	MessageID      string `json:"messageId,omitempty"`
+	BatchID        string `json:"batchId,omitempty"`
+	BatchIndex     int    `json:"batchIndex,omitempty"`
+	BatchCount     int    `json:"batchCount,omitempty"`
 }
 
 // TaskBillingSummary 是任务列表展示的计费摘要。冻结额与实收分列：只有已结算订单才有实收。
@@ -168,20 +162,14 @@ func taskSummaryForOutput(task model.Task) TaskSummary {
 func taskClientContext(raw string) *TaskClientContext {
 	var input struct {
 		Metadata struct {
-			Source          string `json:"source"`
-			NodeID          string `json:"nodeId"`
-			AssetTitle      string `json:"assetTitle"`
-			ConversationID  string `json:"conversationId"`
-			MessageID       string `json:"messageId"`
-			BatchIndex      int    `json:"batchIndex"`
-			BatchCount      int    `json:"batchCount"`
-			DomainProjectID string `json:"domainProjectId"`
-			ChapterID       string `json:"chapterId"`
-			Operation       string `json:"operation"`
-			ShotID          string `json:"shotId"`
-			WorkflowStepID  string `json:"workflowStepId"`
-			ArtifactType    string `json:"artifactType"`
-			Workbench       struct {
+			Source         string `json:"source"`
+			NodeID         string `json:"nodeId"`
+			AssetTitle     string `json:"assetTitle"`
+			ConversationID string `json:"conversationId"`
+			MessageID      string `json:"messageId"`
+			BatchIndex     int    `json:"batchIndex"`
+			BatchCount     int    `json:"batchCount"`
+			Workbench      struct {
 				Batch struct {
 					ID    string `json:"id"`
 					Index int    `json:"index"`
@@ -210,28 +198,9 @@ func taskClientContext(raw string) *TaskClientContext {
 		context.BatchCount = batch.Count
 		return context
 	}
-	if metadata.ShotID != "" && metadata.WorkflowStepID != "" {
-		context.DomainProjectID = metadata.DomainProjectID
-		context.ShotID = metadata.ShotID
-		context.WorkflowStepID = metadata.WorkflowStepID
-		context.ArtifactType = metadata.ArtifactType
-		return context
+	if context.NodeID == "" && context.AssetTitle == "" {
+		return nil
 	}
-	chapterOperation := ""
-	if metadata.Operation == "chapter_character_breakdown" {
-		chapterOperation = "characters"
-	} else if metadata.Source == "short-drama-chapter-storyboard" {
-		chapterOperation = "storyboard"
-	}
-	if chapterOperation == "" || metadata.DomainProjectID == "" || metadata.ChapterID == "" {
-		if context.NodeID == "" && context.AssetTitle == "" {
-			return nil
-		}
-		return context
-	}
-	context.DomainProjectID = metadata.DomainProjectID
-	context.ChapterID = metadata.ChapterID
-	context.ChapterOperation = chapterOperation
 	return context
 }
 
@@ -360,7 +329,7 @@ func publicTaskInputJSON(raw string) string {
 	}
 	public := map[string]any{}
 	// 任务完成后仍需依靠这些非敏感 ID 恢复项目产物归属；密钥等配置继续被过滤。
-	for _, key := range []string{"mode", "metadata", "workflowStepId", "domainProjectId", "assetVersionId", "resourceId", "mediaType", "role"} {
+	for _, key := range []string{"mode", "metadata", "assetVersionId", "resourceId", "mediaType", "role"} {
 		if value, ok := input[key]; ok {
 			public[key] = value
 		}
@@ -597,4 +566,51 @@ func safeWorkbenchSlotKey(value string) string {
 		return ""
 	}
 	return value
+}
+
+func taskOutputMediaType(taskType string) string {
+	if strings.Contains(strings.ToLower(taskType), "video") {
+		return "video"
+	}
+	return "image"
+}
+
+func taskOutputResource(raw string, taskType string) (string, string) {
+	if strings.TrimSpace(raw) == "" {
+		return "", ""
+	}
+	var value any
+	if json.Unmarshal([]byte(raw), &value) != nil {
+		return "", ""
+	}
+	return findTaskOutputResource(value, taskOutputMediaType(taskType))
+}
+
+func findTaskOutputResource(value any, mediaType string) (string, string) {
+	switch item := value.(type) {
+	case []any:
+		for _, child := range item {
+			if id, kind := findTaskOutputResource(child, mediaType); id != "" {
+				return id, kind
+			}
+		}
+	case map[string]any:
+		for _, key := range []string{"resourceId", "storageKey", "url", "dataUrl", "resultUrl", "outputUrl"} {
+			if raw, ok := item[key].(string); ok {
+				text := strings.TrimSpace(raw)
+				if strings.HasPrefix(text, "resource:") {
+					return strings.TrimPrefix(text, "resource:"), mediaType
+				}
+				if id := resourceIDFromFileURL(text); id != "" {
+					return id, mediaType
+				}
+			}
+		}
+		for _, child := range item {
+			if id, kind := findTaskOutputResource(child, mediaType); id != "" {
+				return id, kind
+			}
+		}
+	}
+	return "", ""
 }

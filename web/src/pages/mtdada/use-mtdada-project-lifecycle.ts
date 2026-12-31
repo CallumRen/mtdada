@@ -1,9 +1,4 @@
-import { workspacePath } from "@/lib/workspace-routes";
-import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { translate } from "@/i18n";
-import { markAgentMtdadaEntrance } from "@/lib/mtdada/agent-mtdada-entrance";
-import { agentMtdadaFocusTargets, type AgentMtdadaFocus } from "@/lib/mtdada/agent-mtdada-focus";
-import { mergeAgentMtdadaEditor } from "@/lib/mtdada/agent-mtdada-patch";
 import { adoptServerMediaAssetBindings, rebaseMtdadaLocalEdits } from "@/lib/mtdada/mtdada-sync-rebase";
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { App } from "antd";
@@ -15,8 +10,7 @@ import { removeMtdadaDrawing } from "@/lib/mtdada/mtdada-drawing-storage";
 import { normalizeMtdadaNodeTimestamps } from "@/lib/mtdada/mtdada-node-timestamps";
 import { mtdadaPersistentNodes } from "@/lib/mtdada/mtdada-persistent-nodes";
 import { hydrateAssistantImages, resetInterruptedGeneration } from "@/lib/mtdada/mtdada-project-generation";
-import { listAddedSkills, type Skill } from "@/services/api/skills";
-import { deleteMtdadaProjectsWithRemoteSync, loadMtdadaProjectForEditing, saveRemoteUserDataNow, prepareMtdadaForCloudAction, subscribeAgentMtdadaRefresh, refreshMtdadaAfterAgent } from "@/services/user-data-sync";
+import { deleteMtdadaProjectsWithRemoteSync, loadMtdadaProjectForEditing, saveRemoteUserDataNow, prepareMtdadaForCloudAction, subscribeMtdadaRefresh, refreshMtdadaFromCloud } from "@/services/user-data-sync";
 import { getMtdadaSyncStatus } from "@/services/api/user-data";
 import { mtdadaEditLeases } from "@/services/mtdada-edit-leases";
 import { startMtdadaSyncPolling } from "@/services/mtdada-sync-polling";
@@ -99,16 +93,13 @@ export function useMtdadaProjectLifecycle({
     const hydrated = useMtdadaStore((state) => state.hydrated);
     const sessionHydrated = useUserStore((state) => state.hydrated);
     const userId = useUserStore((state) => state.user?.id);
-    const canUseSkills = useSkillLibraryAccess();
     const openProject = useMtdadaStore((state) => state.openProject);
     const updateProject = useMtdadaStore((state) => state.updateProject);
     const renameProject = useMtdadaStore((state) => state.renameProject);
     const currentProject = useMtdadaStore((state) => state.openProject(projectId));
     const isDraft = useMtdadaStore((state) => Boolean(state.getDraftProject(projectId)));
-    const [addedSkills, setAddedSkills] = useState<Skill[]>([]);
     const [loadError, setLoadError] = useState("");
     const [loadAttempt, setLoadAttempt] = useState(0);
-    const [agentFocus, setAgentFocus] = useState<{ projectId: string; focus: AgentMtdadaFocus } | null>(null);
     const viewportSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const observedContentRef = useRef<MtdadaHistorySnapshot | null>(null);
@@ -200,7 +191,7 @@ export function useMtdadaProjectLifecycle({
             const loadedProject = await waitForMtdadaSync(loadMtdadaProjectForEditing(projectId, { onLoad: applyRestoredProject }));
             if (cancelled) return;
             if (!loadedProject) {
-                if (!cachedProject) navigate(workspacePath("/mtdada"), { replace: true });
+                if (!cachedProject) navigate("/mtdada", { replace: true });
                 return;
             }
             const project = useMtdadaStore.getState().projects.find((p) => p.id === projectId) || loadedProject;
@@ -240,104 +231,57 @@ export function useMtdadaProjectLifecycle({
         };
     }, [hydrated, sessionHydrated, loadAttempt, message, navigate, openProject, projectId, resetHistory, setActiveChatId, setBackgroundMode, setMtdadaAppearance, setChatSessions, setConnections, setNodes, setShowImageInfo, setViewport]);
 
-    useEffect(() => {
-        setAddedSkills([]);
-        if (!projectLoaded || !canUseSkills) return;
-        let cancelled = false;
-        listAddedSkills()
-            .then(({ skills }) => {
-                if (!cancelled) setAddedSkills(skills);
-            })
-            .catch(() => {
-                if (!cancelled) setAddedSkills([]);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [projectLoaded, canUseSkills, userId]);
-
     useEffect(
         () =>
-            subscribeAgentMtdadaRefresh((project, previous, source) => {
+            subscribeMtdadaRefresh((project, previous) => {
                 if (!projectLoaded || project.id !== projectId) return;
-                if (source === "sync") {
-                    const fallbackTheme = useMtdadaThemeStore.getState().theme;
-                    const editor = {
-                        ...(previous || project),
-                        nodes: nodesRef.current,
-                        connections: connectionsRef.current,
-                        chatSessions: chatSessionsRef.current,
-                        activeChatId: activeChatIdRef.current,
-                        appearance: mtdadaAppearance,
-                        backgroundMode,
-                        showImageInfo,
-                    };
-                    const merged = previous ? rebaseMtdadaLocalEdits(previous, project, editor) : project;
-                    // 素材绑定的修复由同步服务改写，编辑器不感知；媒体未变时直接采纳，
-                    // 避免旧 assetId 在下次本地持久化时又写回云端。
-                    const mergedNodes = adoptServerMediaAssetBindings(project, merged.nodes);
-                    const appearance = merged.appearance ? normalizeMtdadaAppearance(merged.appearance, fallbackTheme) : mtdadaAppearanceForTheme(fallbackTheme);
-                    const snapshot: MtdadaHistorySnapshot = {
-                        nodes: mergedNodes,
-                        connections: merged.connections,
-                        chatSessions: merged.chatSessions || [],
-                        activeChatId: merged.activeChatId || null,
-                        mtdadaAppearance: appearance,
-                        backgroundMode: merged.backgroundMode || DEFAULT_MTDADA_BACKGROUND_MODE,
-                        showImageInfo: merged.showImageInfo || false,
-                    };
-                    observedContentRef.current = {
-                        ...snapshot,
-                        nodes: project.nodes,
-                        connections: project.connections,
-                        chatSessions: project.chatSessions || [],
-                        activeChatId: project.activeChatId || null,
-                        mtdadaAppearance: project.appearance ? normalizeMtdadaAppearance(project.appearance, fallbackTheme) : mtdadaAppearanceForTheme(fallbackTheme),
-                        backgroundMode: project.backgroundMode || DEFAULT_MTDADA_BACKGROUND_MODE,
-                        showImageInfo: project.showImageInfo || false,
-                    };
-                    nodesRef.current = snapshot.nodes;
-                    connectionsRef.current = snapshot.connections;
-                    chatSessionsRef.current = snapshot.chatSessions;
-                    activeChatIdRef.current = snapshot.activeChatId;
-                    setNodes(snapshot.nodes);
-                    setConnections(snapshot.connections);
-                    setChatSessions(snapshot.chatSessions);
-                    setActiveChatId(snapshot.activeChatId);
-                    setMtdadaAppearance(snapshot.mtdadaAppearance);
-                    setBackgroundMode(snapshot.backgroundMode);
-                    setShowImageInfo(snapshot.showImageInfo);
-                    setLoadError("");
-                    return;
-                }
-                // Merge only server-changed fields so dragging/editing other nodes can
-                // continue while Agent media tasks complete. Same-field conflicts fail.
-                const merged = previous ? mergeAgentMtdadaEditor(previous, project, nodesRef.current, connectionsRef.current) : project;
-                if (observedContentRef.current) {
-                    const observed = observedContentRef.current;
-                    // Advance only the observed server fields; edits in live refs still
-                    // differ from this baseline and must be persisted by the effect below.
-                    const baseline = previous ? mergeAgentMtdadaEditor(previous, project, observed.nodes, observed.connections) : project;
-                    observedContentRef.current = { ...observed, nodes: baseline.nodes, connections: baseline.connections };
-                }
-                // 在新节点第一次渲染之前登记入场顺序，节点挂载时直接带着错开的延迟出现。
-                const knownNodeIds = new Set(nodesRef.current.map((node) => node.id));
-                const knownConnectionIds = new Set(connectionsRef.current.map((connection) => connection.id));
-                markAgentMtdadaEntrance(
-                    merged.nodes.filter((node) => !knownNodeIds.has(node.id)).map((node) => node.id),
-                    merged.connections.filter((connection) => !knownConnectionIds.has(connection.id)).map((connection) => connection.id),
-                );
-                nodesRef.current = merged.nodes;
-                connectionsRef.current = merged.connections;
-                setNodes(merged.nodes);
-                setConnections(merged.connections);
-                const focus = agentMtdadaFocusTargets(previous, project);
-                if (focus) {
-                    // 镜头跟随编辑器里的实际位置：用户可能正拖着其中某个节点。
-                    const liveById = new Map(merged.nodes.map((node) => [node.id, node]));
-                    const nodes = focus.nodes.map((node) => liveById.get(node.id)).filter((node): node is MtdadaNodeData => Boolean(node));
-                    if (nodes.length) setAgentFocus({ projectId: project.id, focus: { ...focus, nodes } });
-                }
+                const fallbackTheme = useMtdadaThemeStore.getState().theme;
+                const editor = {
+                    ...(previous || project),
+                    nodes: nodesRef.current,
+                    connections: connectionsRef.current,
+                    chatSessions: chatSessionsRef.current,
+                    activeChatId: activeChatIdRef.current,
+                    appearance: mtdadaAppearance,
+                    backgroundMode,
+                    showImageInfo,
+                };
+                const merged = previous ? rebaseMtdadaLocalEdits(previous, project, editor) : project;
+                // 素材绑定的修复由同步服务改写，编辑器不感知；媒体未变时直接采纳，
+                // 避免旧 assetId 在下次本地持久化时又写回云端。
+                const mergedNodes = adoptServerMediaAssetBindings(project, merged.nodes);
+                const appearance = merged.appearance ? normalizeMtdadaAppearance(merged.appearance, fallbackTheme) : mtdadaAppearanceForTheme(fallbackTheme);
+                const snapshot: MtdadaHistorySnapshot = {
+                    nodes: mergedNodes,
+                    connections: merged.connections,
+                    chatSessions: merged.chatSessions || [],
+                    activeChatId: merged.activeChatId || null,
+                    mtdadaAppearance: appearance,
+                    backgroundMode: merged.backgroundMode || DEFAULT_MTDADA_BACKGROUND_MODE,
+                    showImageInfo: merged.showImageInfo || false,
+                };
+                observedContentRef.current = {
+                    ...snapshot,
+                    nodes: project.nodes,
+                    connections: project.connections,
+                    chatSessions: project.chatSessions || [],
+                    activeChatId: project.activeChatId || null,
+                    mtdadaAppearance: project.appearance ? normalizeMtdadaAppearance(project.appearance, fallbackTheme) : mtdadaAppearanceForTheme(fallbackTheme),
+                    backgroundMode: project.backgroundMode || DEFAULT_MTDADA_BACKGROUND_MODE,
+                    showImageInfo: project.showImageInfo || false,
+                };
+                nodesRef.current = snapshot.nodes;
+                connectionsRef.current = snapshot.connections;
+                chatSessionsRef.current = snapshot.chatSessions;
+                activeChatIdRef.current = snapshot.activeChatId;
+                setNodes(snapshot.nodes);
+                setConnections(snapshot.connections);
+                setChatSessions(snapshot.chatSessions);
+                setActiveChatId(snapshot.activeChatId);
+                setMtdadaAppearance(snapshot.mtdadaAppearance);
+                setBackgroundMode(snapshot.backgroundMode);
+                setShowImageInfo(snapshot.showImageInfo);
+                setLoadError("");
             }),
         [
             projectId,
@@ -371,7 +315,6 @@ export function useMtdadaProjectLifecycle({
         if (!projectLoaded || !sessionHydrated || isDraft || awaitingFirstSave) return;
         const scope = getActiveUserScope();
         let connected = false;
-        let agentActive = false;
         // Lease maintenance must continue independently of remote notifications.
         let ticking = false;
         const tick = async () => {
@@ -390,18 +333,15 @@ export function useMtdadaProjectLifecycle({
         const stop = startMtdadaSyncPolling(
             async (signal) => {
                 if (scope !== getActiveUserScope()) return;
-                const token = mtdadaEditLeases.statusToken(projectId);
                 const status = await getMtdadaSyncStatus(projectId, signal);
                 if (signal.aborted || scope !== getActiveUserScope()) return;
-                agentActive = Boolean(status.agent);
-                mtdadaEditLeases.status(projectId, status, token);
+                mtdadaEditLeases.status(projectId, status);
                 const current = useMtdadaStore.getState().openProject(projectId);
-                // Agent 运行时 SSE 增量会先把本地 revision 推前；轮询响应落后时不应再拉整份快照。
-                if (current && (!Number.isSafeInteger(current.revision) || status.revision > current.revision!)) await refreshMtdadaAfterAgent(projectId, "sync");
+                if (current && (!Number.isSafeInteger(current.revision) || status.revision > current.revision!)) await refreshMtdadaFromCloud(projectId);
             },
             undefined,
             {
-                interval: () => (connected && !agentActive ? 30000 : 2000),
+                interval: () => (connected ? 30000 : 2000),
                 listen: (wake) =>
                     subscribeMtdadaRealtime(projectId, (state, event) => {
                         const disconnected = connected && !state.connected;
@@ -452,7 +392,7 @@ export function useMtdadaProjectLifecycle({
     const createAndOpenProject = useCallback(() => {
         trackSiteTrafficAction("new_mtdada");
         const id = useMtdadaStore.getState().createDraftProject(translate("mtdadaPage.lifecycle.defaultMtdadaName", { index: useMtdadaStore.getState().projects.length + 1 }));
-        navigate(workspacePath(`/mtdada/${id}`), { state: mtdadaDraftNavigationState(id) });
+        navigate(`/mtdada/${id}`, { state: mtdadaDraftNavigationState(id) });
     }, [message, navigate]);
 
     const deleteCurrentProject = useCallback(async () => {
@@ -467,7 +407,7 @@ export function useMtdadaProjectLifecycle({
             void Promise.all(drawingIds.map((drawingId) => removeMtdadaDrawing(projectId, drawingId))).catch(() => message.warning(translate("mtdadaPage.lifecycle.drawingCacheCleanupFailed")));
         }
         cleanupAssetImages();
-        navigate(workspacePath("/mtdada"));
+        navigate("/mtdada");
     }, [cleanupAssetImages, message, navigate, nodesRef, projectId]);
 
     const renameCurrentProject = useCallback(
@@ -539,8 +479,6 @@ export function useMtdadaProjectLifecycle({
     return {
         loadError,
         retryLoad: () => setLoadAttempt((attempt) => attempt + 1),
-        addedSkills: canUseSkills ? addedSkills : [],
-        agentFocus: agentFocus?.projectId === projectId ? agentFocus.focus : null,
         clearMtdadaFiles,
         createAndOpenProject,
         currentProject,

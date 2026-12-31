@@ -31,8 +31,6 @@ type IsolateCopiedNodeMetadataOptions = {
     clearMediaResult?: boolean;
     /** 视频参数变体的引用节点可以留在画布外，不能因未参与复制而丢失。 */
     preserveExternalReferences?: boolean;
-    /** 独立视频任务模板不再绑定原短剧对象。 */
-    clearDramaBinding?: boolean;
 };
 
 function clearCopiedMediaResultMetadata(metadata: MtdadaNodeMetadata) {
@@ -104,7 +102,6 @@ export function isolateCopiedNodeMetadata(node: MtdadaNodeData, idMap: ReadonlyM
     const clearMediaResult = options.clearMediaResult === true;
     const remapReference = options.preserveExternalReferences ? remapReferenceId : remapOwnedNodeId;
     const metadata = resetGenerationTaskMetadata(node.metadata, clearMediaResult ? "idle" : node.metadata?.content ? "success" : "idle");
-    if (options.clearDramaBinding) delete metadata.dramaRef;
     if (clearMediaResult && (node.type === MtdadaNodeType.Image || node.type === MtdadaNodeType.Video || node.type === MtdadaNodeType.Audio)) {
         clearCopiedMediaResultMetadata(metadata);
         if (node.type === MtdadaNodeType.Video) {

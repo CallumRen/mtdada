@@ -14,7 +14,7 @@ import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminDataTable, AdminFilterChip, AdminRowActions, AdminStatusBadge, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
 import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
 import { listAdminChannels } from "@/services/api/auth";
-import { listAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
+import { listAdminChannelModels, type ChannelModel } from "@/services/api/channel-models";
 import { Select } from "@/components/ui/base/select";
 import {
     createAdminLogicalModel,

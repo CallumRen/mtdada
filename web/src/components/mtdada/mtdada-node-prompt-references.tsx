@@ -105,7 +105,7 @@ export function ConnectedReferenceShelf({
     onReplaceReferenceFiles?: (oldReference: MtdadaResourceReference, files: File[]) => void;
 }) {
     const { t } = useTranslation();
-    const activeReferences = references.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool");
+    const activeReferences = references.filter((item) => item.active && item.kind !== "tool");
     const [imagePreview, setImagePreview] = useState<MtdadaResourceReference | null>(null);
     const [dropTargetReferenceId, setDropTargetReferenceId] = useState<string | null>(null);
     // 指针拖拽排序：拖起跟随鼠标、其他项让位、松手动画落位后才提交顺序。

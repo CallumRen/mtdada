@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ChannelModelCostSummary } from "../src/pages/admin/components/channel-model-cost-summary";
-import type { ChannelModel, ChannelModelPriceTier } from "../src/services/api/wallet";
+import type { ChannelModel, ChannelModelPriceTier } from "../src/services/api/channel-models";
 
 const tier: ChannelModelPriceTier = {
     id: "tier",

@@ -93,15 +93,16 @@ func TestImageParameterRatioUsesDeclaredPixelPreset(t *testing.T) {
 }
 
 func TestImageParametersResolutionOnlyAndLogicalReconciliation(t *testing.T) {
-	a := imageParameterTestAdapter(t, "google-gemini-image", "gemini-image")
+	a := imageParameterTestAdapter(t, "volcengine-ark-seedream", "volcengine-ark-image")
 	registry, err := protocol.NewRegistry(a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := DefaultModelCapabilityConfigForModel("gemini-image", "arbitrary-model")
+	config := DefaultModelCapabilityConfigForModel("volcengine-ark-image", seedream55Model)
 	config.Image.Quality = ImageQualityConfig{Supported: true, Values: []string{"2k"}, Default: "2k"}
 	config.Image.Size.Presets = nil
-	resolved, err := NormalizeModelCapabilityConfigForModel("image", "gemini-image", "arbitrary-model", config, registry)
+	config.Image.Resolution = ImageResolutionConfig{}
+	resolved, err := NormalizeModelCapabilityConfigForModel("image", "volcengine-ark-image", seedream55Model, config, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,13 +196,16 @@ func TestImageParametersPublicIntentDoesNotOverwriteEncodedPixelSize(t *testing.
 }
 
 func TestImageParametersLegacyChannelUsesLiveContractForRouteAndBilling(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("gemini-image", "opaque-model")
+	profile := DefaultModelCapabilityConfigForModel("volcengine-ark-image", seedream55Model)
 	profile.Image.Quality = ImageQualityConfig{Supported: true, Values: []string{"2k"}, Default: "2k"}
 	profile.Image.Resolution = ImageResolutionConfig{}
-	svc, db, _, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGeminiImage, profile, []model.ChannelModelPriceTier{
-		newSelectionPriceTier("resolution", `{"imageResolution":"2k"}`, "opaque-model", "fixed_request"),
+	svc, db, _, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceVolcengineArkImage, profile, []model.ChannelModelPriceTier{
+		newSelectionPriceTier("resolution", `{"imageResolution":"2k"}`, seedream55Model, "fixed_request"),
 	})
 	if err := db.AutoMigrate(&model.SystemSetting{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&channelModel).Update("provider_model_key", seedream55Model).Error; err != nil {
 		t.Fatal(err)
 	}
 	stored, err := svc.repo.ChannelModel(channelModel.ID)
@@ -248,12 +252,12 @@ func TestImageParametersLegacyChannelUsesLiveContractForRouteAndBilling(t *testi
 }
 
 func TestImageParametersCustomChannelRejectsForgedOrOutOfRangeValues(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("gemini-image", "opaque-model")
+	profile := DefaultModelCapabilityConfigForModel("minimax-h3-image", "opaque-model")
 	enabled, minimum, maximum := true, 0.0, 2.0
 	profile.Image.Parameters = []protocol.ImageParameter{{Name: "temperature", Enabled: &enabled, Min: &minimum, Max: &maximum}}
 	svc := &Service{}
 	for _, values := range []map[string]any{{"temperature": 3}, {"providerSecret": "value"}, {"temperature": []any{1}}} {
-		input := map[string]any{"mode": "image", "config": map[string]any{"interfaceType": "gemini-image", "model": "opaque-model", "capabilityConfig": profile, "imageParameters": values}}
+		input := map[string]any{"mode": "image", "config": map[string]any{"interfaceType": "minimax-h3-image", "model": "opaque-model", "capabilityConfig": profile, "imageParameters": values}}
 		if err := svc.ValidateTaskCapability(input); err == nil {
 			t.Fatalf("invalid values accepted: %#v", values)
 		}

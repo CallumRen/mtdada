@@ -28,7 +28,7 @@ func TestSiteTrafficVisitorMixUsesOnlyRetainedPriorPVAndCurrentPVVisitors(t *tes
 	}
 	add("returning", "prior", "tools_image", "page_view", retained)
 	add("returning", "prior", "create", "page_view", from.Add(-time.Second))
-	add("returning", "current-1", "inspirations", "page_view", from)
+	add("returning", "current-1", "mtdada_list", "page_view", from)
 	add("returning", "current-2", "tools_video", "page_view", to.Add(-time.Second))
 	add("expired", "old", "create", "page_view", retained.Add(-time.Second))
 	add("expired", "current", "create", "page_view", from)
@@ -76,15 +76,15 @@ func TestSiteTrafficEndpointsKeepSameSecondAmbiguityAndDuplicateSamePage(t *test
 	add("same-page", "create", 0)
 	add("same-page", "create", 1)
 	add("first-ambiguous", "assets", 2)
-	add("first-ambiguous", "inspirations", 2)
+	add("first-ambiguous", "mtdada_list", 2)
 	add("first-ambiguous", "create", 3)
 	add("last-ambiguous", "history", 4)
 	add("last-ambiguous", "mtdada", 5)
 	add("last-ambiguous", "assets", 5)
 	add("both-ambiguous", "tools_image", 6)
 	add("both-ambiguous", "tools_video", 6)
-	add("single", "inspirations", 7)
-	add("single", "inspirations", 7)
+	add("single", "mtdada_list", 7)
+	add("single", "mtdada_list", 7)
 	add("middle-ambiguous", "assets", 8)
 	add("middle-ambiguous", "history", 9)
 	add("middle-ambiguous", "mtdada", 9)
@@ -106,10 +106,10 @@ func TestSiteTrafficEndpointsKeepSameSecondAmbiguityAndDuplicateSamePage(t *test
 	}
 	want := SiteTrafficEndpointCounts{Visits: 6,
 		First: SiteTrafficEndpointSideCounts{UndeterminedVisits: 2, Pages: []SiteTrafficEndpointPageCounts{
-			{Page: "assets", Visits: 1}, {Page: "create", Visits: 1}, {Page: "history", Visits: 1}, {Page: "inspirations", Visits: 1},
+			{Page: "assets", Visits: 1}, {Page: "create", Visits: 1}, {Page: "history", Visits: 1}, {Page: "mtdada_list", Visits: 1},
 		}},
 		Last: SiteTrafficEndpointSideCounts{UndeterminedVisits: 2, Pages: []SiteTrafficEndpointPageCounts{
-			{Page: "create", Visits: 2}, {Page: "inspirations", Visits: 1}, {Page: "tools_video", Visits: 1},
+			{Page: "create", Visits: 2}, {Page: "mtdada_list", Visits: 1}, {Page: "tools_video", Visits: 1},
 		}},
 	}
 	if !reflect.DeepEqual(result.Endpoints, want) {
@@ -126,10 +126,10 @@ func TestSiteTrafficEndpointsKeepSameSecondAmbiguityAndDuplicateSamePage(t *test
 	}
 }
 
-func TestSiteTrafficOperationsKeepAllThirteenCurrentPagesAndBoundEndpointRows(t *testing.T) {
+func TestSiteTrafficOperationsKeepAllCurrentPagesAndBoundEndpointRows(t *testing.T) {
 	repo, _ := siteTrafficRepositoryFixture(t)
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
-	pages := []string{"assets", "create", "drama", "ecommerce", "ecommerce_pipeline", "history", "inspirations", "mtdada", "mtdada_list", "referral", "skills", "tools_image", "tools_video"}
+	pages := []string{"assets", "create", "history", "mtdada", "mtdada_list", "tools_image", "tools_video"}
 	var events []model.SiteTrafficEvent
 	for index := len(pages) - 1; index >= 0; index-- {
 		row := siteTrafficOperationEvent(pages[index], pages[index], "page_view", "", from)
@@ -143,11 +143,11 @@ func TestSiteTrafficOperationsKeepAllThirteenCurrentPagesAndBoundEndpointRows(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.VisitorMix.Visitors != 1 || result.Endpoints.Visits != 13 || result.Paths.Visits != 13 || len(result.Paths.Rows) != 0 {
+	if result.VisitorMix.Visitors != 1 || result.Endpoints.Visits != 7 || result.Paths.Visits != 7 || len(result.Paths.Rows) != 0 {
 		t.Fatalf("current-page scope or independent denominators = %+v", result)
 	}
 	for _, side := range []SiteTrafficEndpointSideCounts{result.Endpoints.First, result.Endpoints.Last} {
-		if side.UndeterminedVisits != 0 || len(side.Pages) != 13 {
+		if side.UndeterminedVisits != 0 || len(side.Pages) != 7 {
 			t.Fatalf("current-page endpoints = %+v", side)
 		}
 		for index, page := range side.Pages {
@@ -169,8 +169,8 @@ func TestSiteTrafficPathsDoNotBridgeAmbiguityAndDeduplicatePairsPerSession(t *te
 	add("ambiguous", "history", 1)
 	add("ambiguous", "mtdada", 1)
 	add("ambiguous", "create", 2)
-	add("ambiguous", "inspirations", 3)
-	for second, page := range []string{"assets", "create", "assets", "create", "create", "inspirations"} {
+	add("ambiguous", "mtdada_list", 3)
+	for second, page := range []string{"assets", "create", "assets", "create", "create", "mtdada_list"} {
 		add("repeat-pair", page, second)
 	}
 	add("repeat-pair", "create", 1)
@@ -193,7 +193,7 @@ func TestSiteTrafficPathsDoNotBridgeAmbiguityAndDeduplicatePairsPerSession(t *te
 	}
 	want := SiteTrafficPathCounts{Visits: 5, AmbiguousVisits: 2, Rows: []SiteTrafficPathPairCounts{
 		{From: "assets", To: "create", Visits: 2},
-		{From: "create", To: "inspirations", Visits: 2},
+		{From: "create", To: "mtdada_list", Visits: 2},
 		{From: "create", To: "assets", Visits: 1},
 	}}
 	if !reflect.DeepEqual(result.Paths, want) {
@@ -204,12 +204,18 @@ func TestSiteTrafficPathsDoNotBridgeAmbiguityAndDeduplicatePairsPerSession(t *te
 func TestSiteTrafficPathsTopTenUseStablePairTieOrder(t *testing.T) {
 	repo, _ := siteTrafficRepositoryFixture(t)
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
-	pages := []string{"create", "drama", "ecommerce", "ecommerce_pipeline", "history", "inspirations", "mtdada", "mtdada_list", "referral", "skills", "tools_image", "tools_video"}
+	pages := []string{"assets", "create", "history", "mtdada", "mtdada_list", "tools_image", "tools_video"}
 	var events []model.SiteTrafficEvent
-	for index := len(pages) - 1; index >= 0; index-- {
-		page := pages[index]
-		events = append(events, siteTrafficOperationEvent(page, "assets", "page_view", "", from),
-			siteTrafficOperationEvent(page, page, "page_view", "", from.Add(time.Second)))
+	var pairs []SiteTrafficPathPairCounts
+	for _, source := range pages[:2] {
+		for _, target := range pages {
+			if source == target {
+				continue
+			}
+			session := source + "-" + target
+			events = append(events, siteTrafficOperationEvent(session, source, "page_view", "", from), siteTrafficOperationEvent(session, target, "page_view", "", from.Add(time.Second)))
+			pairs = append(pairs, SiteTrafficPathPairCounts{From: source, To: target, Visits: 1})
+		}
 	}
 	if _, err := repo.InsertSiteTrafficEvents(events); err != nil {
 		t.Fatal(err)
@@ -222,7 +228,7 @@ func TestSiteTrafficPathsTopTenUseStablePairTieOrder(t *testing.T) {
 		t.Fatalf("top ten must keep all PV sessions in denominator: %+v", result.Paths)
 	}
 	for index, row := range result.Paths.Rows {
-		if row != (SiteTrafficPathPairCounts{From: "assets", To: pages[index], Visits: 1}) {
+		if row != pairs[index] {
 			t.Fatalf("top-ten count/from/to order = %+v", result.Paths.Rows)
 		}
 	}
@@ -234,8 +240,8 @@ func TestSiteTrafficOperationsEmptyAndActionOnlyHaveNoPVVisits(t *testing.T) {
 		from := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 		if actionOnly {
 			if _, err := repo.InsertSiteTrafficEvents([]model.SiteTrafficEvent{
-				siteTrafficOperationEvent("only", "inspirations", "action", "open_create", from),
-				siteTrafficOperationEvent("only", "create", "action", "creation_submit_agent", from.Add(time.Second)),
+				siteTrafficOperationEvent("only", "mtdada_list", "action", "open_create", from),
+				siteTrafficOperationEvent("only", "create", "action", "creation_submit_text", from.Add(time.Second)),
 			}); err != nil {
 				t.Fatal(err)
 			}

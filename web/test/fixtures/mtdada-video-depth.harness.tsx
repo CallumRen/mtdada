@@ -55,7 +55,7 @@ afterAll(() => dom.happyDOM.abort());
 
 test("opening and cancelling create nothing; confirming creates one connected result and one backend task", async () => {
     useConfigStore.setState({ config });
-    useUserStore.setState((state) => ({ features: { ...state.features, creditsEnabled: false, frontendModelsEnabled: true } }));
+    useUserStore.setState((state) => ({ features: { ...state.features, frontendModelsEnabled: true } }));
     const requests: Array<{ url?: string; body: any }> = [];
     apiClient.defaults.adapter = async (request) => {
         if (request.method === "post") requests.push({ url: request.url, body: JSON.parse(request.data) });
@@ -163,12 +163,11 @@ test("opening and cancelling create nothing; confirming creates one connected re
     }
 });
 
-test("a quote failure is visible and blocks the paid confirmation", async () => {
-    useUserStore.setState((state) => ({ features: { ...state.features, creditsEnabled: true } }));
+test("missing depth model blocks submission without making a request", async () => {
     const requests: string[] = [];
     apiClient.defaults.adapter = async (request) => {
         requests.push(request.url || "");
-        return { status: 200, statusText: "OK", headers: {}, config: request, data: { code: 400, msg: "深度模型价格未配置" } };
+        throw new Error("Unexpected request");
     };
     const host = document.createElement("div");
     document.body.append(host);
@@ -181,7 +180,7 @@ test("a quote failure is visible and blocks the paid confirmation", async () => 
                     <MtdadaVideoDepthDialog
                         node={source}
                         open
-                        config={config}
+                        config={{ ...config, channels: [] }}
                         onClose={() => {}}
                         onConfirm={() => {
                             confirmed++;
@@ -190,12 +189,13 @@ test("a quote failure is visible and blocks the paid confirmation", async () => 
                 </App>,
             );
         });
-        expect(requests).toEqual(["/model-catalog/quote"]);
-        expect(document.body.textContent).toContain("深度模型价格未配置");
+        expect(requests).toEqual([]);
+        expect(document.body.textContent).toContain("管理员尚未配置可用的相对深度模型。");
         const start = [...document.querySelectorAll<HTMLButtonElement>("button")].find((item) => item.textContent === "开始处理")!;
         expect(start.disabled).toBe(true);
         await act(async () => start.click());
         expect(confirmed).toBe(0);
+        expect(requests).toEqual([]);
     } finally {
         await act(async () => root.unmount());
         host.remove();
@@ -223,7 +223,6 @@ test("retry reuses the result node and depth parameters; a missing source cannot
         removeSource = () => setNodes((current) => current.filter((node) => node.id !== source.id));
         retry = useMtdadaGenerationRetry({
             projectId: "mtdada-test",
-            addedSkills: [],
             assets: [],
             nodesRef,
             connectionsRef: useRef([{ id: "connection", fromNodeId: source.id, toNodeId: result.id }]),

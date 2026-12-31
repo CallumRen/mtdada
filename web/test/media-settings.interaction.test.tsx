@@ -1,6 +1,6 @@
 import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import snapshot from "./fixtures/nano-banana-2-model-capability.json";
+import snapshot from "./fixtures/image-model-quality-disabled.json";
 import type { ModelCapabilityConfig } from "../src/lib/model-capabilities";
 import type { MtdadaNodeData } from "../src/types/mtdada";
 
@@ -97,10 +97,10 @@ test("独立配置节点重开 high 旧值时显示可用生成入口，提交�
     const channel = createModelChannel({
         id: "target",
         scope: "system",
-        models: ["nano-banana-2"],
-        modelCosts: [{ model: "nano-banana-2", capability: "image", protocol: "change2pro-image", capabilityConfig: structuredClone(snapshot) as ModelCapabilityConfig, unitPriceMicrocredits: 0 }],
+        models: ["image-quality-disabled"],
+        modelCosts: [{ model: "image-quality-disabled", capability: "image", protocol: "fixture-image", capabilityConfig: structuredClone(snapshot) as ModelCapabilityConfig, unitPriceMicrocredits: 0 }],
     });
-    const config = { ...defaultConfig, channels: [channel], model: "target::nano-banana-2", imageModel: "target::nano-banana-2", imageModels: ["target::nano-banana-2"], quality: "high", imageResolution: "2K", size: "9:16" };
+    const config = { ...defaultConfig, channels: [channel], model: "target::image-quality-disabled", imageModel: "target::image-quality-disabled", imageModels: ["target::image-quality-disabled"], quality: "high", imageResolution: "2K", size: "9:16" };
     const previousConfig = useConfigStore.getState().config;
     const previousFeatures = useUserStore.getState().features;
     useConfigStore.setState({ config });
@@ -147,11 +147,11 @@ test("独立配置节点重开 high 旧值时显示可用生成入口，提交�
     }
 });
 
-for (const protocol of ["grok-image", "agnes-image"] as const) {
-    test(`${protocol} 图片面板恢复旧 quality=1k，选中 1K 且不要求用户重置`, async () => {
-        const capabilityConfig = defaultModelCapabilityConfig(protocol);
+for (const protocol of ["volcengine-ark-image", "volcengine-ark-agent-plan-image"] as const) {
+    test(`${protocol} 图片面板按 Seedream 像素预设选中 1K 且不要求用户重置`, async () => {
+        const capabilityConfig = defaultModelCapabilityConfig(protocol, "doubao-seedream-5-5-261028");
         const channel = createModelChannel({ id: "legacy", scope: "system", interfaceType: protocol, models: ["B"], modelCosts: [{ model: "B", capability: "image", capabilityConfig, unitPriceMicrocredits: 0 }] });
-        const config = { ...defaultConfig, channels: [channel], model: "legacy::B", size: "16:9", quality: "1k", imageResolution: "auto", count: "1", transparentBackground: "false", imageParameters: "{}" };
+        const config = { ...defaultConfig, channels: [channel], model: "legacy::B", size: "1424x800", quality: "auto", imageResolution: "1k", count: "1", transparentBackground: "false", imageParameters: "{}" };
         const host = document.createElement("div");
         document.body.append(host);
         const root = createRoot(host);
@@ -223,7 +223,7 @@ test("真实视频设置面板自动适配时长与分辨率，不发送不支�
         generateAudio: { supported: false, default: false },
         watermark: { supported: false, default: false },
     };
-    const channel = createModelChannel({ id: "video", scope: "system", interfaceType: "newapi-channel-2", models: ["B"], modelCosts: [{ model: "B", capability: "video", capabilityConfig, unitPriceMicrocredits: 0 }] });
+    const channel = createModelChannel({ id: "video", scope: "system", interfaceType: "newapi", models: ["B"], modelCosts: [{ model: "B", capability: "video", capabilityConfig, unitPriceMicrocredits: 0 }] });
     let config = { ...defaultConfig, channels: [channel], model: encodeChannelModel("video", "B"), size: "9:16", videoSeconds: "12", vquality: "2K", videoGenerateAudio: "true", videoWatermark: "false" };
     const host = document.createElement("div");
     document.body.append(host);
@@ -251,7 +251,6 @@ test("真实视频设置面板自动适配时长与分辨率，不发送不支�
         expect(host.querySelector('button[aria-pressed="true"]')?.textContent).not.toContain("720");
         expect(videoResolutionLabel("auto")).toBe("自动");
         expect(backendProviderConfig(config, "video").vquality).toBe("auto");
-        // Seedance 面板按模型名分流；实际 newapi-channel-2 仍允许 auto 省略。
         const seedanceModel = "seedance-2.0";
         config = { ...config, model: encodeChannelModel("video", seedanceModel), channels: [{ ...channel, models: [seedanceModel], modelCosts: [{ ...channel.modelCosts![0], model: seedanceModel }] }] };
         await act(async () => render());

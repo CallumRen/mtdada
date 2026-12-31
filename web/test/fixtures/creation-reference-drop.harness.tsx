@@ -131,7 +131,6 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         setTextThinkingLevel: noop,
         promptOptimizerProvider: null,
         composerFocusRef: { current: null },
-        onPromptFocus: noop,
         onSubmit: noop,
     };
     const fire = async (target: Element, type: string, transfer: unknown) => {
@@ -152,7 +151,7 @@ test("文件与生成图片拖到编辑区均追加；标签替换只消费一�
         await fire(editor, "drop", { types: [CREATION_IMAGE_DRAG_TYPE], files: [], items: [], getData: () => JSON.stringify({ messageId: "done", resultKey: "resource:image" }) });
         expect(drops[1]).toEqual({ kind: "result", image: { messageId: "done", resultKey: "resource:image" } });
         const attachment = { id: "image", name: "old.png", type: "image/png", dataUrl: "/old.png", previewUrl: "/old.png" };
-        const references = buildCreationMentionReferences([], [attachment]);
+        const references = buildCreationMentionReferences([attachment]);
         await act(async () => root.render(<CreationComposer {...props} attachments={[attachment]} references={references} prompt={mtdadaResourceMentionToken(references[0])} />));
         const chip = host.querySelector("[data-mention-reference-id]")!;
         expect(chip).not.toBeNull();
@@ -190,7 +189,7 @@ test("已发送消息的引用标签优先显示附件名，历史消息缺少�
     const host = document.createElement("div");
     document.body.append(host);
     const root = createRoot(host);
-    const named = buildCreationMentionReferences([], [{ id: "liman", name: "李蔓.jpg", type: "image/png", dataUrl: "/liman.jpg", previewUrl: "/liman.jpg" }])[0];
+    const named = buildCreationMentionReferences([{ id: "liman", name: "李蔓.jpg", type: "image/png", dataUrl: "/liman.jpg", previewUrl: "/liman.jpg" }])[0];
     const legacy = {
         id: "upload:legacy",
         nodeId: "upload:legacy",

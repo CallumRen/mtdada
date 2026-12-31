@@ -401,7 +401,7 @@ export default function ResponseInterceptionSettingsPage() {
                                                             showCount
                                                             disabled={loading || refreshing || saving}
                                                             aria-label={`第 ${index + 1} 条匹配文案`}
-                                                            placeholder="例如：余额不足、HTTP 429"
+                                                            placeholder="例如：请求频率过高、HTTP 429"
                                                             onChange={(event) => updateRule(index, "contains", event.target.value)}
                                                         />
                                                         <small>忽略英文大小写，使用包含判断。</small>

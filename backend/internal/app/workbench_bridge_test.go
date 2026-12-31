@@ -9,7 +9,7 @@ import (
 )
 
 func TestCreateWorkbenchVideoTaskUsesReferenceModeAndPrice(t *testing.T) {
-	s, db, _, _ := creationTestService(t)
+	s, db := newGenerationTestService(t)
 	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceMiniMaxVideo), "MiniMax-H3")
 	profile.Video.Operations = []string{"text_to_video", "image_to_video", "reference_to_video", "audio_to_video"}
 	profile.Video.References.MaxImages = 2
@@ -96,9 +96,8 @@ func TestCreateWorkbenchVideoTaskUsesReferenceModeAndPrice(t *testing.T) {
 					t.Fatalf("provider images = %+v, want role %q", providerRequest.Images, wantRole)
 				}
 			}
-			var order model.BillingOrder
-			if err := db.First(&order, "id = ?", task.BillingOrderID).Error; err != nil || order.PriceTierID != tc.price {
-				t.Fatalf("billing price = %q, error = %v, want %q", order.PriceTierID, err, tc.price)
+			if execution.Config.PriceTierID != tc.price {
+				t.Fatalf("persisted price tier = %q, want %q", execution.Config.PriceTierID, tc.price)
 			}
 		})
 	}
@@ -134,9 +133,6 @@ func TestCreateWorkbenchVideoTaskUsesReferenceModeAndPrice(t *testing.T) {
 	var count int64
 	if err := db.Model(&model.Task{}).Count(&count).Error; err != nil || count != 3 {
 		t.Fatalf("task count = %d, error = %v; rejected input must not create a task", count, err)
-	}
-	if err := db.Model(&model.BillingOrder{}).Count(&count).Error; err != nil || count != 3 {
-		t.Fatalf("order count = %d, error = %v; rejected input must not create a billing order", count, err)
 	}
 }
 

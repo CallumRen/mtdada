@@ -19,12 +19,10 @@ import (
 type MediaParseRequest struct {
 	Text       string `json:"text"`
 	Submission string `json:"submission"`
-	Expected   *int64 `json:"priceMicrocredits"`
 }
 
 var parseSubmission = regexp.MustCompile(`^[a-zA-Z0-9_-]{16,64}$`)
 
-// ParseMedia 在访问解析服务前核对报价、登记本次提交并预留个人通用积分。
 func (s *Service) ParseMedia(ctx context.Context, userID string, input MediaParseRequest) (mediaparse.Result, error) {
 	var zero mediaparse.Result
 	if userID == "" {
@@ -46,13 +44,6 @@ func (s *Service) ParseMedia(ctx context.Context, userID string, input MediaPars
 	}
 	if !slices.ContainsFunc(cfg.Rules, func(rule ParsePlatformRule) bool { return rule.ID == p.ID && rule.State == "enabled" }) {
 		return zero, Forbidden("该平台暂未开放或正在维护")
-	}
-	price, err := s.parsePrice(cfg.MediaParseSettings)
-	if err != nil {
-		return zero, err
-	}
-	if input.Expected == nil || *input.Expected != price {
-		return zero, NewAppError(http.StatusConflict, "价格已变动，请核对新价格后重新提交")
 	}
 	for _, limit := range []struct {
 		key    string
@@ -78,18 +69,7 @@ func (s *Service) ParseMedia(ctx context.Context, userID string, input MediaPars
 	}
 
 	log := model.MediaParseLog{ID: newID(), UserID: userID, RequestKey: input.Submission, Platform: p.Name, Status: "pending"}
-	var order *model.BillingOrder
-	if price > 0 {
-		log.OrderID = newID()
-		order = &model.BillingOrder{
-			ID: log.OrderID, UserID: userID, IdempotencyKey: "media-parse:" + input.Submission,
-			Model: "素材解析", Capability: "media_parse", Scene: "media_parse", BillingMode: "fixed_request",
-			UnitPriceMicrocredits: price, MultiplierBasisPoints: 10000, Quantity: 1,
-			AmountMicrocredits: price, ReservedAmountMicrocredits: price,
-			ChargeLimitSet: true, ChargeLimitMicrocredits: price, Status: model.BillingStatusReserved,
-		}
-	}
-	if err = s.repo.WithContext(ctx).BeginMediaParse(&log, order, cfg.Concurrency, cfg.PerDay); err != nil {
+	if err = s.repo.WithContext(ctx).BeginMediaParse(&log, cfg.Concurrency, cfg.PerDay); err != nil {
 		switch {
 		case errors.Is(err, repository.ErrParseSubmitted):
 			return zero, NewAppError(409, "本次提交已受理，请勿再次提交")
@@ -97,8 +77,6 @@ func (s *Service) ParseMedia(ctx context.Context, userID string, input MediaPars
 			return zero, RateLimited("今天的解析次数已用完，请明天再试")
 		case errors.Is(err, repository.ErrParseConcurrency):
 			return zero, RateLimited("已有解析正在进行，请稍后再试")
-		case errors.Is(err, repository.ErrInsufficientCredits):
-			return zero, NewAppError(http.StatusPaymentRequired, "积分不足，请充值后再试")
 		default:
 			return zero, err
 		}
@@ -114,17 +92,12 @@ func (s *Service) ParseMedia(ctx context.Context, userID string, input MediaPars
 	} else {
 		log.Status = "success"
 		log.Media = result.Summary()
-		if result.Billable() {
-			log.ChargedMicrocredits = price
-			result.Charged = price
-		}
 	}
-	// 浏览器断开后仍需完成退款或结算。事务提交后才返回解析结果。
 	if err = s.repo.FinishMediaParse(log); err != nil {
-		return zero, NewAppError(503, "结算状态待确认，请稍后查看积分记录")
+		return zero, NewAppError(503, "保存解析记录失败")
 	}
 	if parseErr != nil {
-		return zero, NewAppError(http.StatusBadGateway, parseErr.Error()+"，未扣积分")
+		return zero, NewAppError(http.StatusBadGateway, parseErr.Error())
 	}
 	return result, nil
 }

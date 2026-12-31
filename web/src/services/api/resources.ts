@@ -1,5 +1,4 @@
 import { getActiveUserScope } from "@/lib/user-scope";
-import { workspaceApiPath } from "@/lib/workspace-routes";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { http, apiBaseURL, ApiError } from "@/services/api/request";
 import type { OSSConnectionTestInput, OSSConnectionTestResult, OSSProvider, S3Preset } from "@/lib/oss-settings";
@@ -114,7 +113,7 @@ export class ResourceUploadError extends Error {
 const resourceCache = new Map<string, RemoteResource>();
 const resourceRequests = new Map<string, Promise<RemoteResource>>();
 const missingResourceIds = new Set<string>();
-export type ResourceAccessPurpose = "display" | "copy" | "download" | "browser-process" | "provider-input" | "ecommerce-export";
+export type ResourceAccessPurpose = "display" | "copy" | "download" | "browser-process" | "provider-input";
 export type ResourceAccessVariant = "original" | "playback" | "thumbnail";
 export type ResourceAccess = {
     resourceId: string;
@@ -588,7 +587,7 @@ function resourceCacheKey(id: string) {
 
 export function resourceFileUrl(id: string) {
     const base = String(apiBaseURL).replace(/\/+$/, "");
-    return `${base}${workspaceApiPath(`/resources/${encodeURIComponent(id)}/file`)}`;
+    return `${base}${`/resources/${encodeURIComponent(id)}/file`}`;
 }
 
 export function resolveResourceUrl(storageKey?: string, fallback = "") {

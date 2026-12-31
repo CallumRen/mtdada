@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { mtdadaDockStyle } from "../src/lib/mtdada/mtdada-aceternity-style";
 import { mtdadaThemes } from "../src/lib/mtdada-theme";
 
-const component = (name: string) => readFileSync(new URL(`../src/components/mtdada/${name}`, import.meta.url), "utf8");
+const component = (name: string) => readFileSync(new URL(`../src/components/mtdada/${name}`, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 test("mtdada removes the standalone asset tray while retaining sidebar assets and zoom controls", () => {
     const page = readFileSync(new URL("../src/pages/mtdada/project.tsx", import.meta.url), "utf8");
@@ -56,7 +56,7 @@ test("image style and presets remain visible without the prompt template picker"
 
 test("history explicitly describes its bounded dataset", () => {
     expect(component("mtdada-workspace-history-panel.tsx")).toContain('t("mtdadaC.workspaceHistory.title")');
-    expect(mtdadaCZh.workspaceHistory.title).toContain("最近 30 条（含 Agent）");
+    expect(mtdadaCZh.workspaceHistory.title).toBe("历史 · 最近 30 条");
 });
 
 test("cleared tool references do not fall back to the original generation prompt", () => {
@@ -104,7 +104,6 @@ test("project heading, rail and inline panel stay in one corner without intercep
     expect(page).toContain("mtdada-main-with-workspace");
     expect(styles).toContain(".mtdada-main-with-workspace .mtdada-editor-shell {\n    z-index: 0;");
     expect(page).toContain("heading={projectHeading}");
-    expect(page).toContain("projectHeading={dramaMtdada ? projectHeading : undefined}");
     expect(panel).toMatch(/\{heading\}\s*<div\s+className="mtdada-workspace-shell"/);
     expect(panel).not.toContain("screens.lg");
     expect(styles).toMatch(/\.mtdada-workspace-corner \{[^}]*pointer-events: none;/);

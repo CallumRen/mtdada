@@ -5,9 +5,7 @@ import { useNavigate } from "react-router";
 import { navigationTools } from "@/constant/navigation-tools";
 import { Kbd } from "@/components/ui/base/kbd";
 import { cn } from "@/lib/utils";
-import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useUserStore } from "@/stores/use-user-store";
-import { useSkillLibraryAccess } from "@/lib/skill-access";
 import { useTranslation } from "react-i18next";
 
 type PaletteEntry = {
@@ -22,7 +20,6 @@ type PaletteEntry = {
 export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
     const navigate = useNavigate();
     const features = useUserStore((state) => state.features);
-    const canUseSkills = useSkillLibraryAccess();
     const [query, setQuery] = useState("");
     const [highlight, setHighlight] = useState(0);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -37,10 +34,9 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
             toolEntry("mtdada", "/mtdada"),
             ...(features.taskCenterEnabled ? [toolEntry("tasks", "/tasks")] : []),
             toolEntry("assets", "/assets"),
-            ...(features.creditsEnabled ? [{ ...toolEntry("wallet"), run: () => openWorkspaceWallet() }] : []),
             toolEntry("settings", "/settings"),
         ];
-    }, [features, t, i18n.language, canUseSkills]);
+    }, [features, t, i18n.language]);
 
     const filtered = useMemo(() => {
         const keyword = query.trim().toLowerCase();

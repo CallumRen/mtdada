@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from "react-router";
 
 import { translate } from "@/i18n";
 import { generationNoticeKind, generationNoticePromptExcerpt, generationNoticeThumbnail } from "@/lib/generation-notice";
-import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
 import { ApiError } from "@/services/api/request";
 import { queryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { forgetGenerationTask, staleActiveGenerationTaskIds, subscribeGenerationTaskSuccess } from "@/services/generation-completion-tracker";
@@ -55,8 +54,8 @@ export function GenerationSuccessNotifier() {
             const mtdadaId = mtdadaIds.size === 1 && first.projectId && projects.some((project) => project.id === first.projectId) ? first.projectId : "";
             const mtdadaTitle = mtdadaId ? projects.find((project) => project.id === mtdadaId)?.title?.trim() || translate("nav.pageTitles.mtdada") : "";
             const current = pathnameRef.current;
-            const taskCenterPath = !workspaceTeamId && taskCenterEnabledRef.current ? "/tasks" : "";
-            const target = mtdadaId ? workspacePath(`/mtdada/${encodeURIComponent(mtdadaId)}`) : taskCenterPath;
+            const taskCenterPath = taskCenterEnabledRef.current ? "/tasks" : "";
+            const target = mtdadaId ? `/mtdada/${encodeURIComponent(mtdadaId)}` : taskCenterPath;
             const showAction = target && current !== target && (!mtdadaId || !current.startsWith(`${target}/`));
             const kind = generationNoticeKind(first);
             const title = tasks.length > 1 ? translate(away ? "shell.generationNotice.awayDone" : "shell.generationNotice.batchDone", { count: tasks.length }) : translate(`shell.generationNotice.done.${kind || "image"}`);

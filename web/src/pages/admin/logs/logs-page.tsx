@@ -168,7 +168,6 @@ export default function LogsPage() {
                     </div>
                 ),
             });
-            if (result.success > 0) window.dispatchEvent(new CustomEvent("wallet:updated"));
             setRetry((value) => value + 1);
         } catch (error) {
             message.error(error instanceof Error ? error.message : "批量恢复失败");

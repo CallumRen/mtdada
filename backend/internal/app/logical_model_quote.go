@@ -215,7 +215,7 @@ func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent
 		}
 		amount, err = creditAmount(routed.LogicalModel.UnitPriceMicrocredits, quantity, groupBPS)
 	case "token":
-		if routed.ChannelModel.Capability != capability || !supportsTokenBilling(capability, routed.ChannelModel.Protocol) {
+		if routed.ChannelModel.Capability != capability || !supportsTokenBilling(capability) {
 			return nil, BadAuthRequest("当前供应线路不支持前台模型的 Token 计费方式")
 		}
 		if capability == "video" && (routed.LogicalModel.InputPriceMicrocredits != 0 || routed.LogicalModel.CachedPriceMicrocredits != 0 || routed.LogicalModel.CacheWritePriceMicrocredits != 0) {

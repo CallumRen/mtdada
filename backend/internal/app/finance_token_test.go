@@ -9,24 +9,17 @@ import (
 )
 
 func TestSupportsTokenBillingForVolcengineArkVideo(t *testing.T) {
-	if !supportsTokenBilling("text", model.ChannelInterfaceChatCompletion) {
+	if !supportsTokenBilling("text") {
 		t.Fatal("text protocol should support Token billing")
 	}
-	if !supportsTokenBilling("video", model.ChannelInterfaceVolcengineArkVideo) {
+	if !supportsTokenBilling("video") {
 		t.Fatal("Volcengine Ark video should support Token billing")
 	}
-	if !supportsTokenBilling("video", model.ChannelInterfaceNewAPIVideo) {
+	if !supportsTokenBilling("video") {
 		t.Fatal("all video protocols must support formula-based Token billing")
 	}
-	if !supportsTokenBilling("audio", model.ChannelInterfaceEvoLinkQwenAudioTTS) || supportsTokenBilling("audio", model.ChannelInterfaceEvoLinkSeedAudio) {
-		t.Fatal("only Qwen TTS audio may use provider token usage")
-	}
-}
-
-func TestEstimateQwenAudioTokensFromSpokenText(t *testing.T) {
-	estimate := estimateTaskBillingTokens(map[string]any{"prompt": "你好，今天的天气很好。"}, "audio")
-	if estimate.InputTokens <= 0 || estimate.OutputTokens < estimate.InputTokens || estimate.OutputTokens == 4096 {
-		t.Fatalf("audio token estimate = %#v", estimate)
+	if supportsTokenBilling("audio") {
+		t.Fatal("audio token billing should be unavailable")
 	}
 }
 

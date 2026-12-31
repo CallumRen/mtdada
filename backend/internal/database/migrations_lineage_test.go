@@ -24,7 +24,10 @@ func legacyFolderMigrationDatabase(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(&schemaMigration{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range schemaMigrations[:5] {
+	for _, item := range schemaMigrations {
+		if item.version >= 6 {
+			break
+		}
 		if err := item.apply(db); err != nil {
 			t.Fatal(err)
 		}

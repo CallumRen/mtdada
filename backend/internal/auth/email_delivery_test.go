@@ -60,7 +60,7 @@ func TestPasswordResetRecordsSkipReasonsAndDeliveries(t *testing.T) {
 		}
 	}
 	var logs []model.EmailLog
-	if err := db.Order("created_at, id").Find(&logs).Error; err != nil {
+	if err := db.Order("rowid").Find(&logs).Error; err != nil {
 		t.Fatal(err)
 	}
 	got := map[string][]string{}

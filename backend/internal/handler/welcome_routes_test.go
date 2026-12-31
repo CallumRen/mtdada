@@ -39,18 +39,8 @@ func TestInternalWorkspaceDisablesLegacyWelcome(t *testing.T) {
 		}
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/public/welcome", nil))
-		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-store" {
-			t.Fatalf("unexpected public response: %d %s", response.Code, response.Body.String())
-		}
-		var body struct {
-			Code int             `json:"code"`
-			Data map[string]bool `json:"data"`
-		}
-		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
-			t.Fatal(err)
-		}
-		if body.Code != 0 || len(body.Data) != 1 || body.Data["welcomeEnabled"] {
-			t.Fatalf("unexpected public payload: %s", response.Body.String())
+		if response.Code != http.StatusNotFound {
+			t.Fatalf("unexpected response: %d", response.Code)
 		}
 	}
 }

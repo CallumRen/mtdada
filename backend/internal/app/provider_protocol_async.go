@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"mtdada/backend/internal/model"
 	"mtdada/backend/internal/protocol"
 )
 
@@ -59,11 +58,7 @@ func uploadProtocolMedia(ctx context.Context, input mtdadaGenerationInput, adapt
 				if err != nil {
 					return err
 				}
-				uploadConfig := input.Config
-				if input.Config.InterfaceType == string(model.ChannelInterfaceEvoLinkSeedAudio) {
-					uploadConfig.BaseURL = "https://files-api.evolink.ai"
-				}
-				body, err := executeProtocolRequest(withProviderRequestKind(ctx, "upload"), uploadConfig, spec)
+				body, err := executeProtocolRequest(withProviderRequestKind(ctx, "upload"), input.Config, spec)
 				if err != nil {
 					return fmt.Errorf("上传参考素材失败：%w", err)
 				}
@@ -220,7 +215,7 @@ func recordProtocolProviderTask(ctx context.Context, providerTaskID string) erro
 		return nil
 	}
 	next := time.Now().Add(detachedProviderPollDelay)
-	return metadata.Service.recordWorkflowProviderRequest(ctx, providerTaskID, "accepted", &next)
+	return metadata.Service.recordAsyncProviderRequest(ctx, providerTaskID, "accepted", &next)
 }
 
 // detachedProtocolPending 生成分离式回查的“继续等待”信号；stage 为上游给出的可读阶段，
@@ -242,4 +237,18 @@ func detachedPollDelay(queueAhead int) time.Duration {
 	default:
 		return detachedProviderPollDelay
 	}
+}
+
+func (s *Service) recordAsyncProviderRequest(ctx context.Context, requestID string, stage string, nextPollAt *time.Time) error {
+	metadata, ok := ctx.Value(providerAnalyticsKey{}).(providerAnalyticsContext)
+	if !ok || metadata.TaskID == "" {
+		return nil
+	}
+	if err := s.repo.UpdateTaskProviderState(metadata.TaskID, requestID, stage, nextPollAt); err != nil {
+		return err
+	}
+	if metadata.BillingOrderID == "" || strings.TrimSpace(requestID) == "" {
+		return nil
+	}
+	return s.repo.UpdateBillingProviderRequestID(metadata.BillingOrderID, strings.TrimSpace(requestID))
 }

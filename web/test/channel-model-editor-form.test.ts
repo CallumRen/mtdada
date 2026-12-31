@@ -12,7 +12,7 @@ import {
     validateChannelModelProtocol,
 } from "../src/pages/admin/components/channel-model-editor-form";
 import { defaultPriceTier, skuSelectorFromForm } from "../src/pages/admin/components/channel-model-price-tier-form";
-import type { ChannelModel, ChannelModelPriceTier } from "../src/services/api/wallet";
+import type { ChannelModel, ChannelModelPriceTier } from "../src/services/api/channel-models";
 import { projectImageParameters, resolveImageParameters, type ImageParameter } from "../src/lib/image-parameters";
 
 const definition = (value: string, capability: ModelProtocolDefinition["capability"], enabled = true): ModelProtocolDefinition => ({ value, capability, enabled, label: value, create: "POST /test", contentType: "application/json", media: "url" });
@@ -101,8 +101,7 @@ test("切换兼容图片协议保留能力、引用限制与价格选择器", as
         { values: ["2752x1536"], default: "2752x1536" },
     );
     pixel.priceTiers[0].imageSelector.size = "2752x1536";
-    const gemini = await Bun.file(new URL("../../plugin-packages/google-gemini-image/manifest.json", import.meta.url)).json();
-    const ratio = changeChannelModelProtocol(pixel, "gemini-image", [{ ...definition("gemini-image", "image"), imageParameters: gemini.contributes.providers[0].imageParameters }]);
+    const ratio = changeChannelModelProtocol(pixel, "openai-image", [{ ...definition("openai-image", "image"), imageParameters: manifest.contributes.providers[0].imageParameters }]);
     expect(ratio.capabilityConfig!.image!.size.parameter).toBe("size");
     expect(ratio.capabilityConfig!.image!.size.values).toEqual(["2752x1536"]);
     expect(ratio.capabilityConfig!.image!.size.presets).toContainEqual(profile.image.size.presets.find((p: { size: string }) => p.size === "2752x1536"));
@@ -111,10 +110,10 @@ test("切换兼容图片协议保留能力、引用限制与价格选择器", as
 });
 
 test("仅切换视频协议保留显式能力和已有价格", () => {
-    const config = defaultModelCapabilityConfig("agnes-video", "agnes-video-2.5");
+    const config = defaultModelCapabilityConfig("minimax-video", "MiniMax-H3");
     config.video!.references.maxImages = 1;
     config.video!.duration.default = 8;
-    const values = { ...initialChannelModelValues(null, []), capability: "video" as const, capabilityConfig: config, protocol: "agnes-video" };
+    const values = { ...initialChannelModelValues(null, []), capability: "video" as const, capabilityConfig: config, protocol: "minimax-video" };
     const next = changeChannelModelProtocol(values, "newapi", [definition("newapi", "video")]);
     expect(next.capabilityConfig).toEqual(config);
     expect(next.priceTiers).toEqual(values.priceTiers);
@@ -129,10 +128,10 @@ describe("channel model editor drafts", () => {
         expect(initialChannelModelValues(imported, protocols)).toMatchObject({ displayName: "未分类", channelLabel: "upstream-id" });
         expect(initialChannelModelValues({ ...imported, displayName: "product-id", channelLabel: "手动命名" }, protocols)).toMatchObject({ displayName: "product-id", channelLabel: "手动命名" });
     });
-    test("Kemei Seedream selection initializes the image profile and preserves pricing", () => {
+    test("Ark Seedream selection initializes the image profile and preserves pricing", () => {
         const draft = initialChannelModelValues(null, protocols);
         draft.priceTiers[0].unitPrice = 19;
-        const next = changeChannelModelCapability({ ...draft, capability: "image", protocol: "km-kemei-seedream", modelKey: "doubao-seedream-5-0-pro-260628" }, [definition("km-kemei-seedream", "image")]);
+        const next = changeChannelModelCapability({ ...draft, capability: "image", protocol: "volcengine-ark-image", modelKey: "doubao-seedream-5-5-261028" }, [definition("volcengine-ark-image", "image")]);
         expect(next.capabilityConfig?.image).toMatchObject({ references: { maxImages: 10, maskSupported: false }, maxOutputs: 1, size: { default: "2048x2048" } });
         expect(next.priceTiers[0].unitPrice).toBe(19);
     });
@@ -146,13 +145,13 @@ describe("channel model editor drafts", () => {
         expect(second.modelKey).toBe("");
         expect(second.tags).toEqual([]);
     });
-    test("图片协议切换版本时只使用所选版本的 Interactions 声明", async () => {
-        const manifest = await Bun.file(new URL("../../plugin-packages/google-gemini-image/manifest.json", import.meta.url)).json();
+    test("图片协议切换版本时只使用所选版本的 模型参数声明", async () => {
+        const manifest = await Bun.file(new URL("../../plugin-packages/volcengine-ark-seedream/manifest.json", import.meta.url)).json();
         const provider = manifest.contributes.providers[0];
         const previous = { pluginId: manifest.id, version: "2.1.1", create: provider.create.path, sha256: "a".repeat(64), current: false };
         const current = { ...previous, version: manifest.version, sha256: "b".repeat(64), current: true, parameters: provider.parameters };
         const family = { ...definition(provider.id, "image"), parameters: provider.parameters, releases: [previous, current] };
-        expect(definitionForRelease(family, current.sha256)?.parameters).toContainEqual(expect.objectContaining({ name: "extra.imageInteractions", type: "boolean" }));
+        expect(definitionForRelease(family, current.sha256)?.parameters).toContainEqual(expect.objectContaining({ name: "model", type: "string" }));
         expect(definitionForRelease(family, previous.sha256)?.parameters).toBeUndefined();
     });
     test("未绑定的旧模型预选当前发行版，显式绑定不因缺失或升级被替换", () => {
@@ -254,47 +253,25 @@ describe("channel model editor drafts", () => {
         const draft = initialChannelModelValues(null, protocols);
         expect(changeChannelModelCapability({ ...draft, capability: "audio" }, protocols).capabilityConfig).toBeUndefined();
     });
-    test("switching capability to a Midjourney protocol uses its image defaults without changing prices", () => {
-        const draft = initialChannelModelValues(null, protocols);
-        const next = changeChannelModelCapability({ ...draft, capability: "image", protocol: "cangyuan-midjourney-v7", modelKey: "midjourney-v7" }, [...protocols, definition("cangyuan-midjourney-v7", "image")]);
-        expect(next.capabilityConfig?.image).toMatchObject({ references: { promptMaxChars: 4000, maxImages: 5, maskSupported: false }, maxOutputs: 1 });
-        expect(next.priceTiers[0].unitPrice).toBe(0);
-    });
-    test("Kacang image protocol selection fills capabilities without changing prices", () => {
-        for (const protocol of ["kacang-midjourney-special", "kacang-midjourney-v7", "kacang-midjourney"]) {
+    test("切换到百炼 Vidu 时按模型初始化参考图和输出数量并保留价格", () => {
+        for (const [model, references, outputs] of [["vidu/vidu-image_reference2image", 14, 1], ["vidu/vidu-i2.5-fos_reference2image", 16, 10]] as const) {
             const draft = initialChannelModelValues(null, protocols);
-            draft.priceTiers[0].unitPrice = 12;
-            const next = changeChannelModelCapability({ ...draft, capability: "image", protocol }, [definition(protocol, "image")]);
-            expect(next.protocol).toBe(protocol);
-            expect(next.capabilityConfig?.image?.maxOutputs).toBe(1);
-            expect(next.capabilityConfig?.image?.references.maxImages).toBe(protocol === "kacang-midjourney" ? 5 : 1);
-            expect(next.priceTiers[0].unitPrice).toBe(12);
-            expect(updateChannelModelUpstreamCapabilities(next)).toBe(next);
+            draft.priceTiers[0].unitPrice = 19;
+            const next = changeChannelModelCapability({ ...draft, capability: "image", protocol: "dashscope-vidu-image", modelKey: model, providerModelKey: model }, [definition("dashscope-vidu-image", "image")]);
+            expect(next.capabilityConfig?.image).toMatchObject({ references: { maxImages: references, maskSupported: false }, maxOutputs: outputs });
+            expect(next.priceTiers[0].unitPrice).toBe(19);
         }
     });
-    test("V8.2 upstream changes only retier presets and preserve administrator settings", () => {
-        const draft = initialChannelModelValues(null, protocols);
-        const capabilityConfig = defaultModelCapabilityConfig("cangyuan-midjourney-v82", "midjourney-1k");
-        capabilityConfig.image!.references.promptMaxChars = 12000;
-        capabilityConfig.image!.size.default = "6:11";
-        const next = updateChannelModelUpstreamCapabilities({ ...draft, capability: "image", protocol: "cangyuan-midjourney-v82", modelKey: "midjourney-1k", providerModelKey: "midjourney-2k", capabilityConfig });
-        expect(new Set(next.capabilityConfig!.image!.size.presets!.map((preset) => preset.tier))).toEqual(new Set(["2k"]));
-        expect(next.capabilityConfig!.image!.size.values).toEqual(capabilityConfig.image!.size.values);
-        expect(next.capabilityConfig!.image!.size.default).toBe("6:11");
-        expect(next.capabilityConfig!.image!.references.promptMaxChars).toBe(12000);
-        expect(next.priceTiers).toBe(draft.priceTiers);
-        expect(capabilityConfig.image!.size.presets![0].tier).toBe("1k");
-        expect(updateChannelModelUpstreamCapabilities(next)).toBe(next);
-        const back = updateChannelModelUpstreamCapabilities({ ...next, providerModelKey: "midjourney-1k" });
-        expect(back.capabilityConfig!.image!.size.presets![0].tier).toBe("1k");
-    });
+
     test("existing model profiles retain saved custom capabilities on reopening", () => {
-        const capabilityConfig = defaultModelCapabilityConfig("cangyuan-midjourney-v7", "midjourney-v7");
+        const capabilityConfig = defaultModelCapabilityConfig("dashscope-vidu-image", "vidu/vidu-image_reference2image");
         capabilityConfig.image!.references.maxImages = 2;
-        const item = { modelKey: "midjourney-v7", providerModelKey: "midjourney-v7", capability: "image" as const, protocol: "cangyuan-midjourney-v7", capabilityConfig, enabled: true };
-        const reopened = initialChannelModelValues(item as Parameters<typeof initialChannelModelValues>[0], [definition("cangyuan-midjourney-v7", "image")]);
+        const item = { modelKey: "vidu/vidu-image_reference2image", providerModelKey: "vidu/vidu-image_reference2image", capability: "image" as const, protocol: "dashscope-vidu-image", capabilityConfig, enabled: true };
+        const reopened = initialChannelModelValues(item as Parameters<typeof initialChannelModelValues>[0], [definition("dashscope-vidu-image", "image")]);
         expect(reopened.capabilityConfig?.image?.references.maxImages).toBe(2);
-        expect(updateChannelModelUpstreamCapabilities(reopened)).toBe(reopened);
+        const updated = updateChannelModelUpstreamCapabilities({ ...reopened, providerModelKey: "vidu/vidu-i2.5-fos_reference2image" });
+        expect(updated.capabilityConfig?.image).toMatchObject({ references: { maxImages: 16 }, maxOutputs: 10 });
+        expect(updated.priceTiers).toEqual(reopened.priceTiers);
     });
     test("validation errors map to their mounted tab", () => {
         expect(editorSectionForField(["priceTiers", 2, "unitPrice"])).toBe("pricing");
@@ -328,8 +305,8 @@ describe("pricing write validation", () => {
             expect(() => validateChannelModelPrices({ ...draft, priceTiers: [{ ...defaultPriceTier(), unitPrice: unitPrice as number }] })).toThrow("有效数值");
         }
     });
-    test("saves video Token prices with newapi-channel-2 and other video protocols without changing billing units", () => {
-        for (const protocol of ["newapi-channel-2", "volcengine-jimeng-video", "video"]) {
+    test("saves video Token prices with dashscope-kling-video and other video protocols without changing billing units", () => {
+        for (const protocol of ["dashscope-kling-video", "volcengine-jimeng-video", "video"]) {
             const priceTiers = [{ ...defaultPriceTier(), billingMode: "token" as const, outputTokenPrice: 8 }];
             expect(() => validateChannelModelPrices({ ...draft, capability: "video", protocol, priceTiers })).not.toThrow();
             expect(priceTiers[0].billingMode).toBe("token");

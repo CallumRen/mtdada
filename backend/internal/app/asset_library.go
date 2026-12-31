@@ -253,3 +253,16 @@ func uniqueNonemptyStrings(values []string) []string {
 	}
 	return result
 }
+
+func normalizeProjectPage(page int, pageSize int, maximum int) (int, int) {
+	if page < 1 {
+		page = 1
+	}
+	if pageSize < 1 {
+		pageSize = 40
+	}
+	if pageSize > maximum {
+		pageSize = maximum
+	}
+	return page, pageSize
+}

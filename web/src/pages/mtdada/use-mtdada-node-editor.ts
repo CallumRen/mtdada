@@ -1,6 +1,5 @@
 import { translate } from "@/i18n";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/mtdada";
@@ -24,7 +23,6 @@ type UseMtdadaNodeEditorOptions = {
     config: AiConfig;
     mtdadaId: string;
     mtdadaTitle: string;
-    domainProjectId?: string;
     nodesRef: { current: MtdadaNodeData[] };
     setNodes: Dispatch<SetStateAction<MtdadaNodeData[]>>;
     setSelectedNodeIds: Dispatch<SetStateAction<Set<string>>>;
@@ -33,9 +31,8 @@ type UseMtdadaNodeEditorOptions = {
     setHoveredNodeId: Dispatch<SetStateAction<string | null>>;
 };
 
-export function useMtdadaNodeEditor({ config, mtdadaId, mtdadaTitle, domainProjectId, nodesRef, setNodes, setSelectedNodeIds, setSelectedConnectionId, setDialogNodeId, setHoveredNodeId }: UseMtdadaNodeEditorOptions) {
+export function useMtdadaNodeEditor({ config, mtdadaId, mtdadaTitle, nodesRef, setNodes, setSelectedNodeIds, setSelectedConnectionId, setDialogNodeId, setHoveredNodeId }: UseMtdadaNodeEditorOptions) {
     const { message } = App.useApp();
-    const queryClient = useQueryClient();
     const [collapsingBatchIds, setCollapsingBatchIds] = useState<Set<string>>(new Set());
     const [openingBatchIds, setOpeningBatchIds] = useState<Set<string>>(new Set());
     const batchMotionTimers = useRef(new Map<string, number>());
@@ -247,16 +244,15 @@ export function useMtdadaNodeEditor({ config, mtdadaId, mtdadaTitle, domainProje
             const node = nodesRef.current.find((item) => item.id === nodeId);
             if (!node?.metadata?.content?.trim()) return true;
             const updatedNode = applyNodeConfigPatch(node, patch, config);
-            void ensureMtdadaNodeAsset({ mtdadaId, domainProjectId, node: updatedNode, source: "mtdada-manual", category: patch.assetCategory })
-                .then(async (result) => {
+            void ensureMtdadaNodeAsset({ mtdadaId, node: updatedNode, source: "mtdada-manual", category: patch.assetCategory })
+                .then((result) => {
                     setNodes((current) => current.map((item) => (item.id === nodeId ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item)));
-                    if (domainProjectId) await queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
                     message.success(translate("mtdadaPage.nodeEditor.assetCategoryUpdated"));
                 })
                 .catch((error) => message.error(error instanceof Error ? error.message : translate("mtdadaPage.nodeEditor.assetCategoryFailed")));
             return true;
         },
-        [mtdadaId, config, domainProjectId, message, nodesRef, queryClient, setNodes],
+        [mtdadaId, config, message, nodesRef, setNodes],
     );
 
     const downloadNodeImage = useCallback(
@@ -351,16 +347,15 @@ export function useMtdadaNodeEditor({ config, mtdadaId, mtdadaTitle, domainProje
             if (node.type !== MtdadaNodeType.Text && node.type !== MtdadaNodeType.Image && node.type !== MtdadaNodeType.Video && node.type !== MtdadaNodeType.Audio) return message.error(translate("mtdadaPage.nodeEditor.typeNotSavable"));
             if (!node.metadata?.content?.trim()) return message.error(translate("mtdadaPage.nodeEditor.nothingToSave"));
             try {
-                const result = await ensureMtdadaNodeAsset({ mtdadaId, domainProjectId, node, source: "mtdada-manual" });
+                const result = await ensureMtdadaNodeAsset({ mtdadaId, node, source: "mtdada-manual" });
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item)));
-                if (domainProjectId) await queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
-                if (result.syncPending) message.info(domainProjectId ? translate("mtdadaPage.nodeEditor.savedLocalProjectSync") : translate("mtdadaPage.nodeEditor.savedLocalAssetSync"));
-                else message.success(result.linkedToProject ? translate("mtdadaPage.nodeEditor.addedToProject") : translate("mtdadaPage.nodeEditor.addedToMyAssets"));
+                if (result.syncPending) message.info(translate("mtdadaPage.nodeEditor.savedLocalAssetSync"));
+                else message.success(translate("mtdadaPage.nodeEditor.addedToMyAssets"));
             } catch (error) {
                 message.error(error instanceof Error ? error.message : translate("mtdadaPage.nodeEditor.saveAssetFailed"));
             }
         },
-        [mtdadaId, domainProjectId, message, queryClient, setNodes],
+        [mtdadaId, message, setNodes],
     );
 
     const handleFontSizeChange = useCallback(

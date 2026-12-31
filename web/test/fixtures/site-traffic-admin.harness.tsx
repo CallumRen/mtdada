@@ -151,11 +151,9 @@ function insights(from: string, to: string, cutoff: number): SiteTrafficInsights
                     : {
                           open_create: 2,
                           new_mtdada: 2,
-                          open_ecommerce: 0,
                           creation_submit_text: 0,
                           creation_submit_image: 0,
                           creation_submit_video: 0,
-                          creation_submit_agent: 0,
                       },
             };
         }),
@@ -756,7 +754,7 @@ test("热力图固定168格，真零/未知/无窗口分开且键盘提示包含
     expect(panel.querySelector('[role="region"]')!.getAttribute("tabindex")).toBe("0");
 });
 
-test("七项功能日趋势保留未知断点、图例与减少动画，切回原视图仍是独立今日小时", async () => {
+test("五项功能日趋势保留未知断点、图例与减少动画，切回原视图仍是独立今日小时", async () => {
     const original = window.matchMedia.bind(window);
     const mediaSpy = spyOn(window, "matchMedia").mockImplementation((query) => {
         const media = original(query);
@@ -806,12 +804,12 @@ test("七项功能日趋势保留未知断点、图例与减少动画，切回�
 test("页面参与度按键合并，独立分母/部分支持/N-A/无PV/待同步并存且可排序", async () => {
     reply = (config) => {
         const result = response(config);
-        result.data.data.pages.push({ page: "inspirations", pageViews: 1, visitors: 1, visits: 1 }, { page: "assets", pageViews: 0, visitors: 0, visits: 0 }, { page: "history", pageViews: 1, visitors: 1, visits: 1 });
+        result.data.data.pages.push({ page: "tools_video", pageViews: 1, visitors: 1, visits: 1 }, { page: "assets", pageViews: 0, visitors: 0, visits: 0 }, { page: "history", pageViews: 1, visitors: 1, visits: 1 });
         // mixed/unsupported 仅覆盖渲染边界；不是当前后端会返回的合法页面状态。
         result.data.data.insights.pageEngagement = [
             { page: "create", measurement: "mixed", visits: 12, engagedVisits: null, rate: null },
             { page: "mtdada_list", measurement: "supported", visits: 2, engagedVisits: 2, rate: 1 },
-            { page: "inspirations", measurement: "unsupported", visits: 1, engagedVisits: null, rate: null },
+            { page: "tools_video", measurement: "unsupported", visits: 1, engagedVisits: null, rate: null },
             { page: "assets", measurement: "supported", visits: 0, engagedVisits: 0, rate: null },
             { page: "tools_image", measurement: "supported", visits: 0, engagedVisits: 0, rate: null },
         ];
@@ -826,7 +824,7 @@ test("页面参与度按键合并，独立分母/部分支持/N-A/无PV/待同�
     expect(rows()[0]!.textContent).toContain("不可用 / 12 个会话");
     expect(rows()[0]!.textContent).not.toContain("无 PV 会话");
     expect(rows()[0]!.querySelector(".admin-traffic-page-engagement")!.textContent).not.toContain("0.0%");
-    expect(rows().find((row) => row.textContent?.includes(siteTrafficPageLabels.inspirations))!.textContent).toContain("N/A · 未支持操作采集");
+    expect(rows().find((row) => row.textContent?.includes(siteTrafficPageLabels.tools_video))!.textContent).toContain("N/A · 未支持操作采集");
     expect(rows().find((row) => row.textContent?.includes("素材"))!.textContent).toContain("无 PV 会话");
     expect(rows().find((row) => row.textContent?.includes("历史记录"))!.textContent).toContain("待同步");
     expect(rows().find((row) => row.textContent?.includes(siteTrafficPageLabels.tools_image))!.textContent).toContain("待同步");

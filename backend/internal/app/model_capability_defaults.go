@@ -84,32 +84,12 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		// OpenAI Images 只收 WIDTHxHEIGHT：默认配置声明了 1K/2K/4K，就必须自带档位换算表，
 		// 否则运行时换算会被静默跳过（见 imageSizePresetMissing），实际出图档位与所选档位不一致。
 		image.Size.Presets = openAIImageDefaultSizePresets()
-	case "km-kemei-seedream":
-		image.References.MaxImages = 10
-		image.References.MaskSupported = false
-		presets := kemeiSeedreamImagePresets()
-		values := make([]string, 0, len(presets))
-		for _, preset := range presets {
-			values = append(values, preset.Size)
+	case "dashscope-vidu-image":
+		image = &ImageCapabilityConfig{References: ImageReferenceConfig{PromptMaxChars: 32000, MaxImages: 14, MaxImageBytes: 50 * 1024 * 1024}, Size: ImageSizeConfig{Parameter: "size", Values: []string{"1:1", "16:9", "9:16", "4:3", "3:4"}, Default: "1:1"}, MaxOutputs: 1}
+		if strings.HasPrefix(modelName, "vidu/vidu-i2.5-") {
+			image.MaxOutputs = 10
+			image.References.MaxImages = 16
 		}
-		image.Size = ImageSizeConfig{Parameter: "size", Values: values, Default: "2048x2048", AllowCustom: true, Presets: presets}
-		// Seedream 5.0 官方档位为 1K / 1.5K / 2K，不含 4K；1.5K 用于独立计价。
-		image.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "1.5k", "2k"}, Default: "2k"}
-		image.Quality = ImageQualityConfig{Supported: false, Values: []string{}, Default: "auto"}
-		// 透明背景需要带 alpha 的单张参考图，通过插件命名空间显式配置。
-		image.TransparentBackground = VideoBooleanConfig{Supported: false, Default: false}
-		image.MaxOutputs = 1
-	case model.ChannelInterfaceGrokImage:
-		image.References.MaxImages = 1
-		image.References.MaskSupported = false
-		// grok2api / xAI Imagine：size→aspect_ratio，quality→resolution(1k/2k)。
-		image.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2"}, Default: "1:1", AllowCustom: false}
-		image.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "2k"}
-		image.Quality = ImageQualityConfig{Supported: false, Default: "auto"}
-		image.TransparentBackground = VideoBooleanConfig{Supported: false, Default: false}
-		image.ResponseFormat = ParameterSupport{Supported: true, Default: "auto"}
-		image.OutputFormat = ParameterSupport{Supported: false}
-		image.MaxOutputs = 1
 	case model.ChannelInterfaceVolcengineArkImage, model.ChannelInterfaceVolcengineArkAgentPlanImage:
 		image.References.MaskSupported = false
 		image.Quality.Supported = false
@@ -134,26 +114,6 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		image.TransparentBackground.Supported = false
 		image.ResponseFormat.Supported = false
 		image.OutputFormat.Supported = false
-	case model.ChannelInterfaceGeminiImage:
-		image.References.MaskSupported = false
-		// Gemini Images uses imageConfig.aspectRatio, not the OpenAI-style pixel size field.
-		image.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"auto", "1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"}, Default: "1:1", AllowCustom: false}
-		image.TransparentBackground.Supported = false
-		image.ResponseFormat.Supported = false
-		image.OutputFormat.Supported = false
-		image.MaxOutputs = 4
-		image.ResolutionUsesQuality = true
-	}
-	if model.ChannelInterfaceType(protocol) != model.ChannelInterfaceGrokImage && strings.HasPrefix(strings.ToLower(strings.TrimSpace(modelName)), "grok-imagine-image") {
-		image.References.MaxImages = 0
-		image.References.MaskSupported = false
-		image.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2"}, Default: "1:1", AllowCustom: false}
-		image.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "2k"}
-		image.Quality = ImageQualityConfig{Supported: false, Default: "auto"}
-		image.TransparentBackground = VideoBooleanConfig{Supported: false, Default: false}
-		image.ResponseFormat = ParameterSupport{Supported: true, Default: "auto"}
-		image.OutputFormat = ParameterSupport{Supported: false}
-		image.MaxOutputs = 1
 	}
 	return image
 }
@@ -238,23 +198,6 @@ func DefaultModelCapabilityConfigForModel(protocol string, modelName string) *Mo
 	case model.ChannelInterfaceVolcengineJiMengVideo:
 		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{5, 10}, Default: 5}
 		video.Resolutions = []string{"720p"}
-	case model.ChannelInterfaceGeminiVeo:
-		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{4, 6, 8}, Default: 6}
-		video.Resolutions = []string{"720p", "1080p"}
-	case model.ChannelInterfaceType("wenew-h3-video"):
-		video.Operations = append(video.Operations, "reference_to_video")
-		video.References.MaxImages = 9
-		video.References.MaxAudios = 3
-		video.References.MaxAudioBytes = 15 * 1024 * 1024
-		video.References.MaxTotalAudioDuration = ptr(15)
-		video.Duration = VideoDurationConfig{Selection: "range", Min: 4, Max: 15, Step: 1, Default: 5}
-		video.Ratios = []string{"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
-		video.DefaultRatio = "16:9"
-		video.Resolutions = []string{"768p", "1080p"}
-		video.DefaultResolution = "768p"
-		// H3 固定输出有声视频，专业任务接口不接受 audio 开关。
-		video.GenerateAudio = VideoBooleanConfig{}
-		video.Watermark = VideoBooleanConfig{}
 	case model.ChannelInterfaceVolcengineArkVideo, model.ChannelInterfaceVolcengineArkAgentPlanVideo:
 		video.Operations = append(video.Operations, "reference_to_video")
 		video.References.MaxVideos, video.References.MaxAudios = 3, 3
@@ -265,24 +208,11 @@ func DefaultModelCapabilityConfigForModel(protocol string, modelName string) *Mo
 		video.GenerateAudio = VideoBooleanConfig{Supported: true, Default: true}
 		video.Watermark = VideoBooleanConfig{Supported: true, Default: false}
 		video.Resolutions = []string{"480p", "720p", "1080p"}
-	case model.ChannelInterfaceNewAPIChannel1, model.ChannelInterfaceNewAPIChannel2:
-		video.References.MaxVideos, video.References.MaxAudios = 3, 3
-		video.References.MaxVideoBytes, video.References.MaxAudioBytes = 200*1024*1024, 15*1024*1024
-		video.GenerateAudio = VideoBooleanConfig{Supported: true, Default: true}
-		if model.ChannelInterfaceType(protocol) == model.ChannelInterfaceNewAPIChannel1 {
-			video.Resolutions = []string{"480p", "720p", "1080p"}
-		}
 	case model.ChannelInterfaceNewAPIVideo:
 		video.References.MaxImages = 1
 	case model.ChannelInterfaceType("dashscope-wan3-video"):
 		video.GenerateAudio = VideoBooleanConfig{Supported: true, Default: true}
-	case model.ChannelInterfaceNovitaVideo:
-		video.References.MaxImages, video.References.MaxImageBytes = 1, 10*1024*1024
-		video.Duration = VideoDurationConfig{Selection: "enum", Values: []int{5, 10}, Default: 5}
-		video.Ratios = []string{"16:9", "9:16", "1:1"}
-		video.Resolutions = []string{"1080p"}
-		video.DefaultResolution = "1080p"
-	case model.ChannelInterfaceMiniMaxVideo, model.ChannelInterfaceType("metaso-h3"):
+	case model.ChannelInterfaceMiniMaxVideo:
 		video.Operations = append(video.Operations, "reference_to_video")
 		video.References.MaxImages = 9
 		video.References.MaxImageBytes = 30 * 1024 * 1024
@@ -296,27 +226,6 @@ func DefaultModelCapabilityConfigForModel(protocol string, modelName string) *Mo
 		video.Resolutions = []string{"768P", "2K"}
 		video.DefaultResolution = "768P"
 		video.Watermark = VideoBooleanConfig{Supported: true, Default: false}
-	case model.ChannelInterfaceAgnesVideo:
-		video = applyModelSpecificVideoCapability(video, protocol, modelName)
-	case model.ChannelInterfaceType(VolcengineMediaKitEnhanceVideoProtocol):
-		// 画质增强：只接收一个源视频，时长由服务端按源资源测得，帧率默认保持原片。
-		video.References = VideoReferenceConfig{PromptMaxChars: DefaultVideoPromptMaxChars, MaxVideos: 1}
-		video.Duration = VideoDurationConfig{Selection: "range", Min: 1, Max: DefaultVideoProcessingMaxSourceSeconds, Step: 1, Default: 5}
-		video.Ratios, video.DefaultRatio = []string{}, ""
-		video.Resolutions, video.DefaultResolution = []string{"720p", "1080p", "2k", "4k"}, "1080p"
-		video.GenerateAudio = VideoBooleanConfig{}
-		video.Watermark = VideoBooleanConfig{}
-		video.Operations, video.DefaultOperation = []string{VideoProcessingOperationEnhance}, VideoProcessingOperationEnhance
-		video.Processing = &VideoProcessingConfig{FPSPolicy: VideoProcessingFPSKeepSource, MaxSourceSeconds: DefaultVideoProcessingMaxSourceSeconds}
-	case model.ChannelInterfaceType(VolcengineMediaKitVideoDepthProtocol):
-		video.References = VideoReferenceConfig{PromptMaxChars: DefaultVideoPromptMaxChars, MaxVideos: 1}
-		video.Duration = VideoDurationConfig{Selection: "range", Min: 1, Max: MediaKitDepthMaxSourceSeconds, Step: 1, Default: 5}
-		video.Ratios, video.DefaultRatio = []string{}, ""
-		video.Resolutions, video.DefaultResolution = []string{}, ""
-		video.GenerateAudio = VideoBooleanConfig{}
-		video.Watermark = VideoBooleanConfig{}
-		video.Operations, video.DefaultOperation = []string{VideoProcessingOperationDepth}, VideoProcessingOperationDepth
-		video.Processing = &VideoProcessingConfig{FPSPolicy: VideoProcessingFPSKeepSource, MaxSourceSeconds: MediaKitDepthMaxSourceSeconds}
 	}
 	return &ModelCapabilityConfig{Version: 1, Text: text, Image: DefaultImageCapabilityConfig(protocol, modelName), Video: video}
 }

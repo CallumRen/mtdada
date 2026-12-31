@@ -51,7 +51,7 @@ export const projectStyleWorlds: Array<StyleOption<ProjectStyleWorldId>> = [
     {
         id: "urban",
         label: "当代都市",
-        description: "以可信中国城市、职业身份与生活关系组织现代短剧。",
+        description: "用真实的城市环境、职业身份和生活关系呈现当代都市生活。",
         prompt: "当代中国都市世界以职业、家庭、收入、社区和城市公共生活为基础；人物行动、空间功能、中文标识与生活设施必须符合明确城市和社会语境。",
         palette: "中性白、雾灰、浅木、水泥色与克制的角色识别色",
         wardrobe: "服装按职业、收入、季节和性格建立衣橱，固定配饰承担角色识别",
@@ -332,17 +332,17 @@ function styleSelectionId(selection: ProjectStyleSelection) {
 
 function stylePreviewImage(selection: ProjectStyleSelection) {
     if (selection.world === "xianxia") {
-        if (selection.medium === "live-action") return "/short-drama-styles/period-live-action.jpg";
-        if (selection.medium === "3d-cartoon") return "/short-drama-styles/three-d-cartoon.jpg";
-        if (selection.medium === "2d-guoman") return "/short-drama-styles/chinese-2d.jpg";
-        if (selection.medium === "ink") return "/short-drama-styles/ink-narrative.jpg";
-        return "/short-drama-styles/fantasy-3d.jpg";
+        if (selection.medium === "live-action") return "/canvas-styles/period-live-action.jpg";
+        if (selection.medium === "3d-cartoon") return "/canvas-styles/three-d-cartoon.jpg";
+        if (selection.medium === "2d-guoman") return "/canvas-styles/chinese-2d.jpg";
+        if (selection.medium === "ink") return "/canvas-styles/ink-narrative.jpg";
+        return "/canvas-styles/fantasy-3d.jpg";
     }
-    if (selection.world === "suspense") return "/short-drama-styles/suspense-noir.jpg";
-    if (selection.world === "science-fiction") return "/short-drama-styles/future-tech.jpg";
-    if (selection.world === "pastoral") return "/short-drama-styles/nature-healing.jpg";
-    if (selection.world === "historical") return selection.medium === "2d-guoman" ? "/short-drama-styles/chinese-2d.jpg" : "/short-drama-styles/period-live-action.jpg";
-    return selection.medium === "3d-cartoon" ? "/short-drama-styles/three-d-cartoon.jpg" : "/short-drama-styles/urban-live-action.jpg";
+    if (selection.world === "suspense") return "/canvas-styles/suspense-noir.jpg";
+    if (selection.world === "science-fiction") return "/canvas-styles/future-tech.jpg";
+    if (selection.world === "pastoral") return "/canvas-styles/nature-healing.jpg";
+    if (selection.world === "historical") return selection.medium === "2d-guoman" ? "/canvas-styles/chinese-2d.jpg" : "/canvas-styles/period-live-action.jpg";
+    return selection.medium === "3d-cartoon" ? "/canvas-styles/three-d-cartoon.jpg" : "/canvas-styles/urban-live-action.jpg";
 }
 
 function requiredOption<T extends string>(options: Array<StyleOption<T>>, id: T) {

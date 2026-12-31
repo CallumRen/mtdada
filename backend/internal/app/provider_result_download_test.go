@@ -73,9 +73,9 @@ func TestProviderResultDownloadRedirects(t *testing.T) {
 	}
 }
 
-func TestVideoOrderResumesOriginalContentAfterRetryAfter(t *testing.T) {
+func TestOpenAIVideoResumesOriginalContentAfterRetryAfter(t *testing.T) {
 	allowLoopbackProviderTest(t)
-	adapter := loadOfficialProtocolAdapterForTest(t, "video-order-v1.mtdada-plugin")
+	adapter := loadOfficialProtocolAdapterForTest(t, "openai-videos.mtdada-plugin")
 	var pollCalls, downloadCalls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet || request.Header.Get("Authorization") != "Bearer fixture-token" {

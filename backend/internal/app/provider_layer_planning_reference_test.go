@@ -8,7 +8,7 @@ import (
 )
 
 func TestLayerPlanningDeliversOwnedPixelsToVisionModel(t *testing.T) {
-	s, _, pixels := cloudAgentVisionFixture(t)
+	s, pixels := localReferenceFixture(t)
 	input := mtdadaGenerationInput{
 		Mode: "text", Prompt: "规划图层", Metadata: map[string]interface{}{"edit": "layer-planning"},
 		ReferenceImages: []providerMedia{{StorageKey: "resource:ref-one", URL: "https://invalid.example/stale.png", DataURL: "data:image/png;base64,c3RhbGU="}},

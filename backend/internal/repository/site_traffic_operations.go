@@ -216,8 +216,8 @@ func (r *Repository) siteTrafficOperations(from, to, retentionStart time.Time) (
 		UNION ALL SELECT 4 AS step, COUNT(strict_fourth) AS visits, COUNT(possible_fourth) AS possible_visits FROM fourth_step
 	)
 	SELECT step, visits, possible_visits FROM stages ORDER BY step ASC`,
-		"page_view", "inspirations", "action", "inspirations", "open_create", "page_view", "create", "action", "create",
-		[]string{"creation_submit_text", "creation_submit_image", "creation_submit_video", "creation_submit_agent"}, from.Unix(), to.Unix()).
+		"page_view", "mtdada_list", "action", "mtdada_list", "open_create", "page_view", "create", "action", "create",
+		[]string{"creation_submit_text", "creation_submit_image", "creation_submit_video"}, from.Unix(), to.Unix()).
 		Scan(&result.Funnel).Error; err != nil {
 		return SiteTrafficOperationsAggregates{}, err
 	}

@@ -1,17 +1,3 @@
-// 官方素材库 service 层（迁移 v61，表 official_assets / official_asset_imports）。
-//
-// 分层约定（仓库 AGENTS.md §3）：权限、可见性、状态机、导入幂等都在这里；
-// repository 只做持久化；handler 只做入参、取 currentUser、调 service。
-//
-// 落地顺序要求（必读）：用户侧接口（浏览/详情/导入）先调
-// RequirePluginForUser("official-asset-library")，该调用依赖步骤 3 在
-// plugin_management.go 的 officialApplicationPolicies 里加的策略条目。
-// 步骤 3 未落地时用户侧接口会返回“插件不存在”的错误（不是静默放行，
-// 也不是当成已停用）——步骤 2 与步骤 3 必须一起落地，或先落步骤 3。
-// 管理端接口不受插件开关影响（否则停用后管理员自己都进不去）。
-//
-// 常量归属：PluginOfficialAssetLibrary 定义在本文件（package app）。
-// 步骤 3 的 plugin_management.go 直接引用它，不要重新声明同名常量。
 package app
 
 import (
@@ -27,11 +13,6 @@ import (
 
 	"gorm.io/gorm"
 )
-
-// PluginOfficialAssetLibrary 是官方素材库插件 ID。
-// 步骤 3（plugin_management.go）在 officialApplicationPolicies 里加策略时
-// 引用本常量，不要重新声明。
-const PluginOfficialAssetLibrary = "official-asset-library"
 
 // OfficialAssetPageFilter 是官方素材分页查询的过滤条件。
 // Status 只在管理端使用；用户端固定只看已发布。
@@ -154,11 +135,18 @@ func officialAssetTransitionAllowed(from model.OfficialAssetStatus, to model.Off
 	return false
 }
 
-// requireOfficialAssetLibraryForUser 校验官方素材库插件对该用户可用。
-// 管理员停用后返回 Forbidden("管理员已停用该插件")；
-// 步骤 3 的策略条目未落地时返回“插件不存在”的错误，见文件头落地顺序要求。
 func (s *Service) requireOfficialAssetLibraryForUser(userID string) error {
-	return s.RequirePluginForUser(userID, PluginOfficialAssetLibrary)
+	if strings.TrimSpace(userID) == "" {
+		return Forbidden("请先登录")
+	}
+	state, err := s.repo.PluginPlatformState("official-asset-library")
+	if err != nil {
+		return err
+	}
+	if state != nil && !state.Available {
+		return Forbidden("管理员已停用官方素材库")
+	}
+	return nil
 }
 
 // officialAssetDetail 把一行官方素材组装成对外展示结构。
@@ -324,7 +312,6 @@ func (s *Service) officialAssetsPage(userID string, page int, pageSize int, filt
 }
 
 // OfficialAssetsPage 是普通用户浏览已发布官方素材的入口。
-// 未登录、插件被管理员停用时直接拒绝，不返回空列表假装成功。
 func (s *Service) OfficialAssetsPage(userID string, page int, pageSize int, filter OfficialAssetPageFilter) (OfficialAssetPage, error) {
 	if strings.TrimSpace(userID) == "" {
 		return OfficialAssetPage{}, Unauthorized("请先登录")
@@ -497,80 +484,8 @@ func (s *Service) ImportOfficialAssetToLibrary(userID string, officialAssetID st
 	return OfficialAssetImportResult{Asset: json.RawMessage(asset.PayloadJSON), AlreadyImported: false}, nil
 }
 
-// ImportOfficialAssetToProject 把一份已发布官方素材导入当前项目资产。
-// 项目归属用 ProjectForUser 校验（不是本人项目按不存在处理）。
-// 同一项目重复导入返回已存在的那条资产，不新建、不重复建链接。
-func (s *Service) ImportOfficialAssetToProject(userID string, projectID string, officialAssetID string) (OfficialAssetImportResult, error) {
-	if strings.TrimSpace(userID) == "" {
-		return OfficialAssetImportResult{}, Unauthorized("请先登录")
-	}
-	if err := s.requireOfficialAssetLibraryForUser(userID); err != nil {
-		return OfficialAssetImportResult{}, err
-	}
-	projectID = strings.TrimSpace(projectID)
-	if projectID == "" {
-		return OfficialAssetImportResult{}, BadAuthRequest("请选择要导入的项目")
-	}
-	if _, err := s.repo.ProjectForUser(userID, projectID); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return OfficialAssetImportResult{}, NotFound("项目不存在")
-		}
-		return OfficialAssetImportResult{}, err
-	}
-	official, err := s.loadPublishedOfficialAsset(officialAssetID)
-	if err != nil {
-		return OfficialAssetImportResult{}, err
-	}
-	if record, err := s.repo.ImportRecord(model.OfficialAssetImportScopeProject, projectID, official.ID); err == nil {
-		return s.importResultForExistingAsset(userID, record)
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-		return OfficialAssetImportResult{}, err
-	}
-	resource, err := s.repo.Resource(official.ResourceID)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return OfficialAssetImportResult{}, NotFound("官方素材不存在")
-		}
-		return OfficialAssetImportResult{}, err
-	}
-	if resource.Kind != official.MediaType {
-		return OfficialAssetImportResult{}, NotFound("官方素材不存在")
-	}
-	asset, version, representation, err := buildImportedAsset(userID, *official, resource)
-	if err != nil {
-		return OfficialAssetImportResult{}, err
-	}
-	folderID, err := s.resolveProjectAssetFolderID(projectID, nil)
-	if err != nil {
-		return OfficialAssetImportResult{}, err
-	}
-	position, err := s.repo.NextProjectAssetPosition(projectID, folderID)
-	if err != nil {
-		return OfficialAssetImportResult{}, err
-	}
-	now := time.Now().UTC()
-	link := &model.ProjectAssetLink{
-		ID: newID(), ProjectID: projectID, AssetID: asset.ID,
-		FolderID: folderID, Position: position, CreatedAt: now,
-	}
-	record := &model.OfficialAssetImport{
-		ID: newID(), OfficialAssetID: official.ID,
-		Scope: model.OfficialAssetImportScopeProject, OwnerID: projectID,
-		AssetID: asset.ID, CreatedAt: now,
-	}
-	// Asset + 首版本 + 主表现 + 项目链接 + 导入记录 + 修订号全部在
-	// 同一个事务内提交（见 repository.ImportOfficialAssetToProject）。
-	if _, err := s.repo.ImportOfficialAssetToProject(asset, version, representation, link, record); err != nil {
-		if existing, readErr := s.repo.ImportRecord(model.OfficialAssetImportScopeProject, projectID, official.ID); readErr == nil {
-			return s.importResultForExistingAsset(userID, existing)
-		}
-		return OfficialAssetImportResult{}, err
-	}
-	return OfficialAssetImportResult{Asset: json.RawMessage(asset.PayloadJSON), AlreadyImported: false}, nil
-}
-
 // AdminOfficialAssetsPage 是管理端浏览全部官方素材的入口（含草稿与已下架，
-// 不含已软删）。插件开关不影响管理端。
+// 不含已软删）。
 func (s *Service) AdminOfficialAssetsPage(actor *model.User, page int, pageSize int, filter OfficialAssetPageFilter) (OfficialAssetPage, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return OfficialAssetPage{}, err

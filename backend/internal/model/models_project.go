@@ -1,30 +1,8 @@
 package model
 
 import (
-	"html"
-	"regexp"
-	"strings"
 	"time"
-	"unicode/utf8"
 )
-
-var projectUnitHTMLTagPattern = regexp.MustCompile(`<[^>]+>`)
-
-const ProjectUnitTitleMaxRunes = 240
-
-func ProjectUnitWordCount(sourceText string) int {
-	plainText := projectUnitHTMLTagPattern.ReplaceAllString(sourceText, "")
-	return utf8.RuneCountInString(strings.TrimSpace(html.UnescapeString(plainText)))
-}
-
-func NormalizeProjectUnitTitle(value string) string {
-	return strings.TrimSpace(value)
-}
-
-func ValidProjectUnitTitle(value string) bool {
-	title := NormalizeProjectUnitTitle(value)
-	return title != "" && utf8.RuneCountInString(title) <= ProjectUnitTitleMaxRunes
-}
 
 const AssetIDMaxLength = 80
 
@@ -124,45 +102,6 @@ type AssetFolder struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
-type ProjectAssetLink struct {
-	ID        string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID string    `json:"projectId" gorm:"index;size:36;uniqueIndex:idx_project_asset_links_unique,priority:1;index:idx_project_asset_links_project_folder_position,priority:1"`
-	AssetID   string    `json:"assetId" gorm:"index;size:80;uniqueIndex:idx_project_asset_links_unique,priority:2"`
-	FolderID  string    `json:"folderId,omitempty" gorm:"index;size:36;index:idx_project_asset_links_project_folder_position,priority:2"`
-	Position  int       `json:"position" gorm:"index;index:idx_project_asset_links_project_folder_position,priority:3"`
-	CreatedAt time.Time `json:"createdAt"`
-}
-
-// ProjectAssetFolder 只保存项目内的目录结构；真实媒体仍由 Asset/Resource 唯一持有。
-type ProjectAssetFolder struct {
-	ID        string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID string    `json:"projectId" gorm:"index;size:36;uniqueIndex:idx_project_asset_folders_sibling_name,priority:1"`
-	ParentID  string    `json:"parentId,omitempty" gorm:"index;size:36;uniqueIndex:idx_project_asset_folders_sibling_name,priority:2"`
-	Name      string    `json:"name" gorm:"size:240"`
-	NameKey   string    `json:"-" gorm:"size:240;uniqueIndex:idx_project_asset_folders_sibling_name,priority:3"`
-	Style     string    `json:"style" gorm:"size:24"`
-	Theme     string    `json:"theme" gorm:"size:24"`
-	Position  int       `json:"position" gorm:"index"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
-}
-
-type ProjectAssetCandidate struct {
-	ID              string        `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID       string        `json:"projectId" gorm:"index;size:36;index:idx_project_asset_candidates_project_unit_status,priority:1;index:idx_project_asset_candidates_project_status_category,priority:1"`
-	UnitID          string        `json:"unitId,omitempty" gorm:"index;size:36;index:idx_project_asset_candidates_project_unit_status,priority:2"`
-	ShotID          string        `json:"shotId,omitempty" gorm:"index;size:36"`
-	Name            string        `json:"name" gorm:"size:240"`
-	NameKey         string        `json:"-" gorm:"index;size:240"`
-	Category        AssetCategory `json:"category" gorm:"index;size:32;index:idx_project_asset_candidates_project_status_category,priority:3"`
-	Status          string        `json:"status" gorm:"index;size:32;index:idx_project_asset_candidates_project_unit_status,priority:3;index:idx_project_asset_candidates_project_status_category,priority:2"`
-	Source          string        `json:"source,omitempty" gorm:"index;size:48"`
-	DetailsJSON     string        `json:"detailsJson" gorm:"type:text"`
-	ResolvedAssetID string        `json:"resolvedAssetId,omitempty" gorm:"index;size:80"`
-	CreatedAt       time.Time     `json:"createdAt"`
-	UpdatedAt       time.Time     `json:"updatedAt"`
-}
-
 type AssetVersion struct {
 	ID             string             `json:"id" gorm:"primaryKey;size:36"`
 	AssetID        string             `json:"assetId" gorm:"index;size:80;uniqueIndex:idx_asset_versions_number,priority:1"`
@@ -211,27 +150,6 @@ type CharacterVoiceBinding struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
-// Project 是短剧领域聚合根；MtdadaProject 仍代表可独立创作的画布文档。
-type Project struct {
-	ID                string        `json:"id" gorm:"primaryKey;size:36"`
-	UserID            string        `json:"userId" gorm:"index;size:36;uniqueIndex:idx_projects_user_name,priority:1"`
-	Name              string        `json:"name" gorm:"size:240;uniqueIndex:idx_projects_user_name,priority:2"`
-	Type              string        `json:"type" gorm:"size:32;index"`
-	AspectRatio       string        `json:"aspectRatio" gorm:"size:16"`
-	SourceType        string        `json:"sourceType" gorm:"size:32"`
-	Description       string        `json:"description" gorm:"type:text"`
-	CoverResourceID   string        `json:"coverResourceId,omitempty" gorm:"index;size:36"`
-	StylePresetID     string        `json:"stylePresetId" gorm:"size:64"`
-	StyleProfileJSON  string        `json:"styleProfileJson" gorm:"type:text"`
-	DefaultImageModel string        `json:"defaultImageModel,omitempty" gorm:"size:500"`
-	DefaultVideoModel string        `json:"defaultVideoModel,omitempty" gorm:"size:500"`
-	Status            ProjectStatus `json:"status" gorm:"index;size:24"`
-	Revision          int64         `json:"revision"`
-	CreatedAt         time.Time     `json:"createdAt"`
-	UpdatedAt         time.Time     `json:"updatedAt" gorm:"index"`
-}
-
-// StyleProfile 是用户可持续编辑的风格源；项目只保存应用当时的 JSON 快照，避免源对象更新污染历史生成。
 type StyleProfile struct {
 	ID          string     `json:"id" gorm:"primaryKey;size:36"`
 	UserID      string     `json:"userId" gorm:"index;size:36;index:idx_style_profiles_user_updated,priority:1"`
@@ -245,149 +163,6 @@ type StyleProfile struct {
 	Revision    int64      `json:"revision"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	UpdatedAt   time.Time  `json:"updatedAt" gorm:"index:idx_style_profiles_user_updated,priority:2"`
-}
-
-type ProjectUnit struct {
-	ID         string            `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID  string            `json:"projectId" gorm:"index;size:36;index:idx_project_units_project_position,priority:1"`
-	ParentID   string            `json:"parentId,omitempty" gorm:"index;size:36"`
-	Kind       ProjectUnitKind   `json:"kind" gorm:"index;size:24"`
-	Title      string            `json:"title" gorm:"size:240"`
-	SourceText string            `json:"sourceText" gorm:"type:text"`
-	WordCount  int               `json:"wordCount"`
-	Status     ProjectUnitStatus `json:"status" gorm:"index;size:24"`
-	Position   int               `json:"position" gorm:"index:idx_project_units_project_position,priority:2"`
-	CreatedAt  time.Time         `json:"createdAt"`
-	UpdatedAt  time.Time         `json:"updatedAt"`
-}
-
-type MtdadaUnitLink struct {
-	ID        string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID string    `json:"projectId" gorm:"index;size:36;uniqueIndex:idx_mtdada_unit_links_unique,priority:1;index:idx_mtdada_unit_links_project_unit,priority:1"`
-	MtdadaID  string    `json:"mtdadaId" gorm:"index;size:80;uniqueIndex:idx_mtdada_unit_links_unique,priority:2"`
-	UnitID    string    `json:"unitId" gorm:"index;size:36;uniqueIndex:idx_mtdada_unit_links_unique,priority:3;index:idx_mtdada_unit_links_project_unit,priority:2"`
-	Role      string    `json:"role" gorm:"size:32"`
-	CreatedAt time.Time `json:"createdAt"`
-}
-
-type Shot struct {
-	ID                string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID         string    `json:"projectId" gorm:"index;size:36;index:idx_shots_project_unit_position,priority:1"`
-	UnitID            string    `json:"unitId" gorm:"index;size:36;index:idx_shots_project_unit_position,priority:2"`
-	CurrentRevisionID string    `json:"currentRevisionId,omitempty" gorm:"index;size:36"`
-	Title             string    `json:"title" gorm:"size:240"`
-	Description       string    `json:"description" gorm:"type:text"`
-	Position          int       `json:"position" gorm:"index:idx_shots_project_unit_position,priority:3"`
-	DurationMs        int64     `json:"durationMs"`
-	Status            string    `json:"status" gorm:"index;size:24"`
-	CreatedAt         time.Time `json:"createdAt"`
-	UpdatedAt         time.Time `json:"updatedAt"`
-}
-
-// ShotRevision 保存可复现的分镜脚本版本；Shot 只保留稳定身份、排序和当前版本指针。
-type ShotRevision struct {
-	ID              string    `json:"id" gorm:"primaryKey;size:36"`
-	ShotID          string    `json:"shotId" gorm:"index;size:36;uniqueIndex:idx_shot_revisions_version,priority:1"`
-	Version         int       `json:"version" gorm:"uniqueIndex:idx_shot_revisions_version,priority:2"`
-	PlotDescription string    `json:"plotDescription" gorm:"type:text"`
-	Action          string    `json:"action" gorm:"type:text"`
-	Dialogue        string    `json:"dialogue" gorm:"type:text"`
-	ShotSize        string    `json:"shotSize" gorm:"size:80"`
-	CameraAngle     string    `json:"cameraAngle" gorm:"size:80"`
-	CameraMovement  string    `json:"cameraMovement" gorm:"size:120"`
-	DurationMs      int64     `json:"durationMs"`
-	ImagePrompt     string    `json:"imagePrompt" gorm:"type:text"`
-	VideoPrompt     string    `json:"videoPrompt" gorm:"type:text"`
-	NegativePrompt  string    `json:"negativePrompt" gorm:"type:text"`
-	ContinuityNotes string    `json:"continuityNotes" gorm:"type:text"`
-	ActionBeatsJSON string    `json:"actionBeatsJson" gorm:"type:text"`
-	CreatedBy       string    `json:"createdBy,omitempty" gorm:"index;size:36"`
-	CreatedAt       time.Time `json:"createdAt"`
-}
-
-// ShotArtifact 是镜头的版本化生产产物。修改分镜或资产引用时只标记 stale，不删除历史。
-type ShotArtifact struct {
-	ID           string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID    string    `json:"projectId" gorm:"index;size:36;index:idx_shot_artifacts_project_unit,priority:1"`
-	UnitID       string    `json:"unitId" gorm:"index;size:36;index:idx_shot_artifacts_project_unit,priority:2"`
-	ShotID       string    `json:"shotId" gorm:"index;size:36;uniqueIndex:idx_shot_artifacts_version,priority:1"`
-	RevisionID   string    `json:"revisionId,omitempty" gorm:"index;size:36"`
-	TaskID       string    `json:"taskId,omitempty" gorm:"index;size:36"`
-	Type         string    `json:"type" gorm:"index;size:40;uniqueIndex:idx_shot_artifacts_version,priority:2"`
-	Version      int       `json:"version" gorm:"uniqueIndex:idx_shot_artifacts_version,priority:3"`
-	ResourceID   string    `json:"resourceId,omitempty" gorm:"index;size:36"`
-	Status       string    `json:"status" gorm:"index;size:24"`
-	Selected     bool      `json:"selected" gorm:"index"`
-	MetadataJSON string    `json:"metadataJson" gorm:"type:text"`
-	CreatedAt    time.Time `json:"createdAt"`
-	UpdatedAt    time.Time `json:"updatedAt"`
-}
-
-type ShotAssetReference struct {
-	ID             string    `json:"id" gorm:"primaryKey;size:36"`
-	ShotID         string    `json:"shotId" gorm:"index;size:36;uniqueIndex:idx_shot_asset_reference_unique,priority:1"`
-	AssetVersionID string    `json:"assetVersionId" gorm:"index;size:36;uniqueIndex:idx_shot_asset_reference_unique,priority:2"`
-	Role           string    `json:"role" gorm:"index;size:32;uniqueIndex:idx_shot_asset_reference_unique,priority:3"`
-	Status         string    `json:"status" gorm:"index;size:24"`
-	CreatedAt      time.Time `json:"createdAt"`
-}
-
-type WorkflowTemplateVersion struct {
-	ID             string    `json:"id" gorm:"primaryKey;size:36"`
-	TemplateKey    string    `json:"templateKey" gorm:"size:80;uniqueIndex:idx_workflow_template_version,priority:1"`
-	Name           string    `json:"name" gorm:"size:160"`
-	Version        int       `json:"version" gorm:"uniqueIndex:idx_workflow_template_version,priority:2"`
-	DefinitionJSON string    `json:"definitionJson" gorm:"type:text"`
-	CreatedAt      time.Time `json:"createdAt"`
-}
-
-type WorkflowInstance struct {
-	ID                string         `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID         string         `json:"projectId" gorm:"index;size:36;uniqueIndex:idx_workflow_instance_scope,priority:1"`
-	UnitID            string         `json:"unitId,omitempty" gorm:"index;size:36;uniqueIndex:idx_workflow_instance_scope,priority:2"`
-	TemplateVersionID string         `json:"templateVersionId" gorm:"index;size:36;uniqueIndex:idx_workflow_instance_scope,priority:3"`
-	Scope             string         `json:"scope" gorm:"index;size:24"`
-	Status            WorkflowStatus `json:"status" gorm:"index;size:24"`
-	Revision          int64          `json:"revision"`
-	CreatedAt         time.Time      `json:"createdAt"`
-	UpdatedAt         time.Time      `json:"updatedAt"`
-}
-
-type WorkflowStepInstance struct {
-	ID                 string             `json:"id" gorm:"primaryKey;size:36"`
-	WorkflowInstanceID string             `json:"workflowInstanceId" gorm:"index;size:36;uniqueIndex:idx_workflow_steps_instance_key,priority:1"`
-	StepKey            string             `json:"stepKey" gorm:"size:80;uniqueIndex:idx_workflow_steps_instance_key,priority:2"`
-	Name               string             `json:"name" gorm:"size:160"`
-	Position           int                `json:"position"`
-	Status             WorkflowStepStatus `json:"status" gorm:"index;size:24"`
-	InputJSON          string             `json:"inputJson" gorm:"type:text"`
-	OutputJSON         string             `json:"outputJson" gorm:"type:text"`
-	Error              string             `json:"error" gorm:"type:text"`
-	StartedAt          *time.Time         `json:"startedAt"`
-	CompletedAt        *time.Time         `json:"completedAt"`
-	CreatedAt          time.Time          `json:"createdAt"`
-	UpdatedAt          time.Time          `json:"updatedAt"`
-}
-
-type WorkflowStepTask struct {
-	ID             string    `json:"id" gorm:"primaryKey;size:36"`
-	WorkflowStepID string    `json:"workflowStepId" gorm:"index;size:36;uniqueIndex:idx_workflow_step_tasks_unique,priority:1"`
-	TaskID         string    `json:"taskId" gorm:"index;size:36;uniqueIndex:idx_workflow_step_tasks_unique,priority:2"`
-	CreatedAt      time.Time `json:"createdAt"`
-}
-
-// ProductionTaskLink 显式区分领域项目、画布和镜头上下文，避免继续复用 Task.ProjectID 表达多种身份。
-type ProductionTaskLink struct {
-	ID             string    `json:"id" gorm:"primaryKey;size:36"`
-	TaskID         string    `json:"taskId" gorm:"index;size:36;uniqueIndex:idx_production_task_context,priority:1"`
-	ProjectID      string    `json:"projectId" gorm:"index;size:36"`
-	MtdadaID       string    `json:"mtdadaId,omitempty" gorm:"index;size:80"`
-	UnitID         string    `json:"unitId,omitempty" gorm:"index;size:36"`
-	ShotID         string    `json:"shotId,omitempty" gorm:"index;size:36;uniqueIndex:idx_production_task_context,priority:2"`
-	WorkflowStepID string    `json:"workflowStepId,omitempty" gorm:"index;size:36"`
-	ArtifactType   string    `json:"artifactType,omitempty" gorm:"index;size:40;uniqueIndex:idx_production_task_context,priority:3"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
 type MtdadaProject struct {

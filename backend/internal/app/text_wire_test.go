@@ -10,13 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"mtdada/backend/internal/protocol"
 )
 
-// 官方 deepseek-chat 插件的协议 ID 不是 chat-completion，但 create 声明的是 /v1/chat/completions：
-// 宿主必须按声明路径逐字流式输出、补思考参数和用量统计；上游按严格 schema 拒收
-// stream_options 时去掉该字段重试一次，而不是让整次生成失败。
 func TestDeclarativeChatPluginStreamsByDeclaredPath(t *testing.T) {
 	t.Setenv("MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	var mu sync.Mutex
@@ -53,7 +48,7 @@ func TestDeclarativeChatPluginStreamsByDeclaredPath(t *testing.T) {
 	result, err := runTextTask(withProtocolRegistry(ctx, loadOfficialFallbackRegistry()), mtdadaGenerationInput{
 		Mode: "text", Prompt: "hello", StreamText: true,
 		TextOptions: mtdadaTextOptions{ThinkingLevel: "medium"},
-		Config:      providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "deepseek-reasoner", InterfaceType: "deepseek-chat"},
+		Config:      providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "gpt-5", InterfaceType: "chat-completion"},
 		OnTextDelta: func(delta string) { deltas.WriteString(delta) },
 	})
 	if err != nil {
@@ -66,7 +61,7 @@ func TestDeclarativeChatPluginStreamsByDeclaredPath(t *testing.T) {
 		t.Fatalf("upstream calls = %d, want the rejected attempt plus one retry", len(bodies))
 	}
 	for index, body := range bodies {
-		if body["stream"] != true || body["reasoning_effort"] != "medium" || body["model"] != "deepseek-reasoner" {
+		if body["stream"] != true || body["reasoning_effort"] != "medium" || body["model"] != "gpt-5" {
 			t.Fatalf("request %d did not use the chat wire contract: %#v", index, body)
 		}
 	}
@@ -93,17 +88,17 @@ func TestDeclarativeTextThinkingFollowsDeclaredWire(t *testing.T) {
 			fmt.Fprint(w, `{"choices":[{"message":{"content":"hello"}}]}`)
 			return
 		}
-		fmt.Fprint(w, `{"message":{"content":[{"type":"text","text":"hello"}]}}`)
+		fmt.Fprint(w, `{"output":{"text":"hello"}}`)
 	}))
 	defer server.Close()
 	ctx := withProtocolRegistry(context.Background(), loadOfficialFallbackRegistry())
 
 	result, err := runTextTask(ctx, mtdadaGenerationInput{
 		Mode: "text", Prompt: "hello", TextOptions: mtdadaTextOptions{ThinkingLevel: "medium"},
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "kimi-k2", InterfaceType: "kimi-chat"},
+		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "gpt-5", InterfaceType: "chat-completion"},
 	})
 	if err != nil || result["text"] != "hello" {
-		t.Fatalf("kimi-chat result = %#v, err = %v", result, err)
+		t.Fatalf("chat-completion result = %#v, err = %v", result, err)
 	}
 	if body["reasoning_effort"] != "medium" {
 		t.Fatalf("chat-wire plugin thinking was dropped: %#v", body)
@@ -114,74 +109,12 @@ func TestDeclarativeTextThinkingFollowsDeclaredWire(t *testing.T) {
 
 	if _, err := runTextTask(ctx, mtdadaGenerationInput{
 		Mode: "text", Prompt: "hello", TextOptions: mtdadaTextOptions{ThinkingLevel: "medium"},
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "command-a", InterfaceType: "cohere-chat-v2"},
+		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "qwen-plus", InterfaceType: "dashscope-qwen-native"},
 	}); err != nil {
-		t.Fatalf("cohere-chat-v2 error = %v", err)
+		t.Fatalf("dashscope-qwen-native error = %v", err)
 	}
 	if _, exists := body["reasoning_effort"]; exists {
 		t.Fatalf("plugin-defined wire must not receive chat thinking parameters: %#v", body)
-	}
-}
-
-func TestDeclarativeAgentWireFollowsDeclaredAgentPath(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	var body map[string]interface{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body = nil
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Errorf("decode request: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"完成","tool_calls":[]}}]}`))
-	}))
-	defer server.Close()
-	manifest := func(id, agentPath string) protocol.Adapter {
-		adapter, err := protocol.LoadManifest([]byte(`{
-			"apiVersion":"mtdada.plugin/v2","id":"` + id + `","version":"1.0.0","name":"Agent Wire Test","author":"Test","documentation":"# Test",
-			"contributes":{"providers":[{"id":"` + id + `","label":"Agent Wire Test","capabilities":["text"],"scopes":["agent"],
-			"create":{"method":"POST","path":"/create"},
-			"agent":{"method":"POST","path":"` + agentPath + `","body":{"$merge":[{"$ref":"request.extra.agent.chatCompletion"},{"model":{"$ref":"request.model"}}]}},
-			"agentResponse":{"textPaths":["choices.0.message.content"],"toolCallsPath":"choices.0.message.tool_calls","toolCallIdPaths":["id"],"toolCallNamePaths":["function.name"],"toolCallArgumentsPaths":["function.arguments"]},"response":{}}]}
-		}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return adapter
-	}
-	registry, err := protocol.NewRegistry(manifest("vendor-chat", "/v1/chat/completions"), manifest("vendor-native", "/v2/chat"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := withProtocolRegistry(context.Background(), registry)
-	input := func(interfaceType string) mtdadaGenerationInput {
-		return mtdadaGenerationInput{
-			Config:      providerConfig{BaseURL: server.URL, APIKey: "key", Model: "thinking-model", InterfaceType: interfaceType},
-			TextOptions: mtdadaTextOptions{ThinkingLevel: "medium", MaxOutputTokens: 2048},
-			AgentRequests: &agentToolRequests{ChatCompletion: map[string]interface{}{
-				"messages": []interface{}{}, "tools": []interface{}{}, "tool_choice": "required",
-			}},
-		}
-	}
-
-	result, err := runAgentToolTask(ctx, input("vendor-chat"))
-	if err != nil || result["text"] != "完成" {
-		t.Fatalf("chat-wire agent result = %#v, err = %v", result, err)
-	}
-	if body["reasoning_effort"] != "medium" || body["max_tokens"] != float64(2048) {
-		t.Fatalf("chat-wire agent body = %#v", body)
-	}
-	if _, exists := body["tool_choice"]; exists {
-		t.Fatalf("thinking request retained tool_choice: %#v", body)
-	}
-
-	// 宿主不认识的插件线格式视为不支持思考：照常请求，不写任何思考参数。
-	if _, err := runAgentToolTask(ctx, input("vendor-native")); err != nil {
-		t.Fatalf("plugin-defined agent wire error = %v", err)
-	}
-	for _, key := range []string{"reasoning_effort", "reasoning", "thinking", "enable_thinking"} {
-		if _, exists := body[key]; exists {
-			t.Fatalf("plugin-defined agent wire received host thinking parameter %q: %#v", key, body)
-		}
 	}
 }
 

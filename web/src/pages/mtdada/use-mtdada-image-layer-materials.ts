@@ -11,7 +11,6 @@ import { ensureMtdadaNodeAsset } from "@/services/project-asset-sync";
 
 export function useMtdadaImageLayerMaterials({
     projectId,
-    domainProjectId,
     enabled,
     nodes,
     nodesRef,
@@ -19,7 +18,6 @@ export function useMtdadaImageLayerMaterials({
     setConnections,
 }: {
     projectId: string;
-    domainProjectId?: string;
     enabled: boolean;
     nodes: MtdadaNodeData[];
     nodesRef: { current: MtdadaNodeData[] };
@@ -77,7 +75,7 @@ export function useMtdadaImageLayerMaterials({
                             metadata: { ...imageMetadata(image), batchRootId: groupId, imageLayerMaterial: { sourceLayerId: child.id, sourceGroupId: root.id, bounds: cropped.bounds } },
                         };
                         try {
-                            const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: material, source: "mtdada-manual" });
+                            const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: material, source: "mtdada-manual" });
                             material.metadata!.assetId = asset.assetId;
                         } catch (error) {
                             errors.push(translate("mtdadaPage.common.assetWriteFailed", { error: error instanceof Error ? error.message : translate("mtdadaPage.common.unknownError") }));
@@ -147,7 +145,7 @@ export function useMtdadaImageLayerMaterials({
                 if (scope === epoch.current) jobs.current.delete(root.id);
             }
         },
-        [domainProjectId, enabled, nodesRef, projectId, setConnections, setNodes],
+        [enabled, nodesRef, projectId, setConnections, setNodes],
     );
     useEffect(() => {
         if (!enabled) return;

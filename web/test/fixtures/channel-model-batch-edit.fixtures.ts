@@ -1,4 +1,4 @@
-import type { ChannelModel, ChannelModelPriceTier } from "../../src/services/api/wallet";
+import type { ChannelModel, ChannelModelPriceTier } from "../../src/services/api/channel-models";
 import type { ModelProtocolDefinition } from "../../src/lib/model-protocols";
 import { defaultModelCapabilityConfig } from "../../src/lib/model-capabilities";
 import { defaultPriceTier } from "../../src/pages/admin/components/channel-model-price-tier-form";

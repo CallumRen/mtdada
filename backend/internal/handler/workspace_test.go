@@ -71,6 +71,7 @@ func TestWorkspaceStaticAndSPARoutes(t *testing.T) {
 		code         int
 		content      string
 	}{
+		{"GET", "/logo.svg?v=unicorn", 200, "image/svg+xml"}, {"HEAD", "/logo.svg", 200, "image/svg+xml"},
 		{"GET", "/", 200, "text/html"}, {"GET", "/assets", 200, "text/html"},
 		{"GET", "/mtdada/one", 200, "text/html"}, {"GET", "/admin/channels", 200, "text/html"},
 		{"GET", "/toolbox/video", 200, "text/html"}, {"GET", "/assets/ui.js", 200, "javascript"},

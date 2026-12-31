@@ -20,7 +20,6 @@ import (
 	"mtdada/backend/internal/model"
 
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 )
 
 // OfficialAssetPageFilter 是官方素材分页查询的过滤条件。
@@ -239,64 +238,6 @@ func (r *Repository) CreateImportedLibraryAsset(asset *model.Asset, version *mod
 		}
 		return tx.Create(record).Error
 	})
-}
-
-// ImportOfficialAssetToProject 在一个事务内完成导入到项目的全部写入：
-// Asset（已存在时幂等跳过）+ 项目链接（已存在时幂等跳过）+ 首版本
-// （仅链接新建时创建）+ 主表现（仅链接新建时创建，与版本同事务，
-// 仿照 project_asset_image.go:129 的项目图片绑定）+ 导入记录 + 项目修订号 +1。
-//
-// 刻意不直接复用 LinkProjectAsset：后者自己开事务，嵌套调用依赖
-// GORM 保存点语义，且它不写导入记录——分开提交会在“链接已建、
-// 导入记录未写”的窗口里留下重复导入可建第二条资产的缺口。
-// 本方法按 LinkProjectAsset 的语句逐条镜像（见 repository_projects.go），
-// 两处逻辑若日后有改动应同步改。
-// 返回 createdLink：链接是否为本次新建；false 表示该（项目，资产）
-// 链接已存在，调用方应重查导入记录后返回已导入资产。
-func (r *Repository) ImportOfficialAssetToProject(asset *model.Asset, version *model.AssetVersion, representation *model.AssetRepresentation, link *model.ProjectAssetLink, record *model.OfficialAssetImport) (bool, error) {
-	createdLink := false
-	err := r.db.Transaction(func(tx *gorm.DB) error {
-		assetCreated := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "id"}}, DoNothing: true}).Create(asset)
-		if assetCreated.Error != nil {
-			return assetCreated.Error
-		}
-		created := tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "project_id"}, {Name: "asset_id"}}, DoNothing: true}).Create(link)
-		if created.Error != nil {
-			return created.Error
-		}
-		if created.RowsAffected == 0 {
-			return nil
-		}
-		createdLink = true
-		if err := tx.Create(version).Error; err != nil {
-			return err
-		}
-		if err := tx.Create(representation).Error; err != nil {
-			return err
-		}
-		result := tx.Model(&model.Asset{}).Where("id = ? AND user_id = ?", asset.ID, asset.UserID).Updates(map[string]any{
-			"category": asset.Category, "status": asset.Status, "primary_version_id": asset.PrimaryVersionID, "updated_at": asset.UpdatedAt,
-		})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return gorm.ErrRecordNotFound
-		}
-		if err := tx.Model(&model.Project{}).Where("id = ?", link.ProjectID).Updates(map[string]any{"revision": gorm.Expr("revision + 1"), "updated_at": time.Now()}).Error; err != nil {
-			return err
-		}
-		return tx.Create(record).Error
-	})
-	if err != nil {
-		return false, err
-	}
-	// 链接已存在时本事务只读不写：导入记录也已存在（或正由并发事务写入），
-	// 调用方重查导入记录即可，不要在这里再补写。
-	if !createdLink {
-		return false, nil
-	}
-	return true, nil
 }
 
 // IsOfficialAssetImportNotFound 报告错误是否为“导入记录不存在”。

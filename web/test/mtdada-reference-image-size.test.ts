@@ -103,7 +103,7 @@ describe("图生图默认跟随参考图比例", () => {
     });
 
     test("独立分辨率档的预设模型保留当前档位并同时提交分辨率", () => {
-        const seedream = defaultModelCapabilityConfig("km-kemei-seedream", "test-image").image!;
+        const seedream = defaultModelCapabilityConfig("volcengine-ark-image", "doubao-seedream-5-5-261028").image!;
         const config = imageConfig((image) => Object.assign(image, seedream));
         const selection = referenceImageSizeSelection(config, MODEL, { width: 1920, height: 1080 }, { size: "2048x2048", imageResolution: "2k" });
         expect(selection?.imageResolution).toBe("2k");

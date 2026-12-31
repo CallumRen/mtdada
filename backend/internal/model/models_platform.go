@@ -2,6 +2,8 @@ package model
 
 import "time"
 
+const RuntimePolicySettingKey = "runtime_policy"
+
 type UserDailyActivity struct {
 	ID                string     `json:"id" gorm:"primaryKey;size:64"`
 	Day               time.Time  `json:"day" gorm:"type:date;uniqueIndex:idx_user_daily_activity_day_user,priority:1;index"`
@@ -43,7 +45,6 @@ type ArkPrivateAssetBinding struct {
 
 // ArkPortraitSession 是一次方舟真人认证（H5 活体）会话。State 是回调地址里的一次性随机凭据，
 // BytedToken 加密保存，30 分钟内用于换取本次认证创建的真人素材组 ID。
-// Scope 为 user 时由用户自建，可能冻结素材组费用（BillingOrderID）；platform 由管理员为平台素材组发起，不收费。
 type ArkPortraitSession struct {
 	ID               string    `json:"id" gorm:"primaryKey;size:36"`
 	UserID           string    `json:"userId" gorm:"index;size:36"`
@@ -59,7 +60,6 @@ type ArkPortraitSession struct {
 	ResultCode       string    `json:"resultCode,omitempty" gorm:"size:40"`
 	GroupID          string    `json:"groupId,omitempty" gorm:"size:120"`
 	Error            string    `json:"error,omitempty" gorm:"size:1000"`
-	BillingOrderID   string    `json:"-" gorm:"size:36;not null;default:''"`
 	ExpiresAt        time.Time `json:"expiresAt" gorm:"index"`
 	CreatedAt        time.Time `json:"createdAt"`
 	UpdatedAt        time.Time `json:"updatedAt"`
@@ -69,23 +69,22 @@ type ArkPortraitSession struct {
 // 虚拟与版权 IP（AIGC）；Scope=user 只属于创建者本人，Scope=platform 由管理员创建并按授权给用户只读使用。
 // 真人组的 ExpiresAt 是授权到期时间，到期后不能再上传或用于生成。
 type ArkPortraitGroup struct {
-	ID             string     `json:"id" gorm:"primaryKey;size:36"`
-	UserID         string     `json:"userId" gorm:"index;size:36"`
-	Kind           string     `json:"kind" gorm:"size:16;not null;default:real;index"`
-	Scope          string     `json:"scope" gorm:"size:16;not null;default:user;index"`
-	Name           string     `json:"name" gorm:"size:80"`
-	Description    string     `json:"description" gorm:"size:500;not null;default:''"`
-	Site           string     `json:"site" gorm:"size:24"`
-	Region         string     `json:"region" gorm:"size:40"`
-	ProjectName    string     `json:"projectName" gorm:"uniqueIndex:idx_ark_portrait_group_project,priority:1;size:160"`
-	GroupID        string     `json:"groupId" gorm:"uniqueIndex:idx_ark_portrait_group_project,priority:2;size:120"`
-	Source         string     `json:"source" gorm:"size:24"`
-	GrantAll       bool       `json:"grantAll" gorm:"not null;default:false"`
-	AuthorizedAt   *time.Time `json:"authorizedAt"`
-	ExpiresAt      *time.Time `json:"expiresAt"`
-	BillingOrderID string     `json:"-" gorm:"size:36;not null;default:''"`
-	CreatedAt      time.Time  `json:"createdAt"`
-	UpdatedAt      time.Time  `json:"updatedAt"`
+	ID           string     `json:"id" gorm:"primaryKey;size:36"`
+	UserID       string     `json:"userId" gorm:"index;size:36"`
+	Kind         string     `json:"kind" gorm:"size:16;not null;default:real;index"`
+	Scope        string     `json:"scope" gorm:"size:16;not null;default:user;index"`
+	Name         string     `json:"name" gorm:"size:80"`
+	Description  string     `json:"description" gorm:"size:500;not null;default:''"`
+	Site         string     `json:"site" gorm:"size:24"`
+	Region       string     `json:"region" gorm:"size:40"`
+	ProjectName  string     `json:"projectName" gorm:"uniqueIndex:idx_ark_portrait_group_project,priority:1;size:160"`
+	GroupID      string     `json:"groupId" gorm:"uniqueIndex:idx_ark_portrait_group_project,priority:2;size:120"`
+	Source       string     `json:"source" gorm:"size:24"`
+	GrantAll     bool       `json:"grantAll" gorm:"not null;default:false"`
+	AuthorizedAt *time.Time `json:"authorizedAt"`
+	ExpiresAt    *time.Time `json:"expiresAt"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
 }
 
 // ArkPortraitAsset 是素材组内的一份素材。需要平台审核时先为 pending_review，管理员通过后才提交方舟；
@@ -106,9 +105,6 @@ type ArkPortraitAsset struct {
 	CreatedAt      time.Time  `json:"createdAt"`
 	UpdatedAt      time.Time  `json:"updatedAt"`
 }
-
-// BillingSceneArkAssetGroup 是方舟素材组费用的计费场景：按组一次性收费，不关联生成任务。
-const BillingSceneArkAssetGroup = "ark_asset_group"
 
 // ArkPortraitGroupGrant 记录平台素材组授权给的单个用户；GrantAll 的组不逐个写入。
 type ArkPortraitGroupGrant struct {
@@ -157,106 +153,6 @@ const (
 	SkillStatusDisabled = 0
 	SkillStatusEnabled  = 1
 	SkillStatusRetired  = 2
-)
-
-type Skill struct {
-	ID                string     `json:"id" gorm:"primaryKey;size:36"`
-	OwnerID           string     `json:"ownerId" gorm:"index;size:36"`
-	AuthorName        string     `json:"authorName" gorm:"size:120;index"`
-	AuthorAvatarURL   string     `json:"authorAvatarUrl" gorm:"size:1000"`
-	Name              string     `json:"name" gorm:"size:80;index"`
-	Description       string     `json:"description" gorm:"size:500"`
-	Instruction       string     `json:"instruction" gorm:"type:text"`
-	CurrentVersionID  string     `json:"currentVersionId" gorm:"size:36;index"`
-	VersionLabel      string     `json:"versionLabel" gorm:"size:64"`
-	ContentHash       string     `json:"contentHash" gorm:"size:64;index"`
-	FileCount         int        `json:"fileCount"`
-	TotalBytes        int64      `json:"totalBytes"`
-	SourceType        string     `json:"sourceType" gorm:"size:24;index"`
-	SourceURL         string     `json:"sourceUrl" gorm:"size:1000"`
-	SourceRef         string     `json:"sourceRef" gorm:"size:255"`
-	SourceSubdir      string     `json:"sourceSubdir" gorm:"size:1000"`
-	SourceCommit      string     `json:"sourceCommit" gorm:"size:64"`
-	SyncStatus        string     `json:"syncStatus" gorm:"size:24;index"`
-	SyncError         string     `json:"syncError" gorm:"type:text"`
-	AutoUpdate        bool       `json:"autoUpdate" gorm:"index"`
-	LastCheckedAt     *time.Time `json:"lastCheckedAt"`
-	LastSyncedAt      *time.Time `json:"lastSyncedAt"`
-	Status            int        `json:"status" gorm:"index"`
-	Source            int        `json:"source" gorm:"index"`
-	Tag               string     `json:"tag" gorm:"size:32;index"`
-	SortWeight        int        `json:"sortWeight" gorm:"index"`
-	IsPrivate         bool       `json:"isPrivate" gorm:"index"`
-	MarkdownURL       string     `json:"markdownUrl" gorm:"size:500"`
-	ShowcaseMediaJSON string     `json:"-" gorm:"type:text"`
-	ExtraInfo         string     `json:"extraInfo" gorm:"type:text"`
-	InitialLikeCount  int64      `json:"initialLikeCount"`
-	InitialAddedCount int64      `json:"initialAddedCount"`
-	// AdminInfoEditedAt / AdminContentEditedAt 记录管理员最近一次修改基本信息 / 文件内容的时间（Schema 83）。
-	// 内置技能启动同步不再覆盖管理员改过的部分；GitHub 同步在 AdminInfoEditedAt 非空时保留名称和简介。
-	AdminInfoEditedAt    *time.Time `json:"adminInfoEditedAt"`
-	AdminContentEditedAt *time.Time `json:"adminContentEditedAt"`
-	CreatedAt            time.Time  `json:"createdAt" gorm:"index"`
-	UpdatedAt            time.Time  `json:"updatedAt" gorm:"index"`
-}
-
-type SkillVersion struct {
-	ID           string    `json:"id" gorm:"primaryKey;size:36"`
-	SkillID      string    `json:"skillId" gorm:"size:36;index"`
-	VersionLabel string    `json:"versionLabel" gorm:"size:64"`
-	ContentHash  string    `json:"contentHash" gorm:"size:64;index"`
-	EntryPath    string    `json:"entryPath" gorm:"size:1000"`
-	PackageKey   string    `json:"packageKey" gorm:"size:1000"`
-	FileCount    int       `json:"fileCount"`
-	TotalBytes   int64     `json:"totalBytes"`
-	SourceCommit string    `json:"sourceCommit" gorm:"size:64"`
-	CreatedAt    time.Time `json:"createdAt" gorm:"index"`
-}
-
-type SkillFile struct {
-	ID             string    `json:"id" gorm:"primaryKey;size:36"`
-	SkillVersionID string    `json:"skillVersionId" gorm:"size:36;index;uniqueIndex:idx_skill_version_file_path,priority:1"`
-	Path           string    `json:"path" gorm:"size:1000;uniqueIndex:idx_skill_version_file_path,priority:2"`
-	Kind           string    `json:"kind" gorm:"size:24;index"`
-	MimeType       string    `json:"mimeType" gorm:"size:255"`
-	Size           int64     `json:"size"`
-	SHA256         string    `json:"sha256" gorm:"size:64"`
-	CreatedAt      time.Time `json:"createdAt"`
-}
-
-// SkillLibraryCategory separates a user's library taxonomy from Skill.Tag,
-// which remains the shared marketplace category.
-type SkillLibraryCategory struct {
-	ID             string    `json:"id" gorm:"primaryKey;size:36"`
-	Name           string    `json:"name" gorm:"size:64;not null"`
-	NormalizedName string    `json:"-" gorm:"size:96;not null;uniqueIndex:idx_skill_library_category_scope_owner_name,priority:3"`
-	Scope          string    `json:"scope" gorm:"size:16;not null;uniqueIndex:idx_skill_library_category_scope_owner_name,priority:1;index"`
-	OwnerID        string    `json:"-" gorm:"size:36;not null;uniqueIndex:idx_skill_library_category_scope_owner_name,priority:2;index"`
-	CreatedAt      time.Time `json:"createdAt"`
-	UpdatedAt      time.Time `json:"updatedAt"`
-}
-
-type UserSkillState struct {
-	ID                 string `json:"id" gorm:"primaryKey;size:36"`
-	UserID             string `json:"userId" gorm:"index;size:36;uniqueIndex:idx_user_skill_state_user_skill,priority:1"`
-	SkillID            string `json:"skillId" gorm:"size:36;index;uniqueIndex:idx_user_skill_state_user_skill,priority:2"`
-	LibraryCategoryID  string `json:"libraryCategoryId" gorm:"size:36;index"`
-	InstalledVersionID string `json:"installedVersionId" gorm:"size:36;index"`
-	AutoUpdate         bool   `json:"autoUpdate"`
-	Added              bool   `json:"added" gorm:"index"`
-	Liked              bool   `json:"liked" gorm:"index"`
-	// AgentMode 为空或 auto 时 Agent 可以自动发现该技能；manual 只在用户点名或固定时使用。
-	AgentMode string `json:"agentMode,omitempty" gorm:"size:16"`
-	// AgentUseCount / AgentLastUsedAt 只记录 Agent 实际读取，用于决定目录里谁优先列出。
-	AgentUseCount   int64      `json:"agentUseCount"`
-	AgentLastUsedAt *time.Time `json:"agentLastUsedAt,omitempty"`
-	CreatedAt       time.Time  `json:"createdAt"`
-	UpdatedAt       time.Time  `json:"updatedAt"`
-}
-
-const (
-	UserSkillAgentModeAuto   = "auto"
-	UserSkillAgentModeManual = "manual"
 )
 
 type Tool struct {

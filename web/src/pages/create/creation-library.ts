@@ -2,7 +2,7 @@ import { translate } from "@/i18n";
 import type { AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
 import type { CreationMode } from "@/lib/creation-mode";
 import type { CreationReferenceLimits } from "./creation-references";
-import { creationAttachmentFromAsset, creationAttachmentFromAudioAsset, creationAttachmentFromExternalAsset, creationAttachmentFromVideoAsset, type CreationAttachment } from "./creation-assets";
+import { creationAttachmentFromAsset, creationAttachmentFromAudioAsset, creationAttachmentFromVideoAsset, type CreationAttachment } from "./creation-assets";
 
 export function creationLibraryDisabledReason(mode: CreationMode, kind: string | undefined, videoLimits?: CreationReferenceLimits, textOnly = false) {
     if (textOnly) return kind === "text" ? undefined : "当前空间仅支持文本参考";
@@ -20,10 +20,9 @@ export function creationLibrarySelectionToAttachments(ids: string[], items: Asse
     return ids.map((id) => {
         const item = itemsById.get(id);
         if (!item) throw new Error(translate("create.library.selectionMissing"));
-        const kind = item.external?.item.kind || item.asset?.kind;
+        const kind = item.asset?.kind;
         const disabledReason = item.disabledReason || creationLibraryDisabledReason(mode, kind, videoLimits);
         if (disabledReason) throw new Error(translate("create.library.itemDisabled", { title: item.title, reason: disabledReason }));
-        if (item.external) return creationAttachmentFromExternalAsset(item.external);
         const asset = item.asset;
         if (asset?.kind === "image") return creationAttachmentFromAsset(asset);
         if (asset?.kind === "video") return creationAttachmentFromVideoAsset(asset);

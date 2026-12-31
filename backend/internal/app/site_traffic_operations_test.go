@@ -74,7 +74,7 @@ func TestSiteTrafficOperationsUseIndependentDenominatorsAndFixedFunnelKeys(t *te
 		result.Paths.Rows[0].Rate == nil || *result.Paths.Rows[0].Rate != 1 || result.Paths.Rows[1].Rate == nil || *result.Paths.Rows[1].Rate != 0.5 {
 		t.Fatalf("path pairs may overlap; rates must not be normalized to a partition: %+v", result.Paths)
 	}
-	keys := []string{"inspirations", "open_create", "create", "submit"}
+	keys := []string{"mtdada_list", "open_create", "create", "submit"}
 	previousRates := []float64{0, 0.75, 2.0 / 3, 0.5}
 	if len(result.Funnel.Steps) != 4 {
 		t.Fatalf("funnel shape = %+v", result.Funnel)
@@ -174,7 +174,7 @@ func TestSiteTrafficOperationsJSONPreservesOldInsightsAndEmptyNullContract(t *te
 		if err := json.Unmarshal(data, &insights); err != nil {
 			t.Fatal(err)
 		}
-		if len(insights) != 5 || len(result.Insights.Heatmap) != 168 || len(result.Insights.FeatureTrend) != 1 || len(result.Insights.PageEngagement) != 13 || len(result.Insights.Depth.Buckets) != 3 {
+		if len(insights) != 5 || len(result.Insights.Heatmap) != 168 || len(result.Insights.FeatureTrend) != 1 || len(result.Insights.PageEngagement) != len(siteTrafficPages) || len(result.Insights.Depth.Buckets) != 3 {
 			t.Fatalf("operations replaced old insight blocks: %s", data)
 		}
 		for _, key := range []string{"heatmap", "featureTrend", "pageEngagement", "depth", "operations"} {
@@ -206,7 +206,7 @@ func TestSiteTrafficOperationsJSONPreservesOldInsightsAndEmptyNullContract(t *te
 			t.Fatalf("zero PV visitors must not have mix rates: %+v", mix)
 		}
 		for index, step := range result.Insights.Operations.Funnel.Steps {
-			if step.Key != []string{"inspirations", "open_create", "create", "submit"}[index] || step.Visits != 0 || step.PossibleVisits != 0 || step.UncertainVisits != 0 || step.Rate != nil || step.PreviousRate != nil {
+			if step.Key != []string{"mtdada_list", "open_create", "create", "submit"}[index] || step.Visits != 0 || step.PossibleVisits != 0 || step.UncertainVisits != 0 || step.Rate != nil || step.PreviousRate != nil {
 				t.Fatalf("empty fixed funnel = %+v", step)
 			}
 		}
@@ -232,7 +232,7 @@ func TestSiteTrafficOperationsAssembleAfterComparisonAndKeepTodayAtTwoQueries(t 
 			}
 			for _, at := range seed {
 				if err := db.Create(&model.SiteTrafficEvent{ID: uuid.NewString(), ReceivedAtEpoch: at.Unix(),
-					VisitorHash: at.String(), SessionHash: at.String(), Type: "page_view", Page: "inspirations"}).Error; err != nil {
+					VisitorHash: at.String(), SessionHash: at.String(), Type: "page_view", Page: "mtdada_list"}).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -270,7 +270,7 @@ func TestSiteTrafficOperationsPropagateFourteenthComparisonFailure(t *testing.T)
 		t.Run(mode, func(t *testing.T) {
 			svc, db := siteTrafficServiceFixture(t)
 			now := time.Date(2026, 11, 10, 12, 0, 0, 0, siteTrafficLocation)
-			if err := db.Create(&model.SiteTrafficEvent{ID: uuid.NewString(), ReceivedAtEpoch: siteTrafficRetentionStart(now).Unix(), Type: "page_view", Page: "inspirations"}).Error; err != nil {
+			if err := db.Create(&model.SiteTrafficEvent{ID: uuid.NewString(), ReceivedAtEpoch: siteTrafficRetentionStart(now).Unix(), Type: "page_view", Page: "mtdada_list"}).Error; err != nil {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithCancel(context.Background())

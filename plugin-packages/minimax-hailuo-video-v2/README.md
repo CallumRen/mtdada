@@ -1,6 +1,6 @@
 # MiniMax Hailuo Video V2 / H3 协议插件
 
-该包贡献兼容旧渠道 ID `minimax-video` 的声明式 provider。画布、创作页和短剧生产只提交统一 `GenerationRequest`；插件将图片、视频和音频按显式 role 转成 MiniMax `content[]`。
+该包贡献兼容旧渠道 ID `minimax-video` 的声明式 provider。画布和创作页只提交统一 `GenerationRequest`；插件将图片、视频和音频按显式 role 转成 MiniMax `content[]`。
 
 重点修复：
 

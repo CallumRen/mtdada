@@ -29,7 +29,7 @@ WORKDIR /app
 COPY --from=backend /out/mtdada ./mtdada
 COPY --from=frontend /src/web/dist/ ./web/dist/
 COPY plugin-packages/*.mtdada-plugin ./plugin-packages/
-COPY LICENSE NOTICE VERSION start.sh ./
+COPY LICENSE* NOTICE* VERSION start.sh ./
 RUN chmod +x mtdada start.sh
 ENV MTDADA_BACKEND_ADDR=:8080 MTDADA_BACKEND_DATA_DIR=/data
 USER app

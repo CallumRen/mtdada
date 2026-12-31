@@ -89,7 +89,7 @@ func TestResolveImageTaskSizeUsesRouteEncodingForDeclaredAlias(t *testing.T) {
 		}},
 		Quality: ImageQualityConfig{Supported: true, Values: []string{"1k"}, Default: "1k"},
 	}
-	if got := resolveImageTaskSize(profile, string(model.ChannelInterfaceGrokImage), "1824x1024", "1k"); got != "16:9" {
+	if got := resolveImageTaskSize(profile, "minimax-image", "1824x1024", "1k"); got != "16:9" {
 		t.Fatalf("aspect-ratio route got %q, want canonical ratio 16:9", got)
 	}
 	if got := resolveImageTaskSize(profile, string(model.ChannelInterfaceOpenAIImage), "32:18", "1k"); got != "1824x1024" {
@@ -98,7 +98,8 @@ func TestResolveImageTaskSizeUsesRouteEncodingForDeclaredAlias(t *testing.T) {
 }
 
 func TestImageSizePresetsEnforceResolutionRatioPair(t *testing.T) {
-	profile := DefaultImageCapabilityConfig("grok-image", "grok-imagine-image")
+	profile := DefaultImageCapabilityConfig("minimax-image", "image-01")
+	profile.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "2k"}}
 	profile.Resolution.Default = "1k"
 	profile.Size = ImageSizeConfig{Parameter: "aspect_ratio", Values: []string{"1:1", "16:9"}, Default: "1:1", Presets: []ImageSizePreset{
 		{Tier: "1k", Ratio: "1:1", Size: "1024x1024", Width: 1024, Height: 1024},

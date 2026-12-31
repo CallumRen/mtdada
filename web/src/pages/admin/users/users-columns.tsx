@@ -128,7 +128,7 @@ export function createUserColumns({
                             disabled: user.id === actorId,
                             confirm: {
                                 title: user.status === "active" ? "停用这个用户？" : "重新启用这个用户？",
-                                description: user.status === "active" ? "停用后会清除该用户登录态，但保留身份、任务和积分流水。" : "启用后，该用户可以重新登录并继续使用原有数据。",
+                                description: user.status === "active" ? "停用后会清除该用户登录态，但保留身份和任务记录。" : "启用后，该用户可以重新登录并继续使用原有数据。",
                                 okText: user.status === "active" ? "确认停用" : "确认启用",
                             },
                             onClick: () => onToggleStatus(user),

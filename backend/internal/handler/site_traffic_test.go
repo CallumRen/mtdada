@@ -67,7 +67,7 @@ func siteTrafficHandlerFixture(t *testing.T) (*gin.Engine, *gorm.DB) {
 }
 
 func siteTrafficEventJSON() string {
-	return fmt.Sprintf(`{"id":%q,"visitorId":%q,"sessionId":%q,"type":"page_view","page":"inspirations"}`, uuid.NewString(), uuid.NewString(), uuid.NewString())
+	return fmt.Sprintf(`{"id":%q,"visitorId":%q,"sessionId":%q,"type":"page_view","page":"mtdada_list"}`, uuid.NewString(), uuid.NewString(), uuid.NewString())
 }
 
 func siteTrafficRequest(router *gin.Engine, method, path, body, origin, contentType, role string) *httptest.ResponseRecorder {
@@ -121,7 +121,7 @@ func TestSiteTrafficPostAcceptsCurrentPagesAndRejectsLegacyWithoutPartialWrites(
 	router, db := siteTrafficHandlerFixture(t)
 	for _, page := range []string{"welcome", "plugins", "share", "library", "runninghub", "other", "tools", "auth", "account"} {
 		for _, kind := range []string{"page_view", "action"} {
-			event := strings.Replace(siteTrafficEventJSON(), `"page":"inspirations"`, `"page":"`+page+`"`, 1)
+			event := strings.Replace(siteTrafficEventJSON(), `"page":"mtdada_list"`, `"page":"`+page+`"`, 1)
 			if kind == "action" {
 				event = strings.Replace(event, `"type":"page_view"`, `"type":"action","action":"open_create"`, 1)
 			}
@@ -141,13 +141,12 @@ func TestSiteTrafficPostAcceptsCurrentPagesAndRejectsLegacyWithoutPartialWrites(
 	}
 	var events []string
 	for _, page := range []string{
-		"inspirations", "create", "mtdada_list", "mtdada", "assets", "history", "ecommerce", "ecommerce_pipeline", "drama",
-		"skills", "referral", "tools_image", "tools_video",
+		"create", "mtdada_list", "mtdada", "assets", "history", "tools_image", "tools_video",
 	} {
-		events = append(events, strings.Replace(siteTrafficEventJSON(), `"page":"inspirations"`, `"page":"`+page+`"`, 1))
+		events = append(events, strings.Replace(siteTrafficEventJSON(), `"page":"mtdada_list"`, `"page":"`+page+`"`, 1))
 	}
 	for _, page := range []string{"tools_image", "tools_video"} {
-		event := strings.Replace(siteTrafficEventJSON(), `"page":"inspirations"`, `"page":"`+page+`"`, 1)
+		event := strings.Replace(siteTrafficEventJSON(), `"page":"mtdada_list"`, `"page":"`+page+`"`, 1)
 		events = append(events, strings.Replace(event, `"type":"page_view"`, `"type":"action","action":"open_create"`, 1))
 	}
 	response := siteTrafficRequest(router, http.MethodPost, "/traffic/events", `{"events":[`+strings.Join(events, ",")+`]}`, "https://traffic.example.test", "application/json", "")
@@ -157,10 +156,10 @@ func TestSiteTrafficPostAcceptsCurrentPagesAndRejectsLegacyWithoutPartialWrites(
 			Accepted int64 `json:"accepted"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil || response.Code != http.StatusOK || envelope.Code != 0 || envelope.Data.Accepted != 15 {
+	if err := json.Unmarshal(response.Body.Bytes(), &envelope); err != nil || response.Code != http.StatusOK || envelope.Code != 0 || envelope.Data.Accepted != int64(len(events)) {
 		t.Fatalf("current pages and split tool actions rejected: %d %s, %v", response.Code, response.Body.String(), err)
 	}
-	if err := db.Model(&model.SiteTrafficEvent{}).Count(&count).Error; err != nil || count != 15 {
+	if err := db.Model(&model.SiteTrafficEvent{}).Count(&count).Error; err != nil || count != int64(len(events)) {
 		t.Fatalf("current events were dropped: %d, %v", count, err)
 	}
 }
@@ -180,9 +179,9 @@ func TestSiteTrafficPostRejectsInvalidJSONContentOriginAndBatch(t *testing.T) {
 		{"no-content-type", valid, "https://traffic.example.test", "", 415},
 		{"wrong-charset", valid, "https://traffic.example.test", "application/json; charset=gbk", 415},
 		{"unknown-root", strings.TrimSuffix(valid, "}") + `,"properties":{"account":"secret"}}`, "https://traffic.example.test", "application/json", 400},
-		{"client-time", strings.Replace(valid, `"page":"inspirations"`, `"page":"inspirations","receivedAt":1`, 1), "https://traffic.example.test", "application/json", 400},
-		{"arbitrary-url", strings.Replace(valid, `"page":"inspirations"`, `"page":"inspirations","url":"secret"`, 1), "https://traffic.example.test", "application/json", 400},
-		{"null-action", strings.Replace(valid, `"page":"inspirations"`, `"page":"inspirations","action":null`, 1), "https://traffic.example.test", "application/json", 400},
+		{"client-time", strings.Replace(valid, `"page":"mtdada_list"`, `"page":"mtdada_list","receivedAt":1`, 1), "https://traffic.example.test", "application/json", 400},
+		{"arbitrary-url", strings.Replace(valid, `"page":"mtdada_list"`, `"page":"mtdada_list","url":"secret"`, 1), "https://traffic.example.test", "application/json", 400},
+		{"null-action", strings.Replace(valid, `"page":"mtdada_list"`, `"page":"mtdada_list","action":null`, 1), "https://traffic.example.test", "application/json", 400},
 		{"null-batch", `{"events":null}`, "https://traffic.example.test", "application/json", 400},
 		{"empty-batch", `{"events":[]}`, "https://traffic.example.test", "application/json", 400},
 		{"batch-21", `{"events":[` + strings.Repeat(siteTrafficEventJSON()+",", 20) + siteTrafficEventJSON() + `]}`, "https://traffic.example.test", "application/json", 400},
@@ -288,7 +287,7 @@ func TestSiteTrafficOverviewRequiresAdminAndValidRange(t *testing.T) {
 				t.Fatalf("extended overview DTO = %s, %v", response.Body.String(), err)
 			}
 			insights := envelope.Data.Insights
-			if len(insights.Heatmap) != 168 || len(insights.FeatureTrend) != 30 || len(insights.PageEngagement) != 13 || len(insights.Depth.Buckets) != 3 || insights.Depth.Visits != 0 {
+			if len(insights.Heatmap) != 168 || len(insights.FeatureTrend) != 30 || len(insights.PageEngagement) != 7 || len(insights.Depth.Buckets) != 3 || insights.Depth.Visits != 0 {
 				t.Fatalf("insights fixed empty shape = %s", response.Body.String())
 			}
 			for index, cell := range insights.Heatmap {

@@ -3,7 +3,7 @@ import type { FormInstance } from "antd";
 import { defaultModelCapabilityConfig, normalizeLegacyImageResolutionConfig, normalizeModelCapabilityConfig, officialVideoCapabilityPreset, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { imagePresetForRatio, imageSizePresets, imageResolutionTiers } from "@/lib/image-size-presets";
 import { definitionForRelease, modelProtocolSupportsTokenBilling, type ModelProtocolDefinition } from "@/lib/model-protocols";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel } from "@/services/api/channel-models";
 import type { ModelTag } from "@/lib/model-tags";
 import { imageParameterAppliesTo, initializeImageRatioDefaults, resolveImageParameters, standardImageSizeEncoding } from "@/lib/image-parameters";
 import { findProtocolWorkflow, resolveWorkflowVideoScreenSpec } from "@/lib/video-screen-specs";
@@ -166,6 +166,15 @@ export function updateChannelModelUpstreamCapabilities(values: ChannelModelFormV
         protocols.find((p) => p.value === values.protocol),
         values.protocolRelease,
     );
+    const model = values.providerModelKey?.trim() || values.modelKey.trim();
+    if (values.protocol === "dashscope-vidu-image" && values.capability === "image") {
+        const profile = defaultModelCapabilityConfig(values.protocol, model);
+        return { ...values, capabilityConfig: { ...values.capabilityConfig, version: 1, image: profile.image } };
+    }
+    if (values.protocol === "dashscope-kling-video" && values.capability === "video") {
+        const video = officialVideoCapabilityPreset(values.protocol, model, target);
+        if (video) return { ...values, capabilityConfig: { ...values.capabilityConfig, version: 1, video } };
+    }
     const workflows = target?.workflows;
     if (values.capability === "video" && workflows?.length) {
         // 工作流协议的画面规格必须写回表单；只在界面上投影会让保存提交旧协议的分辨率。
@@ -190,22 +199,7 @@ export function updateChannelModelUpstreamCapabilities(values: ChannelModelFormV
             return { ...values, capabilityConfig: { ...profile, image: fresh ? initializeImageRatioDefaults(resolved, resolved.parameters!, undefined, undefined, values.protocol) : resolved } };
         }
     }
-    if (values.capability !== "image" || values.protocol !== "cangyuan-midjourney-v82") return values;
-    const defaults = defaultModelCapabilityConfig(values.protocol, values.providerModelKey?.trim() || values.modelKey.trim());
-    const image = values.capabilityConfig?.image;
-    if (!image) return { ...values, capabilityConfig: defaults };
-    if (image.size.parameter !== "aspect_ratio") return values;
-    const tier = defaults.image!.size.presets![0].tier;
-    const presets = imageSizePresets(image);
-    if (presets.length && presets.every((preset) => preset.tier === tier)) return values;
-    const ratios = Array.from(new Set(presets.map((preset) => preset.ratio)));
-    return {
-        ...values,
-        capabilityConfig: {
-            ...values.capabilityConfig!,
-            image: { ...image, size: { ...image.size, presets: ratios.length ? ratios.map((ratio) => imagePresetForRatio(tier, ratio)) : defaults.image!.size.presets } },
-        },
-    };
+    return values;
 }
 
 export function validateChannelModelProtocol(capability: string, protocol: string | undefined, protocols: ModelProtocolDefinition[]) {

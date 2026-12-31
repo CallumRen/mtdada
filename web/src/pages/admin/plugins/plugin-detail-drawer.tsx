@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 
 import type { PluginManifest } from "@/lib/plugins/plugin-types";
 import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
-import type { AdminPluginState, PluginManagement } from "@/services/api/plugins";
+import type { PluginState, PluginManagement } from "@/services/api/plugins";
 import { getPluginDocumentation, pluginPermissionLabel } from "@/pages/plugins/plugin-documentation";
 import { PluginMarkdown } from "@/pages/plugins/plugin-markdown";
 
@@ -18,7 +18,6 @@ export type AdminPluginDetail = {
     management: PluginManagement;
     status?: string;
     error?: string;
-    /** 以下只有后端登记过的插件（上传或后端内置）才有。 */
     fileName?: string;
     sha256?: string;
     releases?: Array<{ version: string; sha256: string }>;
@@ -28,7 +27,7 @@ export type AdminPluginDetail = {
 
 type Props = {
     plugin: AdminPluginDetail | null;
-    state?: AdminPluginState;
+    state?: PluginState;
     typeLabel: string;
     icon?: ReactNode;
     onClose: () => void;
@@ -65,7 +64,7 @@ export function AdminPluginDetailDrawer({ plugin, state, typeLabel, icon, onClos
     );
 }
 
-function PluginDetail({ plugin, state, typeLabel }: { plugin: AdminPluginDetail; state?: AdminPluginState; typeLabel: string }) {
+function PluginDetail({ plugin, state, typeLabel }: { plugin: AdminPluginDetail; state?: PluginState; typeLabel: string }) {
     const { manifest, management } = plugin;
     const permissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
     const contributions = contributionSummary(manifest);
@@ -75,11 +74,10 @@ function PluginDetail({ plugin, state, typeLabel }: { plugin: AdminPluginDetail;
         ["类型", typeLabel],
         ["来源", originLabel(management.origin)],
         ["来源验证", <AdminStatusBadge label={manifest.trusted ? "已验证" : "未验证"} tone={manifest.trusted ? "success" : "warning"} />],
-        ["作用范围", management.activationScope === "user" ? "用户自主启用" : "全局生效，管理员统一控制"],
+        ["作用范围", "全局生效，管理员统一控制"],
         ["配置方式", configurationLabel(management.configurationScope)],
     ];
     if (manifest.contributes?.providers?.length) managementFacts.push(["协议上游", <ProtocolUpstreamTag kind={manifest.upstreamKind} />]);
-    if (management.activationScope === "user") managementFacts.push(["已启用用户", `${state?.enabledUserCount || 0} 位`]);
     const packageFacts: Array<[string, ReactNode]> = [
         ["作者", manifest.author],
         ["发布时间", formatTime(manifest.publishedAt)],
@@ -145,13 +143,11 @@ function CopyIdentifier({ value }: { value: string }) {
 }
 
 function originLabel(origin: PluginManagement["origin"]) {
-    if (origin === "uploaded") return "管理员上传";
     return origin === "official" ? "官方内置" : "系统内置";
 }
 
 function configurationLabel(scope: PluginManagement["configurationScope"]) {
     if (scope === "system") return "管理员统一配置";
-    if (scope === "user") return "用户各自配置";
     return "无需配置";
 }
 
@@ -166,13 +162,7 @@ function contributionSummary(manifest: PluginManifest): Array<[string, string]> 
     const labels = (items?: Array<{ id: string; label?: string }>) => (items || []).map((item) => item.label || item.id).join("、");
     const rows: Array<[string, string]> = [
         ["模型接入", labels(contributes.providers)],
-        ["支付", labels(contributes.paymentProviders)],
         ["工作流", labels(contributes.workflows)],
-        ["画布节点", labels(contributes.mtdadaNodes)],
-        ["命令", labels(contributes.commands)],
-        ["媒体转换", contributes.transforms?.length ? `${contributes.transforms.length} 项` : ""],
-        ["素材来源", (contributes.assetSources || []).join("、")],
-        ["Agent", (contributes.agents || []).join("、")],
     ];
     return rows.filter(([, value]) => value);
 }

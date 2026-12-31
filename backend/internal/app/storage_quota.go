@@ -1,22 +1,12 @@
 package app
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
-	"strings"
 	"time"
 
-	"mtdada/backend/internal/kernel"
 	"mtdada/backend/internal/model"
-	"mtdada/backend/internal/mtdada"
 	"mtdada/backend/internal/repository"
 )
-
-func agentStorageCapacityError(err error) bool {
-	var appErr *kernel.AppError
-	return errors.As(err, &appErr) && appErr.Reason == kernel.ReasonAgentHistoryCapacityExceeded
-}
 
 func structuredBytes(usage repository.UserStorageUsage) int64 {
 	return usage.AssetBytes + usage.MtdadaBytes
@@ -87,9 +77,6 @@ type taskStorageUsageEntry struct {
 	fetchedAt time.Time
 }
 
-// taskStorageUsageLocked 读取用户任务存储用量：远低于限额时复用 15s 短缓存并随每次写入增量更新，
-// 避免 Agent 连续建 run/审批/模型步时每次全表扫描历史任务与请求日志正文（可节省 1.5s–2.5s/次）；
-// 接近限额（>=75%）或缓存过期时实时查库，确保配额门禁不放宽。调用方须已持有 s.storageMu。
 func (s *Service) taskStorageUsageLocked(repo *repository.Repository, userID string, incomingBytes int64, policy RuntimeResourcePolicy) (repository.UserStorageUsage, error) {
 	if s != nil && s.taskStorageUsageCache != nil {
 		if entry, ok := s.taskStorageUsageCache[userID]; ok && time.Since(entry.fetchedAt) < taskStorageUsageCacheTTL {
@@ -136,9 +123,9 @@ func (s *Service) createTaskWithStorageQuotaLocked(repo *repository.Repository, 
 		return err
 	}
 	if billingOrder != nil {
-		err = repo.CreateTaskWithCreditReservation(task, billingOrder, policy.Task.ActiveTaskLimit, policy.Task.AgentMaxRunsPerUser)
+		err = repo.CreateTaskWithCreditReservation(task, billingOrder, policy.Task.ActiveTaskLimit)
 	} else {
-		err = repo.CreateTaskWithActiveLimit(task, policy.Task.ActiveTaskLimit, policy.Task.AgentMaxRunsPerUser)
+		err = repo.CreateTaskWithActiveLimit(task, policy.Task.ActiveTaskLimit)
 	}
 	if err == nil {
 		s.recordTaskStorageDeltaLocked(task.UserID, 1, incomingBytes)
@@ -158,21 +145,6 @@ func (s *Service) createTaskWithinStorageQuota(task *model.Task, billingOrder *m
 	return err
 }
 
-func createTaskWithStorageQuotaRepository(repo *repository.Repository, task *model.Task, billingOrder *model.BillingOrder, policy RuntimePolicySetting) error {
-	usage, err := repo.UserTaskStorageUsage(task.UserID)
-	if err != nil {
-		return err
-	}
-	incomingBytes := int64(len([]byte(task.Prompt)) + len([]byte(task.InputJSON)) + len([]byte(task.Error)))
-	if err := validateTaskStorageQuotaWithPolicy(usage, incomingBytes, policy.Resource); err != nil {
-		return err
-	}
-	if billingOrder != nil {
-		return repo.CreateTaskWithCreditReservation(task, billingOrder, policy.Task.ActiveTaskLimit, policy.Task.AgentMaxRunsPerUser)
-	}
-	return repo.CreateTaskWithActiveLimit(task, policy.Task.ActiveTaskLimit, policy.Task.AgentMaxRunsPerUser)
-}
-
 // 任务完成会同时扩张任务历史和画布操作数据，必须在同一临界区核算并原子写入。
 func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJSON []byte, opsJSON []byte, hasMtdadaOps bool) error {
 	policy, err := s.RuntimePolicy()
@@ -186,7 +158,6 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 	taskDelta := int64(len(resultJSON) + len(publicInputJSON) - len(task.ResultJSON) - len(task.InputJSON))
 
 	results := make([]model.Result, 0, 2)
-	structuredDelta := int64(0)
 	if hasMtdadaOps {
 		results = append(results, model.Result{ID: newID(), UserID: task.UserID, TaskID: task.ID, Kind: "mtdada_ops", Payload: string(opsJSON)})
 	}
@@ -199,38 +170,9 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 		return err
 	}
 	var register func(*repository.Repository) error
-	if _, team := model.TeamIDFromContentKey(task.UserID); team && task.Type == "mtdada_text" {
-		structuredUsage, structErr := s.repo.UserStructuredStorageUsage(task.UserID)
-		if structErr != nil {
-			return structErr
-		}
-		asset, encoded, err := s.workspaceTextResultAsset(task, resultJSON)
-		if err != nil {
-			return err
-		}
-		if err := validateStructuredStorageQuotaWithPolicy(structuredUsage, "asset", true, int64(len(asset.PayloadJSON)), policy.Resource); err != nil {
-			return err
-		}
-		register = func(repo *repository.Repository) error { return repo.UpsertAsset(&asset) }
-		resultJSON = encoded
-		taskDelta = int64(len(resultJSON) + len(publicInputJSON) - len(task.ResultJSON) - len(task.InputJSON))
-		for index := range results {
-			taskDelta += int64(len(results[index].URL) + len(results[index].Payload))
-		}
-	}
 	if err := validateTaskDataGrowthQuotaWithPolicy(usage, taskDelta, policy.Resource); err != nil {
 		return err
 	}
-	if structuredDelta > 0 {
-		structuredUsage, structErr := s.repo.UserStructuredStorageUsage(task.UserID)
-		if structErr != nil {
-			return structErr
-		}
-		if err := validateStructuredStorageQuotaWithPolicy(structuredUsage, "mtdada", false, structuredDelta, policy.Resource); err != nil {
-			return err
-		}
-	}
-
 	expectedStatus := task.Status
 	completed := *task
 	completed.Status = model.TaskStatusSucceeded
@@ -239,34 +181,10 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 	completed.ResultJSON = string(resultJSON)
 	completed.InputJSON = publicInputJSON
 	completed.CompletedAt = ptr(time.Now())
-	visualImage := strings.Contains(task.InputJSON, "project_asset_image")
-	if register == nil && (task.MediaRecoveryJSON != "" || visualImage) {
+	if task.MediaRecoveryJSON != "" {
 		completed.MediaStage = "completed"
 		register = func(repo *repository.Repository) error {
 			writer := &Service{repo: repo, dataDir: s.dataDir}
-			if visualImage {
-				var result map[string]interface{}
-				if err := json.Unmarshal(resultJSON, &result); err != nil {
-					return err
-				}
-				if _, err := writer.finalizeProjectAssetImageTask(*task, result); err != nil {
-					return err
-				}
-				encoded, err := json.Marshal(result)
-				if err != nil {
-					return err
-				}
-				if err := validateTaskDataGrowthQuotaWithPolicy(usage, taskDelta+int64(len(encoded)-len(resultJSON)), policy.Resource); err != nil {
-					return err
-				}
-				completed.ResultJSON = string(encoded)
-			}
-			if task.MediaRecoveryJSON == "" {
-				return nil
-			}
-			if err := writer.RegisterTaskOutputFromTask(completed); err != nil {
-				return err
-			}
 			return writer.registerRecoveredMediaAssets(completed)
 		}
 	}
@@ -276,36 +194,4 @@ func (s *Service) saveTaskCompletionWithinStorageQuota(task *model.Task, resultJ
 	s.recordTaskStorageDeltaLocked(task.UserID, 0, taskDelta)
 	*task = completed
 	return nil
-}
-
-func (s *Service) workspaceTextResultAsset(task *model.Task, resultJSON []byte) (model.Asset, []byte, error) {
-	var result map[string]json.RawMessage
-	if err := json.Unmarshal(resultJSON, &result); err != nil {
-		return model.Asset{}, nil, err
-	}
-	var text string
-	if err := json.Unmarshal(result["text"], &text); err != nil || strings.TrimSpace(text) == "" {
-		return model.Asset{}, nil, errors.New("生成结果缺少文本")
-	}
-	actor, err := s.taskModelActor(task)
-	if err != nil {
-		return model.Asset{}, nil, err
-	}
-	assetID := generationMediaAssetID(task.ID, 0)
-	now := time.Now().UTC()
-	raw, err := json.Marshal(map[string]any{"id": assetID, "kind": "text", "title": generationMediaAssetTitle(*task, "text", 0, 1), "tags": []string{}, "coverUrl": "", "data": map[string]string{"content": text}, "metadata": map[string]string{"source": "generation-task", "taskId": task.ID}, "createdAt": now, "updatedAt": now})
-	if err != nil {
-		return model.Asset{}, nil, err
-	}
-	asset, err := mtdada.AssetFromJSON(task.UserID, raw)
-	if err != nil {
-		return model.Asset{}, nil, err
-	}
-	asset.CreatedBy = actor
-	result["assetId"], err = json.Marshal(assetID)
-	if err != nil {
-		return model.Asset{}, nil, err
-	}
-	encoded, err := json.Marshal(result)
-	return asset, encoded, err
 }

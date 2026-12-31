@@ -46,6 +46,11 @@ func objectTestRepository(t *testing.T) *Repository {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlConn, connErr := db.DB()
+	if connErr != nil {
+		t.Fatal(connErr)
+	}
+	t.Cleanup(func() { _ = sqlConn.Close() })
 	if err := db.AutoMigrate(&model.Resource{}, &model.ResourceObject{}, &model.ResourceObjectPin{}, &model.StorageLocation{}); err != nil {
 		t.Fatal(err)
 	}

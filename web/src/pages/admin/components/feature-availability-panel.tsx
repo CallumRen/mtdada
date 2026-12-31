@@ -1,31 +1,21 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { App, Button, Skeleton } from "antd";
 import { Switch } from "@/pages/admin/ui/controls";
-import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRight, History, ImageIcon, LayoutGrid, MonitorCog, PlugZap, Quote, RadioTower, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Video, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Boxes, Clapperboard, Coins, CornerDownRight, History, ImageIcon, LayoutGrid, MonitorCog, PlugZap, Quote, RadioTower, RefreshCw, ShieldCheck, ShoppingBag, SlidersHorizontal, Video } from "lucide-react";
 
 import { Link } from "react-router";
 
 import { cn } from "@/lib/utils";
 import { getAdminFeatureAvailability, updateAdminFeatureAvailability } from "@/services/api/auth";
-import { useUserStore, type FeatureAvailability, type HomeHallMode } from "@/stores/use-user-store";
+import { useUserStore, type FeatureAvailability } from "@/stores/use-user-store";
 import { AdminStatusBadge } from "./admin-ui";
 import "./feature-availability-panel.css";
 
 type FeatureKey =
-    | "shortDramaEnabled"
     | "taskCenterEnabled"
-    | "creditsEnabled"
-    | "teamsEnabled"
-    | "customChannelsEnabled"
-    | "inspirationSourcesVisible"
     | "frontendModelsEnabled"
-    | "pluginCenterEnabled"
-    | "systemPluginsVisibleToUsers"
     | "imageWorkbenchEnabled"
-    | "videoWorkbenchEnabled"
-    | "ecommerceEnabled"
-    | "ecommerceVideoEnabled"
-    | "localBridgeEnabled";
+    | "videoWorkbenchEnabled";
 
 /** 跨分组的依赖：开关本身可以打开，但缺少这一项时功能只部分可用。 */
 type FeatureRequirement = { key: FeatureKey; effect: string };
@@ -52,20 +42,10 @@ type FeatureGroup = {
 };
 
 const editableFeatureKeys: FeatureKey[] = [
-    "shortDramaEnabled",
     "taskCenterEnabled",
-    "creditsEnabled",
-    "teamsEnabled",
-    "customChannelsEnabled",
-    "inspirationSourcesVisible",
     "imageWorkbenchEnabled",
     "videoWorkbenchEnabled",
-    "ecommerceEnabled",
-    "ecommerceVideoEnabled",
     "frontendModelsEnabled",
-    "pluginCenterEnabled",
-    "systemPluginsVisibleToUsers",
-    "localBridgeEnabled",
 ];
 
 const featureGroups: FeatureGroup[] = [
@@ -413,30 +393,15 @@ function ModelSourceRow({ draft, saving, onChange }: { draft: FeatureAvailabilit
 
 function toEditablePayload(features: FeatureAvailability) {
     return {
-        shortDramaEnabled: features.shortDramaEnabled,
         taskCenterEnabled: features.taskCenterEnabled,
-        creditsEnabled: features.creditsEnabled,
-        teamsEnabled: features.teamsEnabled,
-        customChannelsEnabled: features.customChannelsEnabled,
-        inspirationSourcesVisible: features.inspirationSourcesVisible,
         imageWorkbenchEnabled: features.imageWorkbenchEnabled,
         videoWorkbenchEnabled: features.videoWorkbenchEnabled,
-        ecommerceEnabled: features.ecommerceEnabled,
-        ecommerceVideoEnabled: features.ecommerceVideoEnabled,
         frontendModelsEnabled: features.frontendModelsEnabled,
-        pluginCenterEnabled: features.pluginCenterEnabled,
-        systemPluginsVisibleToUsers: features.systemPluginsVisibleToUsers,
-        localBridgeEnabled: features.localBridgeEnabled,
-        homeHallMode: features.homeHallMode,
     };
 }
 
 function sameEditableFeatures(left: FeatureAvailability, right: FeatureAvailability) {
-    return editableFeatureKeys.every((key) => left[key] === right[key]) && left.homeHallMode === right.homeHallMode;
-}
-
-function normalizeHomeHallMode(value: unknown): HomeHallMode {
-    return value === "discover" || value === "both" ? value : "inspirations";
+    return editableFeatureKeys.every((key) => left[key] === right[key]);
 }
 
 function parseFeatureAvailability(value: unknown): FeatureAvailability {
@@ -446,22 +411,10 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
         if (typeof record[key] !== "boolean") throw new Error("功能开放配置响应缺少有效开关状态");
     }
     return {
-        welcomeEnabled: record.welcomeEnabled as boolean,
-        shortDramaEnabled: record.shortDramaEnabled as boolean,
         taskCenterEnabled: record.taskCenterEnabled as boolean,
-        creditsEnabled: record.creditsEnabled as boolean,
-        teamsEnabled: record.teamsEnabled as boolean,
-        customChannelsEnabled: record.customChannelsEnabled as boolean,
-        inspirationSourcesVisible: record.inspirationSourcesVisible as boolean,
         imageWorkbenchEnabled: record.imageWorkbenchEnabled as boolean,
         videoWorkbenchEnabled: record.videoWorkbenchEnabled as boolean,
-        ecommerceEnabled: record.ecommerceEnabled as boolean,
-        ecommerceVideoEnabled: record.ecommerceVideoEnabled as boolean,
         frontendModelsEnabled: record.frontendModelsEnabled as boolean,
-        pluginCenterEnabled: record.pluginCenterEnabled as boolean,
-        systemPluginsVisibleToUsers: record.systemPluginsVisibleToUsers as boolean,
-        localBridgeEnabled: record.localBridgeEnabled as boolean,
-        homeHallMode: normalizeHomeHallMode(record.homeHallMode),
         configured: typeof record.configured === "boolean" ? record.configured : undefined,
         updatedBy: typeof record.updatedBy === "string" ? record.updatedBy : undefined,
         updatedAt: typeof record.updatedAt === "string" ? record.updatedAt : undefined,

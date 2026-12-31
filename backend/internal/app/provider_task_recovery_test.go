@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,7 +18,7 @@ import (
 )
 
 func TestVideoResultParserRequiresSameCompletedTask(t *testing.T) {
-	adapter := loadOfficialProtocolAdapterForTest(t, "seedance-videos-compatible.mtdada-plugin")
+	adapter := loadOfficialProtocolAdapterForTest(t, "volcengine-ark-seedance.mtdada-plugin")
 	poll := protocol.PollContext{TaskID: "original"}
 	for _, test := range []struct {
 		name, response, reparsedID string
@@ -47,14 +48,11 @@ func TestVideoResultParserRequiresSameCompletedTask(t *testing.T) {
 func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	allowLoopbackProviderTest(t)
 	t.Setenv("REDIS_URL", "")
-	t.Setenv("MTDADA_OFFICIAL_PLUGIN_DIR", t.TempDir())
+	pluginDir := t.TempDir()
+	t.Setenv("MTDADA_OFFICIAL_PLUGIN_DIR", pluginDir)
 	svc, db := newMediaRecoveryTestService(t)
 	var err error
 	svc.coordinator, err = platform.NewCoordinator("sqlite")
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc.pluginRuntime, err = newPluginRuntime(svc.dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,17 +80,28 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	if err := db.Create(&channel).Error; err != nil {
 		t.Fatal(err)
 	}
-	const provider = "recovery-video"
-	install := func(version, path, videoField string) PluginView {
+	const provider = "newapi"
+	loadVersion := func(version, path, videoField string) PluginView {
 		t.Helper()
-		manifest := fmt.Sprintf(`{"apiVersion":"mtdada.plugin/v2","id":"recovery-plugin","version":%q,"name":"Video","author":"Test","documentation":"# Video","contributes":{"providers":[{"id":"recovery-video","label":"Video","capabilities":["video"],"scopes":["admin.system-channel","mtdada"],"create":{"method":"POST","path":"/create"},"poll":{"method":"GET","path":%q},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"videos":{"$ref":%q}}}]}}`, version, path, videoField)
-		installed, err := svc.InstallPlugin(testPluginPackage(t, []byte(manifest)), "video.mtdada-plugin")
+		manifest := fmt.Sprintf(`{"apiVersion":"mtdada.plugin/v2","id":"openai-videos","version":%q,"name":"Video","author":"Test","documentation":"# Video","contributes":{"providers":[{"id":"newapi","label":"Video","capabilities":["video"],"scopes":["admin.system-channel","mtdada"],"create":{"method":"POST","path":"/create"},"poll":{"method":"GET","path":%q},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"videos":{"$ref":%q}}}]}}`, version, path, videoField)
+		packagePath := filepath.Join(pluginDir, "openai-videos.mtdada-plugin")
+		if err := writePluginFile(packagePath, testPluginPackage(t, []byte(manifest))); err != nil {
+			t.Fatal(err)
+		}
+		runtime, err := newPluginRuntime(svc.dataDir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return installed
+		svc.pluginRuntime = runtime
+		for _, plugin := range svc.Plugins() {
+			if plugin.Manifest.ID == "openai-videos" && plugin.Manifest.Version == version {
+				return plugin
+			}
+		}
+		t.Fatalf("expected OpenAI Videos version %s", version)
+		return PluginView{}
 	}
-	old := install("2.0.1", "/original/{{taskId}}", "response.video_url")
+	old := loadVersion("2.0.1", "/original/{{taskId}}", "response.video_url")
 	modelRequest := ChannelModelRequest{ModelKey: "video", Protocol: provider, ProtocolRelease: old.SHA256, Capability: "video", CapabilityConfig: DefaultModelCapabilityConfigForModel(provider, "video"), PriceTiers: []ChannelModelPriceTierRequest{{BillingMode: "fixed_request", PriceConfigured: true}}}
 	sku, err := svc.SaveAdminChannelModel(admin, channel.ID, "", modelRequest)
 	if err != nil {
@@ -113,7 +122,7 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 		}
 		logIDs, taskIDs = append(logIDs, log.ID), append(taskIDs, task.ID)
 	}
-	updated := install("2.0.2", "/changed/{{taskId}}", "response.metadata.url")
+	updated := loadVersion("2.0.2", "/changed/{{taskId}}", "response.metadata.url")
 	modelRequest.ProtocolRelease, modelRequest.ExpectedUpdatedAt, modelRequest.ExpectedPriceVersion = updated.SHA256, sku.UpdatedAt, sku.PriceVersion
 	if _, err := svc.SaveAdminChannelModel(admin, channel.ID, sku.ID, modelRequest); err != nil {
 		t.Fatal(err)
@@ -123,7 +132,7 @@ func TestVideoRecoveryReadsUpdatedResultFromOriginalPoll(t *testing.T) {
 	}
 	for range 2 {
 		result, err := svc.QueryFailedVideoTask(t.Context(), userID, taskIDs[0])
-		if err != nil || !result.Recovered || !result.BillingSettled {
+		if err != nil || !result.Recovered {
 			t.Fatalf("user recovery: %+v, %v", result, err)
 		}
 	}
@@ -166,34 +175,6 @@ func TestProviderTaskRecoveryContextSurvivesClientCancellation(t *testing.T) {
 	}
 	if _, ok := recovery.Deadline(); !ok {
 		t.Fatal("recovery context has no bounded deadline")
-	}
-}
-
-func TestSettleRecoveredBillingIsIdempotent(t *testing.T) {
-	tests := []struct {
-		name        string
-		status      model.BillingStatus
-		wantSettle  int
-		wantRestore int
-	}{
-		{name: "settled", status: model.BillingStatusSettled},
-		{name: "running", status: model.BillingStatusRunning, wantSettle: 1},
-		{name: "refunded", status: model.BillingStatusRefunded, wantRestore: 1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := &taskBillingRepositoryStub{order: &model.BillingOrder{Status: tt.status}}
-			svc := &Service{taskBillingCoordinator: newTaskBillingCoordinator(repo)}
-			if err := svc.settleRecoveredBilling(&model.Task{BillingOrderID: "order-1"}, "provider-1"); err != nil {
-				t.Fatalf("settleRecoveredBilling() error = %v", err)
-			}
-			if got := len(repo.settleCalls); got != tt.wantSettle {
-				t.Fatalf("settle calls = %d, want %d", got, tt.wantSettle)
-			}
-			if got := len(repo.restoreCalls); got != tt.wantRestore {
-				t.Fatalf("restore calls = %d, want %d", got, tt.wantRestore)
-			}
-		})
 	}
 }
 

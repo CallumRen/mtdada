@@ -4,7 +4,7 @@ import { conversationTimeFormatter, type CreationMessage } from "./creation-type
 import { creationMessageNeedsResultSync } from "./creation-conversations";
 import { creationMessageMayHaveExternalVideoResult } from "@/lib/creation-message-recovery";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { AlertCircle, AlertTriangle, CircleStop, CloudOff, Copy, Download, FileText, Film, Image as ImageIcon, ImageOff, Maximize2, Music2, Pencil, RefreshCw, RotateCcw, UserRound, X, type LucideIcon, Blocks, Orbit } from "lucide-react";
+import { AlertCircle, AlertTriangle, CircleStop, CloudOff, Copy, Download, FileText, Film, Image as ImageIcon, ImageOff, Maximize2, Music2, Pencil, RefreshCw, RotateCcw, UserRound, X, type LucideIcon, Orbit } from "lucide-react";
 import { GenerationToolCard, type GenerationToolStatus } from "@/components/ai/generation-tool-card";
 import { GenerationPhaseSteps } from "@/components/ai/generation-phase-steps";
 import { MessageReasoning } from "@/components/ai/message-reasoning";
@@ -164,7 +164,7 @@ function creationMessageState(item: CreationMessage): { tone: CreationMessageSta
     if (item.status === "error") {
         if (creationMessageNeedsResultSync(item)) return { tone: "sync", label: "结果待同步" };
         if (item.mediaRecoverable) return { tone: "sync", label: "保存未完成" };
-        return isGenerationCostUncertainError(item.error) ? { tone: "sync", label: "费用待核对" } : { tone: "error", label: "生成失败" };
+        return isGenerationCostUncertainError(item.error) ? { tone: "sync", label: "结果待确认" } : { tone: "error", label: "生成失败" };
     }
     return null;
 }
@@ -180,7 +180,6 @@ function CreationSyncNotice({ refreshing, onRefresh, onRetry }: { refreshing: bo
                 <RefreshCw aria-hidden="true" className={refreshing ? "animate-spin" : undefined} />
                 {refreshing ? "正在刷新" : "立即刷新"}
             </button>
-            {/* 原任务一直拿不到（例如已在任务中心删除）时的出口；点击后会先确认再次扣费。 */}
             <button type="button" className="is-quiet" onClick={onRetry}>
                 重新生成
             </button>
@@ -602,7 +601,6 @@ function creationPendingSpecs(item: CreationMessage) {
 /**
  * 失败卡片按“下一步该做什么”分四类：
  * 作品可能已生成（页面没拿到结果）→ 重新获取；作品已生成但保存失败 → 重新保存；
- * 上游网关超时等费用不确定的失败 → 先核对再决定；后端确认失败 → 重新生成。
  */
 function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onRetry }: { item: CreationMessage; refreshing: boolean; onRefresh: () => void; onRecoverMedia: () => void; onRetry: () => void }) {
     const reason = generationErrorMessage(item.error || "生成失败");
@@ -628,7 +626,7 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
                 tone="warning"
                 icon={CloudOff}
                 title={queryUpstream ? "视频结果待取回" : "结果暂未同步"}
-                description={queryUpstream ? "重新获取会查询原视频任务，取回后保存作品并按原订单结算。" : "作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成，也不会重复扣费。"}
+                description={queryUpstream ? "重新获取会查询原视频任务，取回后保存作品。" : "作品可能已在后台生成，只是页面没有及时拿到。重新获取不会重新生成。"}
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
                     <>
@@ -649,7 +647,7 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
                 tone="warning"
                 icon={AlertTriangle}
                 title="作品已生成，保存未完成"
-                description="保存到素材库时出错。重新保存会接着上次的进度，不会重新生成，也不会重复扣费。"
+                description="保存到素材库时出错。重新保存会接着上次的进度，不会重新生成。"
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
                     <>
@@ -664,15 +662,13 @@ function CreationMediaFailure({ item, refreshing, onRefresh, onRecoverMedia, onR
             />
         );
     }
-    // 524 这类失败是同步请求被网关截断：上游可能仍在出图并计费，原任务也没有可回查的上游任务 ID。
-    // 不能像普通失败一样把“重新生成”放在主按钮，否则一次超时会被点成两笔费用。
     if (isGenerationCostUncertainError(item.error)) {
         return (
             <CreationMediaNotice
                 tone="warning"
                 icon={AlertTriangle}
-                title="上游超时，费用待核对"
-                description="这次请求可能仍在上游执行并产生费用。使用平台积分时，冻结的积分会保留到核对完成后再结算或退回；重新生成会提交新任务并再次计费。"
+                title="上游超时，结果待确认"
+                description="这次请求可能仍在上游执行。重新生成会提交新任务，可能产生重复结果。"
                 detail={reason ? `原因：${reason}` : undefined}
                 actions={
                     <CreationNoticeButton icon={RotateCcw} onClick={onRetry}>
@@ -727,7 +723,7 @@ export function CreationMessageReferences({ references }: { references: Creation
     return (
         <div className="creation-user-message-references" aria-label="本次引用">
             {references.map((reference) => {
-                const Icon = reference.kind === "skill" ? Blocks : reference.kind === "image" ? ImageIcon : reference.kind === "video" ? Film : reference.kind === "audio" ? Music2 : FileText;
+                const Icon = reference.kind === "image" ? ImageIcon : reference.kind === "video" ? Film : reference.kind === "audio" ? Music2 : FileText;
                 const imageUrl = reference.kind === "image" ? resolveResourceUrl(reference.storageKey, reference.previewUrl) : reference.previewUrl;
                 const displayLabel = reference.displayLabel || reference.label;
                 return (

@@ -153,8 +153,6 @@ func TestAssetIDColumnsUseSharedLimit(t *testing.T) {
 		field string
 	}{
 		{value: &model.Asset{}, field: "ID"},
-		{value: &model.ProjectAssetLink{}, field: "AssetID"},
-		{value: &model.ProjectAssetCandidate{}, field: "ResolvedAssetID"},
 		{value: &model.AssetVersion{}, field: "AssetID"},
 	}
 
@@ -175,10 +173,8 @@ func TestAssetIDColumnsUseSharedLimit(t *testing.T) {
 
 func TestPostgresAssetIDMigrationsCoverEveryAssetIDColumn(t *testing.T) {
 	want := map[string]bool{
-		"assets.id":                                  false,
-		"project_asset_links.asset_id":               false,
-		"project_asset_candidates.resolved_asset_id": false,
-		"asset_versions.asset_id":                    false,
+		"assets.id":               false,
+		"asset_versions.asset_id": false,
 	}
 	for _, migration := range assetIDColumnMigrations {
 		key := migration.table + "." + migration.column
@@ -195,13 +191,4 @@ func TestPostgresAssetIDMigrationsCoverEveryAssetIDColumn(t *testing.T) {
 			t.Fatalf("missing asset ID migration %s", key)
 		}
 	}
-}
-
-func TestModelsIncludeCloudAgentMtdadaMutation(t *testing.T) {
-	for _, item := range Models() {
-		if _, ok := item.(*model.CloudAgentMtdadaMutation); ok {
-			return
-		}
-	}
-	t.Fatal("Models must include CloudAgentMtdadaMutation")
 }

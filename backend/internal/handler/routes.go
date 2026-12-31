@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"mtdada/backend/internal/service"
@@ -53,15 +52,6 @@ func registerTaskSubmissionRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		req.TraceID = TraceID(c)
 		req.RequestID = RequestID(c)
-		if teamID := c.Param("teamId"); teamID != "" {
-			result, err := svc.TeamWorkspaceTask(user.ID, teamID, req, strings.HasSuffix(c.FullPath(), "/quote"))
-			if err != nil {
-				failService(c, err)
-				return
-			}
-			ok(c, result)
-			return
-		}
 		task, err := svc.CreateTask(user.ID, req)
 		if err != nil {
 			fail(c, http.StatusBadRequest, err)
@@ -70,9 +60,6 @@ func registerTaskSubmissionRoutes(r *gin.RouterGroup, svc *service.Service) {
 		ok(c, task)
 	}
 	r.POST("/tasks", submit)
-	if strings.Contains(r.BasePath(), ":teamId") {
-		r.POST("/tasks/quote", submit)
-	}
 }
 
 func registerTaskReadRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -324,11 +311,6 @@ func streamTaskTextEvents(c *gin.Context, svc *service.Service, userID string, t
 		case <-c.Request.Context().Done():
 			return
 		case <-heartbeatTicker.C:
-			if c.Param("teamId") != "" {
-				if _, err := currentContentKey(c, svc); err != nil {
-					return
-				}
-			}
 			if _, err := fmt.Fprint(c.Writer, ": heartbeat\n\n"); err != nil {
 				return
 			}

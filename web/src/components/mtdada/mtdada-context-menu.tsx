@@ -42,7 +42,6 @@ import { currentMediaVersion, hasMediaVersionHistory, listMediaVersions } from "
 import { formatRelativeTime } from "@/lib/relative-time";
 import { resolveAddNodeMenuCommands, type AddNodeMenuContext } from "@/lib/mtdada/tool-registry";
 import { useActiveTheme } from "@/stores/mtdada/use-mtdada-theme-store";
-import { usePluginStore } from "@/stores/use-plugin-store";
 import { MtdadaNodeType, type MtdadaFrameColor, type MtdadaNodeData, type MtdadaNodeTypeId, type MtdadaWorkspaceMode, type ContextMenuState, type Position } from "@/types/mtdada";
 import "./mtdada-context-menu.css";
 
@@ -90,14 +89,9 @@ type MtdadaNodeContextMenuProps = {
     onSpreadSelection?: () => void;
     onCopySelection?: () => void;
     onDeleteSelection?: () => void;
-    onSendToAgent?: () => void;
     /** 选区中可下载的图片、视频、音频节点数。 */
     downloadableSelectionCount?: number;
     onDownloadSelection?: () => void;
-    /** 关联短剧的精修画布：把图片或视频采用到短剧。 */
-    onAdoptToDrama?: () => void;
-    /** 分镜脚本节点：交给短剧自动制作。 */
-    onCreateDramaFromStoryboard?: () => void;
 };
 
 export function MtdadaNodeContextMenu({
@@ -140,11 +134,8 @@ export function MtdadaNodeContextMenu({
     onSpreadSelection,
     onCopySelection,
     onDeleteSelection,
-    onSendToAgent,
     downloadableSelectionCount = 0,
     onDownloadSelection,
-    onAdoptToDrama,
-    onCreateDramaFromStoryboard,
 }: MtdadaNodeContextMenuProps) {
     const theme = mtdadaThemes[useActiveTheme()];
     const [addOpen, setAddOpen] = useState(false);
@@ -316,7 +307,6 @@ export function MtdadaNodeContextMenu({
                                     <MenuHeader title={isImage ? "图片" : "视频"} description={node?.title || nodeTypeLabel(node)} />
                                     <MenuSection label="查看与归档" />
                                     <MenuButton icon={<Maximize2 />} label="进入全景预览" disabled={!canOpenPreview} onClick={() => runAction(onViewMedia)} />
-                                    {onAdoptToDrama ? <MenuButton icon={<CircleCheckBig />} label="采用到短剧" detail={isImage ? "设为设定参考图" : "设为剧情段视频"} disabled={!hasNodeContent} onClick={() => runAction(onAdoptToDrama)} /> : null}
                                     {versionMenuButton}
                                     <MenuButton icon={<Tags />} label="设置资产分类" chevron onClick={() => setCategoryOpen(true)} />
                                     {isImage ? <MenuButton icon={<CloudUpload />} label="上传到方舟素材库" onClick={() => runAction(onUploadToArkPrivateAsset)} /> : null}
@@ -349,7 +339,6 @@ export function MtdadaNodeContextMenu({
                                     {isDrawing ? <MenuButton icon={<Pencil />} label="打开绘图" onClick={() => runAction(onOpenDrawing)} /> : null}
                                     {isAudio ? versionMenuButton : null}
                                     {isText ? <MenuButton icon={<ImageIcon />} label="用文本生图" disabled={!canGenerateFromText} onClick={() => runAction(onGenerateImage)} /> : null}
-                                    {onCreateDramaFromStoryboard ? <MenuButton icon={<Clapperboard />} label="交给短剧自动制作" detail="按分镜原样转录，生成参考图与视频" onClick={() => runAction(onCreateDramaFromStoryboard)} /> : null}
                                     <MenuDivider />
                                     <MenuSection label="副本与内容" />
                                     <MenuButton icon={<Copy />} label={isFrame ? `复制${isFolder ? "文件夹" : "背板"}及内容` : "复制节点"} shortcut="⌘C" onClick={() => runAction(onCopyNode)} />
@@ -417,13 +406,10 @@ function AddNodeContextMenu({
     onOpenPoseLibrary?: () => void;
 }) {
     const theme = mtdadaThemes[useActiveTheme()];
-    const installations = usePluginStore((state) => state.installations);
-    const pluginStates = usePluginStore((state) => state.pluginStates);
     const left = getSubmenuLeft(parentPosition.left);
     const createContext: AddNodeMenuContext = {
         workspaceMode,
         isProjectLinked,
-        enabledPluginIds: new Set(installations.filter((item) => pluginStates[item.manifest.id]?.effectiveEnabled ?? item.enabled).map((item) => item.manifest.id)),
         handlers: {
             onAddText: () => onAddNode(MtdadaNodeType.Text),
             onAddImage: () => onAddNode(MtdadaNodeType.Image),

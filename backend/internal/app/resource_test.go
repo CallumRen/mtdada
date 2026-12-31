@@ -449,7 +449,7 @@ func TestResourceAccessChecksOwnershipAndSignsOSSResource(t *testing.T) {
 }
 
 func TestResourceAccessBatchReadsOwnedResourcesOnce(t *testing.T) {
-	svc, db := newTimelineTaskTestService(t)
+	svc, db := newAppTestService(t)
 	svc.dataDir = t.TempDir()
 	var requests []ResourceAccessRequest
 	for index := range 18 {

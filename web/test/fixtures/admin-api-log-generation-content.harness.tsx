@@ -129,7 +129,7 @@ test("text-only requests and unavailable history have distinct empty states", as
     expect(host.textContent).toContain("没有保存可还原的原始参考素材");
 });
 
-test("request details show the user, provider outcome, billing and copyable trace IDs", async () => {
+test("request details show the user, provider outcome and copyable trace IDs", async () => {
     const { ApiLogDetailDrawer } = await import("../../src/pages/admin/components/api-log-detail-drawer");
     const { http } = await import("../../src/services/api/request");
     const log = {
@@ -147,10 +147,6 @@ test("request details show the user, provider outcome, billing and copyable trac
         status: "succeeded",
         statusCode: 200,
         providerStatus: "canceled",
-        billable: true,
-        billingAvailable: true,
-        billingStatus: "refunded",
-        billingReservedMicrocredits: 3_000_000,
     } satisfies Partial<ApiCallLog>;
     const read = spyOn(http, "get").mockResolvedValue({ log });
     await act(async () => root.render(<ApiLogDetailDrawer logId={log.id} onClose={() => {}} />));
@@ -161,9 +157,7 @@ test("request details show the user, provider outcome, billing and copyable trac
     const field = (label: string) => Array.from(dialog.querySelectorAll("dt")).find((term) => term.textContent === label)!.nextElementSibling!;
     expect(field("用户").textContent).toContain("运营测试员@creator");
     expect(field("请求阶段").textContent).toBe("模型生成");
-    expect(field("计费").textContent).toContain("已退回");
-    expect(field("计费").textContent).toContain("预授权 3 积分");
-    expect(field("计费").textContent).toContain("未结算");
+    expect(dialog.textContent).not.toContain("预授权");
     await act(async () => dialog.querySelector("summary")!.click());
     const copy = spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
     for (const [label, id] of [

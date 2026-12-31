@@ -51,9 +51,6 @@ func (s *Service) prepareArkPrivateAssetReferences(ctx context.Context, userID s
 	if input == nil || input.Mode != "video" || !isArkPrivateAssetVideoConfig(input.Config) {
 		return nil
 	}
-	if _, isTeam := model.TeamIDFromContentKey(userID); isTeam {
-		return nil
-	}
 	hasOwnedReference := false
 	for _, reference := range input.ReferenceImages {
 		if !strings.HasPrefix(strings.TrimSpace(reference.URL), "asset://") && arkPrivateAssetResourceID(reference) != "" {
@@ -136,7 +133,6 @@ func (s *Service) prepareArkPrivateAssetReferences(ctx context.Context, userID s
 }
 
 // resolveCertifiedArkAssetID 优先复用当前用户已认证通过或获平台授权的方舟素材 ID，
-// 让快速创作、短剧工作台与 Agent 在仅携带 resource:<id> 时也能直传 asset://，避免已认证真人图回退走 AIGC 组被拒审。
 func (s *Service) resolveCertifiedArkAssetID(userID, resourceID string, setting arkPrivateAssetSettingValue, now time.Time) (string, error) {
 	if s == nil || s.repo == nil || userID == "" || resourceID == "" {
 		return "", nil
@@ -214,7 +210,6 @@ type ArkPrivateAssetSyncResult struct {
 }
 
 // SyncResourceToArkPrivateAsset 是用户显式触发的参考图预同步入口。
-// 它与任务 worker 共用团队资源归属、就绪状态和审核规则，客户端不能借此向方舟提交任意 URL。
 func (s *Service) SyncResourceToArkPrivateAsset(ctx context.Context, actor *model.User, resourceID string) (*ArkPrivateAssetSyncResult, error) {
 	resourceID = strings.TrimSpace(resourceID)
 	if resourceID == "" {

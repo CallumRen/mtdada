@@ -44,10 +44,6 @@ func ParsePluginPackage(data []byte) (PluginPackage, error) {
 // InspectPluginPackage 与 ParsePluginPackage 做同样的结构校验（路径白名单、文件数、
 // 单文件声明大小、符号链接、manifest 与运行时入口），但只解压 manifest.json。
 //
-// 为什么需要它：官方支付插件每个包内含 7 个平台的可执行文件，解压后约 44MB；
-// 服务启动（以及每个构造 Service 的测试）只需要清单即可完成注册。全量解压让每次
-// 启动多花约 4 秒，CI 中上百个测试累计 7 分钟以上。
-//
 // 限制：未解压的条目只校验 zip 头声明的大小，不校验 CRC。整包完整性由调用方
 // 对原始字节计算 SHA-256 保证；真正需要落盘执行文件时仍必须走 ParsePluginPackage。
 func InspectPluginPackage(data []byte) (PluginPackageInfo, error) {
@@ -156,19 +152,15 @@ func validatePluginPackagePath(name string) (string, error) {
 
 func validatePluginPackageRuntime(manifest Manifest, files map[string][]byte) error {
 	backend := strings.TrimSpace(manifest.Runtime.Backend)
-	if backend == "rpc" || backend == "wasm" {
+	if backend == "wasm" {
 		entry := strings.TrimSpace(manifest.Runtime.BackendEntry)
 		if !strings.HasPrefix(entry, "backend/") || path.Clean(entry) != entry {
 			return fmt.Errorf("manifest.runtime.backendEntry must point inside backend/")
 		}
-		if backend == "rpc" {
-			if !HasAnyPaymentRPCBackend(entry, files) {
-				return fmt.Errorf("manifest runtime backend entry %q is missing a host-executable artifact", entry)
-			}
-		} else if _, ok := files[entry]; !ok {
+		if _, ok := files[entry]; !ok {
 			return fmt.Errorf("manifest runtime backend entry %q is missing from package", entry)
 		}
-		if backend == "wasm" && !strings.HasSuffix(strings.ToLower(entry), ".wasm") {
+		if !strings.HasSuffix(strings.ToLower(entry), ".wasm") {
 			return fmt.Errorf("wasm backend entry must have .wasm extension")
 		}
 	}

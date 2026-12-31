@@ -62,7 +62,7 @@ export function videoEnhanceFpsBand(fps?: number) {
 /** 生成任务配置：只覆盖模型与分辨率；时长和帧率档由后端按源资源重算。 */
 export function videoEnhanceGenerationConfig(config: AiConfig, params: VideoEnhanceParams, sourceDurationMs?: number): AiConfig {
     const seconds = Math.max(1, Math.ceil((sourceDurationMs || 1000) / 1000));
-    return { ...config, model: params.model, videoModel: params.model, vquality: params.resolution, videoSeconds: String(seconds), taskWorkflowProvider: "model" };
+    return { ...config, model: params.model, videoModel: params.model, vquality: params.resolution, videoSeconds: String(seconds) };
 }
 
 export function videoEnhanceProviderOptions(config: AiConfig, params: VideoEnhanceParams) {

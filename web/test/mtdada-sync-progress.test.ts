@@ -28,7 +28,7 @@ const paths: Record<string, string> = {
     "@/lib/mtdada/mtdada-batch-input-signature": fileURLToPath(new URL("lib/mtdada/mtdada-batch-input-signature.ts", root)),
     "./user-data-sync-media": join(dir, "media.ts"),
     "./mtdada-edit-leases": stubPath,
-    "@/lib/mtdada/agent-mtdada-patch": fileURLToPath(new URL("lib/mtdada/agent-mtdada-patch.ts", root)),
+    "@/lib/mtdada/merge-three-way": fileURLToPath(new URL("lib/mtdada/merge-three-way.ts", root)),
 };
 function copySource(source: string, name: string) {
     const code = readFileSync(new URL(source, root), "utf8");
@@ -152,7 +152,11 @@ sync.installRemoteUserDataAutoSync();
 // Independent module state/storage/session, sharing only the server fixture.
 const peerDir = join(dir, "peer");
 mkdirSync(peerDir);
-for (const name of ["dependencies.ts", "resources.ts", "media.ts", "content.ts", "rebase.ts", "progress.ts", "sync.ts"]) writeFileSync(join(peerDir, name), readFileSync(join(dir, name), "utf8").replaceAll(dir, peerDir));
+const importPrefix = (path: string) => JSON.stringify(path).slice(0, -1);
+for (const name of ["dependencies.ts", "resources.ts", "media.ts", "content.ts", "rebase.ts", "progress.ts", "sync.ts"]) {
+    const source = readFileSync(join(dir, name), "utf8").replaceAll(importPrefix(dir), importPrefix(peerDir));
+    writeFileSync(join(peerDir, name), source);
+}
 const peerSync: typeof sync = await import(join(peerDir, "sync.ts"));
 const peer = await import(join(peerDir, "dependencies.ts"));
 const peerProgress: typeof import("@/stores/use-sync-progress-store") = await import(join(peerDir, "progress.ts"));
@@ -271,13 +275,13 @@ test("两端在两秒轮询前同时输入：拒绝端保持可编辑，定时�
     await peerSync.withRemoteUserDataSyncExclusive(async () => {});
     expect(server.project.nodes[0]!.metadata!.prompt).toBe("场景：甲乙丙");
     expect(clients[1]!.pending("mtdada", "image")).toBe(false);
-    await sync.refreshMtdadaAfterAgent("mtdada", "sync");
+    await sync.refreshMtdadaFromCloud("mtdada");
     expect(live().nodes[0]!.metadata!.prompt).toBe("场景：甲乙丙");
     const writes = fixture.writes.length + peer.fixture.writes.length;
     await sync.saveRemoteUserDataNow("mtdada");
     await peerSync.saveRemoteUserDataNow("mtdada");
-    await sync.refreshMtdadaAfterAgent("mtdada", "sync");
-    await peerSync.refreshMtdadaAfterAgent("mtdada", "sync");
+    await sync.refreshMtdadaFromCloud("mtdada");
+    await peerSync.refreshMtdadaFromCloud("mtdada");
     expect(fixture.writes.length + peer.fixture.writes.length).toBe(writes);
     expect(useMtdadaStore.getState().projects.map((project) => project.id)).toEqual(["mtdada"]);
     expect(peer.useMtdadaStore.getState().projects.map((project: MtdadaProject) => project.id)).toEqual(["mtdada"]);
@@ -294,7 +298,7 @@ test("双端持续输入期间也交出写入租约，保存途中新输入进�
     await sync.saveRemoteUserDataNow("mtdada");
     expect(server.lease).toBeUndefined();
     await peerSync.saveRemoteUserDataNow("mtdada");
-    await sync.refreshMtdadaAfterAgent("mtdada", "sync");
+    await sync.refreshMtdadaFromCloud("mtdada");
     expect(live().nodes[0]!.metadata!.prompt).toBe("场景：甲新乙");
     expect(server.project.nodes[0]!.metadata!.prompt).toBe("场景：甲新乙");
 });
@@ -310,14 +314,14 @@ test("已提交但响应丢失时，轮询和刷新先保留 journal，重放 re
     await expect(sync.saveRemoteUserDataNow("mtdada")).rejects.toThrow("response lost");
     const original = structuredClone(journal()[0].request);
     type(0, "新");
-    await sync.refreshMtdadaAfterAgent("mtdada", "sync");
+    await sync.refreshMtdadaFromCloud("mtdada");
     await sync.loadMtdadaProjectForEditing("mtdada");
     expect(live().nodes[0]!.metadata!.prompt).toBe("场景：甲新");
     expect(journal()[0].request).toEqual(original);
     await sync.saveRemoteUserDataNow("mtdada");
     expect(fixture.writes[1]).toEqual(original);
     await peerSync.saveRemoteUserDataNow("mtdada");
-    await sync.refreshMtdadaAfterAgent("mtdada", "sync");
+    await sync.refreshMtdadaFromCloud("mtdada");
     expect(server.project.nodes[0]!.metadata!.prompt).toBe("场景：甲新乙");
     expect(live().nodes[0]!.metadata!.prompt).toBe("场景：甲新乙");
     expect(journal()).toEqual([]);
@@ -568,7 +572,7 @@ describe("定向保存与旧 journal 的真实同步集成", () => {
         expect([...fixture.data.keys()].some((key) => key.startsWith("mtdada:board-recovery:asset:asset:"))).toBe(true);
     });
 
-    test("本地保存失败时 Agent 不用旧云端画布冒充当前编辑，保存预检如实失败", async () => {
+    test("本地保存失败时 云端操作预检不会使用旧画布代替当前编辑", async () => {
         fixture.manualTimers = true;
         edit({ title: "Local unsaved" });
         fixture.setError = new Error("IndexedDB unavailable");

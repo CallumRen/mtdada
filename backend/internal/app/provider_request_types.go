@@ -27,57 +27,6 @@ type seedanceVideosRequest struct {
 	ReferenceAudios    []string `json:"reference_audios,omitempty"`
 }
 
-type grokImageRequest struct {
-	Model          string          `json:"model"`
-	Prompt         string          `json:"prompt"`
-	Image          *grokImageInput `json:"image,omitempty"`
-	N              int             `json:"n"`
-	ResponseFormat string          `json:"response_format,omitempty"`
-	AspectRatio    string          `json:"aspect_ratio,omitempty"`
-	// Resolution 对应 xAI / grok2api 的 resolution（常见 1k / 2k）。
-	Resolution string `json:"resolution,omitempty"`
-}
-
-type grokImageInput struct {
-	URL string `json:"url"`
-}
-
-type geminiImageRequest struct {
-	Contents          []geminiImageContent        `json:"contents"`
-	SystemInstruction *geminiImageContent         `json:"systemInstruction,omitempty"`
-	GenerationConfig  geminiImageGenerationConfig `json:"generationConfig"`
-}
-
-type geminiImageContent struct {
-	Role  string                   `json:"role,omitempty"`
-	Parts []geminiImageContentPart `json:"parts"`
-}
-
-type geminiImageContentPart struct {
-	Text       string                 `json:"text,omitempty"`
-	InlineData *geminiImageInlineData `json:"inlineData,omitempty"`
-}
-
-type geminiImageInlineData struct {
-	MIMEType string `json:"mimeType"`
-	Data     string `json:"data"`
-}
-
-type geminiImageGenerationConfig struct {
-	ResponseModalities []string              `json:"responseModalities"`
-	ImageConfig        *geminiImageConfig    `json:"imageConfig,omitempty"`
-	ThinkingConfig     *geminiThinkingConfig `json:"thinkingConfig,omitempty"`
-}
-
-type geminiImageConfig struct {
-	AspectRatio string `json:"aspectRatio,omitempty"`
-	ImageSize   string `json:"imageSize,omitempty"`
-}
-
-type geminiThinkingConfig struct {
-	ThinkingLevel string `json:"thinkingLevel"`
-}
-
 type seedanceAgentPlanRequest struct {
 	Model         string                   `json:"model"`
 	Content       []map[string]interface{} `json:"content"`

@@ -24,7 +24,6 @@ type MtdadaProjectSelectionToolbarProps = {
     onBatchConnect: () => void;
     onCompareImages?: () => void;
     onCreateImageCollage?: () => void;
-    onSendSelectionToAgent: () => void;
 };
 
 export function MtdadaProjectSelectionToolbar({
@@ -41,7 +40,6 @@ export function MtdadaProjectSelectionToolbar({
     onBatchConnect,
     onCompareImages,
     onCreateImageCollage,
-    onSendSelectionToAgent,
 }: MtdadaProjectSelectionToolbarProps) {
     const { t } = useTranslation();
     const theme = mtdadaThemes[useMtdadaThemeStore((state) => state.theme)];
@@ -55,7 +53,6 @@ export function MtdadaProjectSelectionToolbar({
         onBatchConnect,
         onCompareImages,
         onCreateImageCollage,
-        onSendSelectionToAgent,
     } as Partial<ToolbarHandlers> as ToolbarHandlers;
 
     const ctx: ToolContext = {

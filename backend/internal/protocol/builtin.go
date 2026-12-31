@@ -78,9 +78,8 @@ func Builtins() *Registry {
 		return builtinRegistry
 	}
 	registry, err := NewRegistry(
-		openAIChatAdapter(), openAIResponsesAdapter(), claudeAdapter(),
-		openAIVideosAdapter(), newAPIChannel1Adapter(), newAPIVideosAdapter(), xAIVideosAdapter(), arkVideosAdapter(), jimengVideosAdapter(), geminiVeoAdapter(), novitaVideosAdapter(), miniMaxVideosAdapter(),
-		agnesAdapter(),
+		openAIChatAdapter(), openAIResponsesAdapter(),
+		openAIVideosAdapter(), arkVideosAdapter(), jimengVideosAdapter(), miniMaxVideosAdapter(),
 	)
 	if err != nil {
 		panic(err)
@@ -170,26 +169,6 @@ func openAIResponsesAdapter() Adapter {
 	}
 }
 
-func claudeAdapter() Adapter {
-	info := metadata("claude-api", "Claude API", "Anthropic", CapabilityText, "POST /v1/messages", "", "application/json")
-	info.Parameters = []Parameter{
-		{Name: "model", Type: "string", Required: true, Mapping: "model", Description: "Anthropic 模型标识。"},
-		{Name: "prompt", Type: "string", Required: true, Mapping: "messages[0].content", Description: "默认转换为一条 user message；extra.messages 可替换完整消息数组。"},
-		{Name: "stream", Type: "boolean", Mapping: "stream", Description: "是否请求流式响应。"},
-	}
-	info.LegacyAliases = []string{"anthropic-messages", "claude-messages"}
-	return builtinAdapter{info: info,
-		create: func(r GenerationRequest) (RequestSpec, error) {
-			body := map[string]any{"model": r.Model, "max_tokens": 4096, "messages": []any{map[string]any{"role": "user", "content": r.Prompt}}}
-			mergeExtra(body, r.Extra, "max_tokens", "system", "messages", "temperature", "top_p", "top_k", "tools", "tool_choice", "stream")
-			spec := jsonSpec(http.MethodPost, "/v1/messages", body)
-			spec.Headers = map[string]string{"anthropic-version": "2023-06-01"}
-			return spec, nil
-		},
-		parseCreate: parseClaudeResponse,
-	}
-}
-
 func openAIVideosAdapter() Adapter {
 	info := metadata("newapi", "OpenAI Videos", "OpenAI compatible", CapabilityVideo, "POST /v1/videos", "GET /v1/videos/{task_id}", "multipart/form-data")
 	info.LegacyAliases = []string{"openai-video", "openai-videos"}
@@ -222,88 +201,6 @@ func openAIVideoParams() []Parameter {
 		{Name: "generateAudio", Type: "boolean", Mapping: "unsupported", Description: "当前适配器不额外发送该字段。"},
 		{Name: "watermark", Type: "boolean", Mapping: "unsupported", Description: "当前适配器不额外发送该字段。"},
 	}
-}
-
-func newAPIVideosAdapter() Adapter {
-	info := metadata("newapi-channel-2", "NewAPI Video Generations", "NewAPI", CapabilityVideo, "POST /v1/video/generations", "GET /v1/video/generations/{task_id}", "application/json")
-	info.LegacyAliases = []string{"newapi-video-generations"}
-	info.Parameters = videoParams()
-	return videoAdapter(info, func(r GenerationRequest) (RequestSpec, error) {
-		body := map[string]any{"model": r.Model, "prompt": r.Prompt, "seconds": strconv.Itoa(defaultInt(r.Duration, 6)), "aspect_ratio": defaultValue(r.AspectRatio, "16:9")}
-		copyIf(body, "resolution", r.Resolution)
-		if r.GenerateAudio {
-			body["generate_audio"] = true
-		}
-		if len(r.Images) > 0 {
-			body["image_urls"] = mediaValues(r.Images)
-		}
-		if len(r.Videos) > 0 {
-			body["video_urls"] = mediaValues(r.Videos)
-		}
-		if len(r.Audios) > 0 {
-			body["audio_urls"] = mediaValues(r.Audios)
-		}
-		return jsonSpec(http.MethodPost, "/v1/video/generations", body), nil
-	})
-}
-
-func newAPIChannel1Adapter() Adapter {
-	info := metadata("newapi-channel-1", "NewAPI 媒体任务", "NewAPI", CapabilityVideo, "POST /v1/videos", "GET /v1/videos/{task_id}", "application/json")
-	info.Parameters = videoParams()
-	return videoAdapter(info, func(r GenerationRequest) (RequestSpec, error) {
-		media := make([]map[string]string, 0, len(r.Images)+len(r.Videos)+len(r.Audios))
-		for _, image := range r.Images {
-			media = append(media, map[string]string{"type": mediaRole(image, "reference_image"), "url": mediaValue(image)})
-		}
-		for _, video := range r.Videos {
-			media = append(media, map[string]string{"type": "reference_video", "url": mediaValue(video)})
-		}
-		for _, audio := range r.Audios {
-			media = append(media, map[string]string{"type": "reference_voice", "url": mediaValue(audio)})
-		}
-		input := map[string]any{"prompt": r.Prompt}
-		if len(media) > 0 {
-			input["media"] = media
-		}
-		parameters := map[string]any{"resolution": defaultValue(r.Resolution, "720P"), "ratio": defaultValue(r.AspectRatio, "16:9"), "duration": defaultInt(r.Duration, 5)}
-		if r.Watermark {
-			parameters["watermark"] = true
-		}
-		return jsonSpec(http.MethodPost, "/v1/videos", map[string]any{"model": r.Model, "input": input, "parameters": parameters}), nil
-	})
-}
-
-func xAIVideosAdapter() Adapter {
-	info := metadata("xai-video", "xAI 官方视频", "xAI", CapabilityVideo, "POST /v1/videos/generations", "GET /v1/videos/{request_id}", "application/json")
-	info.Parameters = videoParams()
-	return videoAdapter(info, func(r GenerationRequest) (RequestSpec, error) {
-		body := map[string]any{"model": r.Model, "prompt": r.Prompt, "duration": defaultInt(r.Duration, 6), "aspect_ratio": defaultValue(r.AspectRatio, "16:9"), "resolution": defaultValue(r.Resolution, "720p")}
-		frameImages, referenceImages, unspecifiedImages := splitVideoImages(r.Images)
-		if len(frameImages) > 0 && len(referenceImages) > 0 {
-			return RequestSpec{}, fmt.Errorf("xAI 视频协议不能同时混用首尾帧和角色参考图")
-		}
-		if len(frameImages) > 1 {
-			return RequestSpec{}, fmt.Errorf("xAI 视频协议最多支持 1 张起始图，不支持尾帧输入")
-		}
-		if len(frameImages) == 1 {
-			body["image"] = map[string]any{"url": mediaValue(frameImages[0])}
-		} else if len(referenceImages) > 0 {
-			refs := make([]any, 0, len(referenceImages))
-			for _, image := range referenceImages {
-				refs = append(refs, map[string]any{"url": mediaValue(image)})
-			}
-			body["reference_images"] = refs
-		} else if len(unspecifiedImages) == 1 {
-			body["image"] = map[string]any{"url": mediaValue(unspecifiedImages[0])}
-		} else if len(unspecifiedImages) > 1 {
-			refs := make([]any, 0, len(r.Images))
-			for _, image := range unspecifiedImages {
-				refs = append(refs, map[string]any{"url": mediaValue(image)})
-			}
-			body["reference_images"] = refs
-		}
-		return jsonSpec(http.MethodPost, "/v1/videos/generations", body), nil
-	})
 }
 
 func arkVideosAdapter() Adapter {
@@ -351,46 +248,6 @@ func jimengVideosAdapter() Adapter {
 		return jsonSpec(http.MethodPost, "/CVSync2AsyncSubmitTask", body), nil
 	}, func(c PollContext) (RequestSpec, error) {
 		return jsonSpec(http.MethodPost, "/CVSync2AsyncGetResult", map[string]any{"req_key": c.Model, "task_id": c.TaskID}), nil
-	})
-}
-
-func geminiVeoAdapter() Adapter {
-	info := metadata("gemini-veo", "Gemini Veo", "Google", CapabilityVideo, "POST /v1beta/models/{model}:predictLongRunning", "GET /v1beta/{operation_name}", "application/json")
-	info.Parameters = videoParams()
-	create := func(r GenerationRequest) (RequestSpec, error) {
-		if hasVideoImageRole(r.Images, "reference_image") {
-			return RequestSpec{}, fmt.Errorf("Gemini Veo 当前不支持角色或风格参考图生视频，请改用支持 reference_to_video 的模型")
-		}
-		instance := map[string]any{"prompt": r.Prompt}
-		if len(r.Images) > 0 {
-			image := r.Images[0]
-			instance["image"] = map[string]any{"inlineData": map[string]any{"mimeType": dataMIME(image.DataURL), "data": dataPayload(image.DataURL)}}
-		}
-		body := map[string]any{"instances": []any{instance}, "parameters": compactMap(map[string]any{"aspectRatio": r.AspectRatio, "durationSeconds": r.Duration, "resolution": r.Resolution, "generateAudio": r.GenerateAudio})}
-		return jsonSpec(http.MethodPost, "/v1beta/models/"+url.PathEscape(r.Model)+":predictLongRunning", body), nil
-	}
-	poll := func(c PollContext) (RequestSpec, error) {
-		operation := strings.TrimPrefix(c.TaskID, "/")
-		if !strings.HasPrefix(operation, "operations/") {
-			operation = "operations/" + operation
-		}
-		return RequestSpec{Method: http.MethodGet, Path: "/v1beta/" + operation}, nil
-	}
-	return builtinAdapter{info: info, create: create, parseCreate: parseGeminiVeoCreate, poll: poll, parsePoll: parseGeminiVeoPoll}
-}
-
-func novitaVideosAdapter() Adapter {
-	info := metadata("novita-video", "Novita 视频", "Novita", CapabilityVideo, "POST /v3/video/create", "GET /v3/async/task-result?task_id={id}", "application/json")
-	info.Parameters = videoParams()
-	return videoAdapter(info, func(r GenerationRequest) (RequestSpec, error) {
-		if hasVideoImageRole(r.Images, "reference_image") {
-			return RequestSpec{}, fmt.Errorf("Novita 视频当前不支持角色或风格参考图生视频，请改用支持 reference_to_video 的模型")
-		}
-		body := map[string]any{"model_name": r.Model, "prompt": r.Prompt, "duration": defaultInt(r.Duration, 5), "aspect_ratio": defaultValue(r.AspectRatio, "16:9")}
-		if len(r.Images) > 0 {
-			body["image_url"] = mediaValue(r.Images[0])
-		}
-		return jsonSpec(http.MethodPost, "/v3/video/create", body), nil
 	})
 }
 
@@ -483,17 +340,6 @@ func parseResponsesResponse(payload map[string]any) (CreateResult, error) {
 	return CreateResult{Status: StatusSucceeded, Result: &Result{Text: text, Usage: object(payload["usage"])}}, nil
 }
 
-func parseClaudeResponse(payload map[string]any) (CreateResult, error) {
-	content, _ := payload["content"].([]any)
-	text := ""
-	for _, item := range content {
-		if m, ok := item.(map[string]any); ok && firstString(m, "type") == "text" {
-			text += firstString(m, "text")
-		}
-	}
-	return CreateResult{Status: StatusSucceeded, Result: &Result{Text: text, Usage: object(payload["usage"])}}, nil
-}
-
 func parseImageResponse(payload map[string]any) (CreateResult, error) {
 	values, _ := payload["data"].([]any)
 	images := make([]MediaReference, 0, len(values))
@@ -529,64 +375,6 @@ func parseJiMengCreate(payload map[string]any) (CreateResult, error) {
 
 func parseJiMengPoll(c PollContext, payload map[string]any) (PollResult, error) {
 	return parseAsyncMediaPoll(c, payload, CapabilityImage)
-}
-
-func parseGeminiVeoCreate(payload map[string]any) (CreateResult, error) {
-	id := firstString(payload, "name")
-	if id == "" {
-		return CreateResult{}, fmt.Errorf("Gemini Veo response has no operation name")
-	}
-	return CreateResult{TaskID: id, Status: StatusPending}, nil
-}
-
-func parseGeminiVeoPoll(c PollContext, payload map[string]any) (PollResult, error) {
-	id := defaultValue(firstString(payload, "name"), c.TaskID)
-	if failure := object(payload["error"]); failure != nil {
-		message := firstString(failure, "message", "status")
-		if message == "" {
-			message = "Gemini Veo operation failed"
-		}
-		return PollResult{TaskID: id, Status: StatusFailed, Message: message}, nil
-	}
-	done, _ := payload["done"].(bool)
-	if !done {
-		return PollResult{TaskID: id, Status: StatusProcessing}, nil
-	}
-	response := object(payload["response"])
-	videos := geminiVeoVideos(response)
-	if len(videos) == 0 {
-		return PollResult{TaskID: id, Status: StatusSucceeded}, nil
-	}
-	return PollResult{TaskID: id, Status: StatusSucceeded, Result: &Result{Videos: videos}}, nil
-}
-
-func geminiVeoVideos(response map[string]any) []MediaReference {
-	if response == nil {
-		return nil
-	}
-	containers := []map[string]any{response}
-	for _, key := range []string{"generateVideoResponse", "generate_video_response"} {
-		if nested := object(response[key]); nested != nil {
-			containers = append(containers, nested)
-		}
-	}
-	result := make([]MediaReference, 0)
-	for _, container := range containers {
-		for _, key := range []string{"generatedVideos", "generated_videos", "generatedSamples", "generated_samples", "videos"} {
-			items, _ := container[key].([]any)
-			for _, item := range items {
-				entry := object(item)
-				video := object(entry["video"])
-				if video == nil {
-					video = entry
-				}
-				if value := firstString(video, "uri", "url", "videoUri", "video_url"); value != "" {
-					result = append(result, MediaReference{URL: value, Kind: string(CapabilityVideo)})
-				}
-			}
-		}
-	}
-	return result
 }
 
 func parseAsyncCreate(payload map[string]any) (CreateResult, error) {

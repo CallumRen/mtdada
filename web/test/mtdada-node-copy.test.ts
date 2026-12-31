@@ -97,7 +97,6 @@ describe("mtdada generation copy metadata", () => {
                 referenceAssetNodeIds: ["reference-node"],
                 videoStartFrameNodeId: "start-frame",
                 videoEndFrameNodeId: "end-frame",
-                dramaRef: { projectId: "drama", kind: "segment", id: "segment-1" },
                 versionOfNodeId: "source-root",
                 versionLabel: "B",
                 versionPrimary: false,
@@ -107,7 +106,7 @@ describe("mtdada generation copy metadata", () => {
             },
         };
 
-        const metadata = isolateCopiedNodeMetadata(source, new Map([[source.id, "copy"]]), { clearMediaResult: true, preserveExternalReferences: true, clearDramaBinding: true });
+        const metadata = isolateCopiedNodeMetadata(source, new Map([[source.id, "copy"]]), { clearMediaResult: true, preserveExternalReferences: true });
 
         expect(metadata).toMatchObject({
             prompt: "保留这个提示词",
@@ -149,12 +148,10 @@ describe("mtdada generation copy metadata", () => {
             expect(metadata[field]).toBeUndefined();
         }
         expect(metadata.generationEffectKeys).toBeUndefined();
-        expect(metadata.dramaRef).toBeUndefined();
         expect(metadata.versionOfNodeId).toBeUndefined();
         expect(metadata.versionLabel).toBeUndefined();
         expect(metadata.versionPrimary).toBeUndefined();
         expect(source.metadata?.content).toBe("video-url");
-        expect(source.metadata?.dramaRef?.id).toBe("segment-1");
         expect(source.metadata?.subtitleEntries).toHaveLength(1);
     });
 

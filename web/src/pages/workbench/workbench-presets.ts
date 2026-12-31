@@ -102,7 +102,7 @@ export function filterWorkbenchTools(tools: WorkbenchTool[], category: string, q
 }
 
 /** 页面里电商分类优先；后台目录的原始顺序不变。未知分类排在最后。 */
-const PAGE_CATEGORY_ORDER = ["recommended", "ecommerce", "product", "people", "scene", "enhancement", "short-video", "drama-character", "drama-scene", "storyboard"];
+const PAGE_CATEGORY_ORDER = ["recommended", "ecommerce", "product", "people", "scene", "enhancement", "short-video", "storyboard"];
 
 export function workbenchPageCategories(tools: WorkbenchTool[]) {
     const present = new Set(tools.map((tool) => tool.categoryId));

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { getParserAdmin, getParseHistory, mediaParseQuery, saveParserAdmin, testParserConnection, type ParseSettings, type ParserAdmin, type PlatformRule } from "@/services/api/media-parse";
-import { matchPlatform, platformIcon, parseCredits } from "@/lib/media-parse";
+import { matchPlatform, platformIcon } from "@/lib/media-parse";
 import { useUserStore } from "@/stores/use-user-store";
 
 const limits = [
@@ -93,7 +93,7 @@ function ParserControls({ initial }: { initial: ParserAdmin }) {
                     activeKey={tab}
                     onChange={setTab}
                     items={[
-                        { key: "connection", label: "接入与计费" },
+                        { key: "connection", label: "接入配置" },
                         { key: "platforms", label: "平台管理 (" + initial.platforms.length + ")" },
                         { key: "logs", label: "解析记录" },
                     ]}
@@ -161,35 +161,6 @@ function ParserControls({ initial }: { initial: ParserAdmin }) {
                     <p className="text-xs text-muted-foreground">内网服务需将主机名加入 MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS。测试连接仅检查服务状态。</p>
                 </section>
                 <section className={section}>
-                    <h3 className="font-semibold">积分设置</h3>
-                    <div className={row}>
-                        <label className={row}>
-                            <Switch checked={settings.billing} onChange={(billing) => update({ billing })} />
-                            按次收费
-                        </label>
-                        <label className={row}>
-                            单次解析价格
-                            <InputNumber
-                                min={0}
-                                max={1000000}
-                                precision={6}
-                                step={0.1}
-                                disabled={!settings.billing}
-                                value={incomplete.includes("priceMicrocredits") ? null : settings.priceMicrocredits / 1000000}
-                                onChange={(v) => numeric("priceMicrocredits", v == null ? null : Math.round(v * 1000000))}
-                            />
-                            积分
-                        </label>
-                    </div>
-                    <p className="text-sm text-muted-foreground">
-                        {!initial.creditsEnabled
-                            ? "全局积分开关已关闭，当前免费。"
-                            : settings.billing && settings.priceMicrocredits
-                              ? "每次解析成功收取 " + parseCredits(settings.priceMicrocredits) + " 积分。失败或只有试听片段时退回预留积分。"
-                              : "当前免费。"}
-                    </p>
-                </section>
-                <section className={section}>
                     <h3 className="font-semibold">使用限制</h3>
                     <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                         {limits.map(([id, label, min, max]) => (
@@ -249,7 +220,6 @@ function ParseLogs({ platforms }: { platforms: string[] }) {
                         ["今日解析", data.today],
                         ["成功", data.succeeded],
                         ["成功率", data.today ? ((data.succeeded / data.today) * 100).toFixed(1) + "%" : "—"],
-                        ["消耗积分", parseCredits(data.credits)],
                     ].map(([label, value]) => (
                         <div className="grid gap-1 rounded-xl bg-muted p-4" key={label}>
                             <span className="text-sm text-muted-foreground">{label}</span>
@@ -290,7 +260,7 @@ function ParseLogs({ platforms }: { platforms: string[] }) {
                         <table className="w-full min-w-[850px] text-left text-sm">
                             <thead>
                                 <tr>
-                                    {["解析时间", "用户", "平台", "内容", "结果", "积分", "耗时", "失败原因"].map((name) => (
+                                    {["解析时间", "用户", "平台", "内容", "结果", "耗时", "失败原因"].map((name) => (
                                         <th key={name} className="px-2 py-3">
                                             {name}
                                         </th>
@@ -309,7 +279,6 @@ function ParseLogs({ platforms }: { platforms: string[] }) {
                                             log.platform,
                                             log.media || "—",
                                             logStatus[log.status],
-                                            parseCredits(log.chargedMicrocredits),
                                             log.elapsedMs + " ms",
                                             log.failure || "—",
                                         ].map((val, i) => (

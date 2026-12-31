@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { imagePricingPayload, imagePricingToForm, seedream55OfficialPricing, validImagePricingForm } from "../src/lib/image-usage-pricing";
 import { defaultPriceTier, priceTierPayloadFromForm, priceTierToForm } from "../src/pages/admin/components/channel-model-price-tier-form";
 import { modelQuoteDescription } from "../src/lib/model-pricing";
-import type { ChannelModelPriceTier } from "../src/services/api/wallet";
+import type { ChannelModelPriceTier } from "../src/services/api/channel-models";
 import { defaultImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { pricingSnapshot } from "../src/pages/admin/components/saved-pricing-templates";
 import { changeChannelModelCapability, initialChannelModelValues } from "../src/pages/admin/components/channel-model-editor-form";
@@ -70,11 +70,11 @@ describe("image usage pricing", () => {
         expect(restored.imagePricing).toEqual(sale);
         expect(restored.costImagePricing).toEqual(cost);
     });
-    test("quote labels a reservation ceiling and includes the base image", () => {
+    test("quote labels an estimated cost and includes the base image", () => {
         const label = modelQuoteDescription({ logicalModelId: "", billingMode: "image_usage", quantity: 10, amountMicrocredits: 2_350_000, estimated: true, imageUsage: { inputImages: 1, maxOutputImages: 10 } });
-        expect(label).toContain("最多冻结 2.35 积分");
+        expect(label).toContain("预计成本 2.35 积分");
         expect(label).toContain("最多输出 10 张（含底图）");
-        expect(label).toContain("退回差额");
+        expect(label).toContain("每张输出像素计算成本");
     });
     test("saved templates retain image sale and independent cost rules", () => {
         const pricing = seedream55OfficialPricing();

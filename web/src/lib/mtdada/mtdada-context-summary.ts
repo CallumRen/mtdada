@@ -1,4 +1,3 @@
-import type { ProjectUnit } from "@/services/api/projects";
 import type { MtdadaNodeData } from "@/types/mtdada";
 
 export type MtdadaContextSummary = {
@@ -8,11 +7,10 @@ export type MtdadaContextSummary = {
     shotLabel: string;
 };
 
-export function summarizeMtdadaContext(nodes: MtdadaNodeData[], selectedNodeIds: Set<string>, units: ProjectUnit[] = []): MtdadaContextSummary {
+export function summarizeMtdadaContext(nodes: MtdadaNodeData[], selectedNodeIds: Set<string>): MtdadaContextSummary {
     const selectedNodes = nodes.filter((node) => selectedNodeIds.has(node.id));
-    const unitTitleById = new Map(units.map((unit) => [unit.id, unit.title]));
     const chapterTitles = unique(selectedNodes.flatMap((node) => {
-        const chapterTitle = node.metadata?.chapterTitle || (node.metadata?.chapterId ? unitTitleById.get(node.metadata.chapterId) : "");
+        const chapterTitle = node.metadata?.chapterTitle;
         return chapterTitle ? [chapterTitle] : [];
     }));
     const shotIndexes = unique(selectedNodes.flatMap((node) => typeof node.metadata?.shotIndex === "number" ? [node.metadata.shotIndex] : []));

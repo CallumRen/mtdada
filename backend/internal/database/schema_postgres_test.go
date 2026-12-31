@@ -53,8 +53,6 @@ func TestPostgresAssetIDMigration(t *testing.T) {
 
 	for _, statement := range []string{
 		`CREATE TABLE assets (id varchar(36) PRIMARY KEY)`,
-		`CREATE TABLE project_asset_links (id varchar(36) PRIMARY KEY, asset_id varchar(36))`,
-		`CREATE TABLE project_asset_candidates (id varchar(36) PRIMARY KEY, resolved_asset_id varchar(36))`,
 		`CREATE TABLE asset_versions (id varchar(36) PRIMARY KEY, asset_id varchar(36))`,
 	} {
 		if err := db.Exec(statement).Error; err != nil {
@@ -82,12 +80,6 @@ func TestPostgresAssetIDMigration(t *testing.T) {
 	assetID := "generation_" + strings.Repeat("a", 64)
 	if err := db.Create(&model.Asset{ID: assetID, UserID: "user-1", Kind: "image"}).Error; err != nil {
 		t.Fatalf("insert deterministic generation asset: %v", err)
-	}
-	if err := db.Create(&model.ProjectAssetLink{ID: "link-1", ProjectID: "project-1", AssetID: assetID}).Error; err != nil {
-		t.Fatalf("insert project asset link: %v", err)
-	}
-	if err := db.Create(&model.ProjectAssetCandidate{ID: "candidate-1", ProjectID: "project-1", ResolvedAssetID: assetID}).Error; err != nil {
-		t.Fatalf("insert project asset candidate: %v", err)
 	}
 	if err := db.Create(&model.AssetVersion{ID: "version-1", AssetID: assetID, Version: 1}).Error; err != nil {
 		t.Fatalf("insert asset version: %v", err)

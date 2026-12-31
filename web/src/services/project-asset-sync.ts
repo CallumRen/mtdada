@@ -4,23 +4,18 @@ import { readImageMeta } from "@/lib/image-utils";
 import { parseAssetStorageDocumentRecovering } from "@/lib/asset-storage-revision";
 import { parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
 import { ApiError } from "@/services/api/request";
-import { linkProjectAsset, moveProjectAsset, updateProjectAssetCategory } from "@/services/api/projects";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
 import { getMediaBlob, resolveMediaUrl, setMediaBlob } from "@/services/file-storage";
 import { createGenerationTaskMaterializer, createIdempotentMaterializeOutput, materializeEffectKey, type MaterializeGenerationTaskOutput } from "@/services/generation-task-materializer";
 import { withGenerationArtifactCommitLock } from "@/services/generation-asset-repository";
-import { uploadGeneratedAssetToConfiguredSources } from "@/services/external-asset-sources";
 import { getImageBlob, resolveImageUrl, setImageBlob } from "@/services/image-storage";
 import { generationArtifactStorageKey, loadOrStoreGenerationArtifact } from "@/services/generation-artifact-sink";
 import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
 import { getCachedResourceBlob } from "@/services/resource-blob-cache";
 import { localForageStorageForScope } from "@/lib/localforage-storage";
 import { MtdadaSyncPendingError } from "@/lib/mtdada/sync-recovery";
-import { createMtdadaProjectAssetLinkQueue, type PendingMtdadaProjectAssetLink } from "@/lib/mtdada/project-asset-link-queue";
-import { appQueryClient } from "@/lib/query-client";
-import { hasRemoteUserDataSyncSession, loadAssetsForUse, saveRemoteUserDataNow, subscribeRemoteUserDataReady } from "@/services/user-data-sync";
+import { hasRemoteUserDataSyncSession, loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { normalizeAssetCategory } from "@/lib/asset-category";
 import { generationAssetTitle } from "@/lib/generation-asset-title";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
 import { ASSET_STORE_KEY, flushAssetStorePersistence, generationAssetId, useAssetStore, type AssetCategory, type AssetStatus, type NewAsset } from "@/stores/use-asset-store";
@@ -32,32 +27,22 @@ function throwIfAborted(signal?: AbortSignal) {
 
 type EnsureMtdadaNodeAssetOptions = {
     mtdadaId: string;
-    domainProjectId?: string;
     node: MtdadaNodeData;
     source: MtdadaAssetSource;
     taskId?: string;
     category?: AssetCategory;
-    folderId?: string;
     signal?: AbortSignal;
 };
 
 export type MtdadaNodeAssetResult = {
     assetId: string;
     created: boolean;
-    linkedToProject: boolean;
     syncPending: boolean;
 };
 
 const pendingAssetSyncs = new Map<string, Promise<MtdadaNodeAssetResult>>();
-const projectAssetLinkQueueKey = "mtdada:pending-mtdada-project-asset-links";
-const projectAssetLinkRetryDelays = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
-const projectAssetLinkQueues = new Map<string, ReturnType<typeof createMtdadaProjectAssetLinkQueue>>();
-const projectAssetLinkFlights = new Map<string, Promise<{ linked: boolean; pending: boolean }>>();
-const projectAssetLinkTimers = new Map<string, ReturnType<typeof setTimeout>>();
-const projectAssetLinkFailureListeners = new Set<(failure: { domainProjectId: string; message: string }) => void>();
 const DEFAULT_RATE_LIMIT_RETRY_MS = 60_000;
 const MAX_RATE_LIMIT_RETRY_MS = 5 * 60_000;
-const BLOCKED_PROJECT_ASSET_LINK_RETRY_AT = Number.MAX_SAFE_INTEGER;
 
 type MtdadaAssetSyncRetryOptions = {
     signal?: AbortSignal;
@@ -102,19 +87,12 @@ export function ensureMtdadaNodeAsset(options: EnsureMtdadaNodeAssetOptions) {
     const scope = getActiveUserScope();
     const taskIdentity = options.taskId || options.node.metadata?.taskId || options.node.metadata?.storageKey || options.node.id;
     const identity = options.node.metadata?.imageLayerGroup || options.node.metadata?.layerExtraction || options.node.metadata?.emotionEdit?.editRegion ? `${taskIdentity}:${options.node.metadata.storageKey || ""}` : taskIdentity;
-    const key = [scope, options.domainProjectId || "personal", options.mtdadaId, options.node.id, identity].join(":");
+    const key = [scope, options.mtdadaId, options.node.id, identity].join(":");
     const pending = pendingAssetSyncs.get(key);
     if (pending) return pending;
     const request = runGenerationConsumer(options.signal, (signal) => persistMtdadaNodeAsset({ ...options, signal })).finally(() => pendingAssetSyncs.delete(key));
     pendingAssetSyncs.set(key, request);
     return request;
-}
-
-export function subscribeMtdadaProjectAssetLinkFailures(listener: (failure: { domainProjectId: string; message: string }) => void) {
-    projectAssetLinkFailureListeners.add(listener);
-    return () => {
-        projectAssetLinkFailureListeners.delete(listener);
-    };
 }
 
 async function persistMtdadaNodeAsset(options: EnsureMtdadaNodeAssetOptions): Promise<MtdadaNodeAssetResult> {
@@ -144,32 +122,15 @@ async function persistMtdadaNodeAsset(options: EnsureMtdadaNodeAssetOptions): Pr
     }
     // 生成结果先以本地资产完成闭环；未建立云端同步会话时，后续登录同步会
     // 继续上传素材和画布，不能把一个可恢复的本地成功报告成失败。
-    if (!options.domainProjectId && !hasRemoteUserDataSyncSession()) return { assetId: asset.id, created, linkedToProject: false, syncPending: false };
-    if (options.domainProjectId) {
-        const sync = await syncAssetToProject(asset.id, options.domainProjectId, declaredCategory, options.folderId, options.signal);
-        return { assetId: asset.id, created, linkedToProject: sync.linked, syncPending: sync.pending };
-    }
+    if (!hasRemoteUserDataSyncSession()) return { assetId: asset.id, created, syncPending: false };
     try {
         await saveRemoteUserDataNow([]);
         throwIfAborted(options.signal);
-        return { assetId: asset.id, created, linkedToProject: false, syncPending: false };
+        return { assetId: asset.id, created, syncPending: false };
     } catch (error) {
         if (!isRetryableMtdadaAssetSyncError(error)) throw error;
-        return { assetId: asset.id, created, linkedToProject: false, syncPending: true };
+        return { assetId: asset.id, created, syncPending: true };
     }
-}
-
-function projectAssetLinkQueueForScope(scope: string) {
-    let queue = projectAssetLinkQueues.get(scope);
-    if (!queue) {
-        queue = createMtdadaProjectAssetLinkQueue(localForageStorageForScope(scope), projectAssetLinkQueueKey);
-        projectAssetLinkQueues.set(scope, queue);
-    }
-    return queue;
-}
-
-function projectAssetLinkFlightKey(scope: string, job: PendingMtdadaProjectAssetLink) {
-    return `${scope}\0${job.domainProjectId}\0${job.assetId}`;
 }
 
 function isRetryableMtdadaAssetSyncError(error: unknown) {
@@ -178,176 +139,6 @@ function isRetryableMtdadaAssetSyncError(error: unknown) {
     if (error instanceof ApiError) return error.retryable || error.status === undefined;
     if (typeof error === "object" && error !== null && "permanent" in error) return (error as { permanent?: unknown }).permanent !== true;
     return true;
-}
-
-function isOnline() {
-    return typeof navigator === "undefined" || navigator.onLine !== false;
-}
-
-function projectAssetLinkRetryDelay(job: PendingMtdadaProjectAssetLink, error: unknown) {
-    const index = Math.min(job.attempts, projectAssetLinkRetryDelays.length - 1);
-    const delay = projectAssetLinkRetryDelays[index];
-    const retryAfterMs = error instanceof ApiError ? error.retryAfterMs || 0 : 0;
-    return Math.max(delay, retryAfterMs);
-}
-
-function scheduleMtdadaProjectAssetLinkRetry(scope: string, delayMs = 0) {
-    const current = projectAssetLinkTimers.get(scope);
-    if (current) clearTimeout(current);
-    const timer = setTimeout(
-        () => {
-            projectAssetLinkTimers.delete(scope);
-            void retryPendingMtdadaProjectAssetLinks(scope).catch((error) => console.warn("云端项目资产关联重试失败", error));
-        },
-        Math.max(0, delayMs),
-    );
-    projectAssetLinkTimers.set(scope, timer);
-}
-
-async function scheduleNextMtdadaProjectAssetLinkRetry(scope: string) {
-    if (scope !== getActiveUserScope() || !hasRemoteUserDataSyncSession() || !isOnline()) return;
-    const entries = await projectAssetLinkQueueForScope(scope).list();
-    const nextAttemptAt = entries.reduce((next, entry) => Math.min(next, entry.nextAttemptAt), BLOCKED_PROJECT_ASSET_LINK_RETRY_AT);
-    if (nextAttemptAt === BLOCKED_PROJECT_ASSET_LINK_RETRY_AT) {
-        const timer = projectAssetLinkTimers.get(scope);
-        if (timer) clearTimeout(timer);
-        projectAssetLinkTimers.delete(scope);
-        return;
-    }
-    scheduleMtdadaProjectAssetLinkRetry(scope, Math.max(0, nextAttemptAt - Date.now()));
-}
-
-async function attemptMtdadaProjectAssetLink(job: PendingMtdadaProjectAssetLink, scope: string, signal?: AbortSignal) {
-    const key = projectAssetLinkFlightKey(scope, job);
-    const existing = projectAssetLinkFlights.get(key);
-    if (existing) return existing;
-    const queue = projectAssetLinkQueueForScope(scope);
-    const operation = (async () => {
-        if (signal?.aborted) throw new DOMException("The operation was aborted", "AbortError");
-        if (scope !== getActiveUserScope()) throw new DOMException("The operation was aborted", "AbortError");
-        if (!hasRemoteUserDataSyncSession() || !isOnline()) return { linked: false, pending: true };
-        try {
-            await performMtdadaProjectAssetLink(job, scope, signal);
-            const removed = await queue.remove(job);
-            if (!removed) {
-                scheduleMtdadaProjectAssetLinkRetry(scope);
-                return { linked: false, pending: true };
-            }
-            void appQueryClient.invalidateQueries({ queryKey: ["project", job.domainProjectId] });
-            void scheduleNextMtdadaProjectAssetLinkRetry(scope).catch((error) => console.warn("读取项目资产重试队列失败", error));
-            return { linked: true, pending: false };
-        } catch (error) {
-            if ((error instanceof DOMException && error.name === "AbortError") || scope !== getActiveUserScope()) throw error;
-            if (isRetryableMtdadaAssetSyncError(error)) {
-                await queue.update(job, {
-                    attempts: job.attempts + 1,
-                    nextAttemptAt: Date.now() + projectAssetLinkRetryDelay(job, error),
-                });
-                await scheduleNextMtdadaProjectAssetLinkRetry(scope);
-                return { linked: false, pending: true };
-            }
-            await queue.update(job, { attempts: job.attempts, nextAttemptAt: BLOCKED_PROJECT_ASSET_LINK_RETRY_AT });
-            await scheduleNextMtdadaProjectAssetLinkRetry(scope);
-            throw error;
-        }
-    })();
-    projectAssetLinkFlights.set(key, operation);
-    try {
-        return await operation;
-    } finally {
-        if (projectAssetLinkFlights.get(key) === operation) projectAssetLinkFlights.delete(key);
-    }
-}
-
-async function performMtdadaProjectAssetLink(job: PendingMtdadaProjectAssetLink, scope: string, signal?: AbortSignal) {
-    const ensureCurrentScope = () => {
-        throwIfAborted(signal);
-        if (scope !== getActiveUserScope()) throw new DOMException("The operation was aborted", "AbortError");
-    };
-    ensureCurrentScope();
-    let asset = useAssetStore.getState().assets.find((candidate) => candidate.id === job.assetId);
-    if (!asset) {
-        await loadAssetsForUse([job.assetId]);
-        ensureCurrentScope();
-        asset = useAssetStore.getState().assets.find((candidate) => candidate.id === job.assetId);
-    }
-    if (!asset) throw new Error("素材写入本地失败");
-    const category = job.category as AssetCategory | undefined;
-    const linkedProjectIds = Array.isArray(asset.metadata?.projectIds) ? asset.metadata.projectIds.filter((id): id is string => typeof id === "string") : [];
-    if (linkedProjectIds.includes(job.domainProjectId)) {
-        if (job.folderId !== undefined) await moveProjectAsset(job.domainProjectId, asset.id, job.folderId, signal);
-        ensureCurrentScope();
-        return;
-    }
-
-    // 项目关联依赖后端 assets 记录，先强制完成素材同步，不能依赖延迟自动同步的时序。
-    await saveRemoteUserDataNow([]);
-    ensureCurrentScope();
-    const { asset: linkedAsset } = await linkProjectAsset(
-        job.domainProjectId,
-        {
-            assetId: asset.id,
-            category: normalizeAssetCategory(category || asset.category),
-            folderId: job.folderId,
-        },
-        signal,
-    );
-    ensureCurrentScope();
-    let linked = category && linkedAsset.category !== category ? (await updateProjectAssetCategory(job.domainProjectId, asset.id, category, signal)).asset : linkedAsset;
-    if (job.folderId !== undefined && (linked.folderId || "") !== job.folderId) linked = (await moveProjectAsset(job.domainProjectId, asset.id, job.folderId, signal)).asset;
-    ensureCurrentScope();
-    useAssetStore.getState().updateAsset(asset.id, {
-        category: normalizeAssetCategory(linked.category),
-        status: linked.status as AssetStatus,
-        primaryVersionId: linked.primaryVersionId,
-        metadata: { ...asset.metadata, projectIds: [...new Set([...linkedProjectIds, job.domainProjectId])] },
-    });
-    await saveRemoteUserDataNow([]);
-    ensureCurrentScope();
-}
-
-async function retryPendingMtdadaProjectAssetLinks(scope = getActiveUserScope()) {
-    if (scope !== getActiveUserScope() || !hasRemoteUserDataSyncSession() || !isOnline()) return;
-    const queue = projectAssetLinkQueueForScope(scope);
-    const entries = await queue.list();
-    for (const entry of entries) {
-        if (scope !== getActiveUserScope()) return;
-        if (entry.nextAttemptAt > Date.now()) continue;
-        try {
-            await attemptMtdadaProjectAssetLink(entry, scope);
-        } catch (error) {
-            console.warn("云端项目资产关联需要处理", error);
-            if (!isRetryableMtdadaAssetSyncError(error)) {
-                for (const listener of projectAssetLinkFailureListeners) {
-                    listener({ domainProjectId: entry.domainProjectId, message: error instanceof Error ? error.message : "未知错误" });
-                }
-            }
-        }
-    }
-    await scheduleNextMtdadaProjectAssetLinkRetry(scope);
-}
-
-async function resumePendingMtdadaProjectAssetLinks(scope = getActiveUserScope()) {
-    if (scope !== getActiveUserScope() || !hasRemoteUserDataSyncSession()) return;
-    const queue = projectAssetLinkQueueForScope(scope);
-    for (const entry of await queue.list()) {
-        if (entry.nextAttemptAt !== BLOCKED_PROJECT_ASSET_LINK_RETRY_AT) continue;
-        await queue.update(entry, { attempts: 0, nextAttemptAt: Date.now() });
-    }
-    await retryPendingMtdadaProjectAssetLinks(scope);
-}
-
-subscribeRemoteUserDataReady(() => resumePendingMtdadaProjectAssetLinks());
-if (typeof window !== "undefined") {
-    window.addEventListener("online", () => retryPendingMtdadaProjectAssetLinks());
-}
-
-async function syncAssetToProject(assetId: string, domainProjectId: string, category?: AssetCategory, folderId?: string, signal?: AbortSignal) {
-    throwIfAborted(signal);
-    const scope = getActiveUserScope();
-    const job = await projectAssetLinkQueueForScope(scope).upsert({ assetId, domainProjectId, category, folderId });
-    if (job.nextAttemptAt > Date.now() && job.nextAttemptAt !== BLOCKED_PROJECT_ASSET_LINK_RETRY_AT) return { linked: false, pending: true };
-    return attemptMtdadaProjectAssetLink(job, scope, signal);
 }
 
 function generationTaskResult(task: GenerationTask): BackendGenerationResult {
@@ -614,17 +405,6 @@ const materializeGenerationOutput: MaterializeGenerationTaskOutput = createIdemp
             },
             { requireCrossRealmLock: true },
         );
-        const storedAsset = useAssetStore.getState().assets.find((candidate) => candidate.id === assetId);
-        if (storedAsset) {
-            const syncResult = await uploadGeneratedAssetToConfiguredSources(storedAsset, input.signal);
-            throwIfAborted(input.signal);
-            if (syncResult.records.length) {
-                const currentAsset = useAssetStore.getState().assets.find((candidate) => candidate.id === assetId) || storedAsset;
-                useAssetStore.getState().updateAsset(assetId, {
-                    metadata: { ...currentAsset.metadata, externalSync: syncResult.records },
-                });
-            }
-        }
         return assetId;
     },
 });
@@ -719,10 +499,6 @@ export function attachGenerationTaskMessage(task: GenerationTask, messageId: str
     return generationTaskMaterializer(task).attachMessage(task, messageId, outputIndex, consumer, signal);
 }
 
-export function resumeGenerationTaskAgent(task: GenerationTask, continuationId: string, consumer: Parameters<ReturnType<typeof generationTaskMaterializer>["resumeAgent"]>[2], signal?: AbortSignal) {
-    return generationTaskMaterializer(task).resumeAgent(task, continuationId, consumer, signal);
-}
-
 export async function consumeGenerationTaskNode(
     task: GenerationTask,
     nodeId: string,
@@ -747,32 +523,6 @@ export async function consumeGenerationTaskNode(
         outputIndex,
         async ({ effectKey, signal }) => {
             await consumer({ task: materialized, output, effectKey, signal });
-        },
-        dependencies.signal,
-    );
-    return materialized;
-}
-
-export async function consumeGenerationTaskAgent(
-    task: GenerationTask,
-    continuationId: string,
-    consumer: (input: { task: GenerationTask; effectKey: string; signal?: AbortSignal }) => Promise<void> | void,
-    dependencies: {
-        signal?: AbortSignal;
-        managed?: true;
-        materialize?: typeof materializeGenerationTaskAssets;
-        resumeAgent?: typeof resumeGenerationTaskAgent;
-    } = {},
-): Promise<GenerationTask> {
-    if (!dependencies.managed) {
-        return runGenerationConsumer(dependencies.signal, (signal) => consumeGenerationTaskAgent(task, continuationId, consumer, { ...dependencies, signal, managed: true }));
-    }
-    const materialized = task.outputs?.length ? await (dependencies.materialize ?? materializeGenerationTaskAssets)(task, dependencies.signal) : task;
-    await (dependencies.resumeAgent ?? resumeGenerationTaskAgent)(
-        materialized,
-        continuationId,
-        async ({ effectKey, signal }) => {
-            await consumer({ task: materialized, effectKey, signal });
         },
         dependencies.signal,
     );

@@ -74,10 +74,6 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input mtdadaGeneratio
 	detached := protocolDetachedPolling(adapter, input.Mode)
 	var created protocol.CreateResult
 	if taskID == "" {
-		plan, err := prepareDramaReferencePlan(input, request, adapter.Metadata())
-		if err != nil {
-			return nil, err
-		}
 		// 幂等键只存在于宿主请求元数据中，声明式插件可以把它映射到 Header，
 		// 但不能把宿主控制字段泄漏到供应商 JSON body。恢复已有 taskID 时不会进入 create 分支。
 		key, _ := ctx.Value(providerSubmissionKeyContext{}).(string)
@@ -126,7 +122,7 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input mtdadaGeneratio
 		draftTaskID, _ := seedanceOptions["draft_task_id"].(string)
 		if strings.TrimSpace(draftTaskID) != "" {
 			source := metadataString(input.Metadata, "source")
-			if source != "drama_production" && source != "mtdada_video" {
+			if source != "mtdada_video" {
 				return nil, errors.New("Seedance Draft 升级缺少受支持的任务来源")
 			}
 			if source == "mtdada_video" && adapter.Metadata().ID == string(model.ChannelInterfaceVolcengineArkSeedance25) {
@@ -139,9 +135,6 @@ func runProtocolAdapterTaskWithPolicy(ctx context.Context, input mtdadaGeneratio
 		}
 		spec, err := adapter.BuildCreate(ctx, protocol.RequestContext{BaseURL: input.Config.BaseURL, Request: request})
 		if err != nil {
-			return nil, err
-		}
-		if err := plan.compile(request, &spec, input.VideoCapability); err != nil {
 			return nil, err
 		}
 		if err := validateMediaTransportRequest(spec, input); err != nil {

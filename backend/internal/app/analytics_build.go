@@ -249,7 +249,6 @@ func buildAnalyticsUsers(filter repository.AnalyticsFilter, tasks []model.Task, 
 			}
 			row := get(activity.UserID)
 			row.ActiveDays++
-			row.AgentMessages += activity.AgentMessageCount
 			if activity.MtdadaActive {
 				row.MtdadaDays++
 			}
@@ -346,7 +345,7 @@ func classifyAPICallError(log model.ApiCallLog) string {
 }
 
 func meaningfulActivity(activity model.UserDailyActivity) bool {
-	return activity.TaskCount > 0 || activity.AgentMessageCount > 0 || activity.MtdadaActive || activity.AssetCount > 0 || activity.ResourceCount > 0
+	return activity.TaskCount > 0 || activity.MtdadaActive || activity.AssetCount > 0 || activity.ResourceCount > 0
 }
 
 func rollingActiveUsers(activities []model.UserDailyActivity, tasks []model.Task, logs []model.ApiCallLog, from time.Time, to time.Time) int {
@@ -426,7 +425,7 @@ func capabilityFromTaskType(taskType string) string {
 			return capability
 		}
 	}
-	if strings.Contains(value, "storyboard") || strings.Contains(value, "agent") {
+	if strings.Contains(value, "storyboard") {
 		return "text"
 	}
 	return ""

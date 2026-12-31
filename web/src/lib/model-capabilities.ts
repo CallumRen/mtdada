@@ -3,7 +3,6 @@ import type { ModelProtocol, ModelProtocolDefinition, ModelProtocolWorkflow, Vid
 import { projectImageParameters, normalizeImageParameters, imageParameterRequest } from "./image-parameters";
 import type { ImageResolutionOption, ImageResolutionTier } from "@/lib/image-resolution-tiers";
 import { IMAGE_RATIOS, IMAGE_RESOLUTIONS, imagePresetForRatio } from "@/lib/image-size-presets";
-import { kemeiSeedreamPresets } from "./kemei-image-presets";
 import { seedream55ImagePresets } from "./seedream-image-presets";
 import { type WorkflowVideoFieldLike, workflowImageCapabilityConfig, workflowVideoCapabilityConfig } from "./model-capabilities-workflow";
 import videoModelPresets from "../../../backend/internal/app/video_model_presets.json";
@@ -252,28 +251,9 @@ export function normalizeModelCapabilityConfig(config: ModelCapabilityConfig): M
 
 // Only these shipped protocol contracts prove that legacy quality values were resolution tiers.
 // This is a read projection; persisted capability JSON is not migrated.
-export function normalizeLegacyImageResolutionConfig(protocol: ModelProtocol | undefined, image: ImageCapabilityConfig): ImageCapabilityConfig {
+export function normalizeLegacyImageResolutionConfig(_protocol: ModelProtocol | undefined, image: ImageCapabilityConfig): ImageCapabilityConfig {
     if (image.parameters) return projectImageParameters(image, image.parameters);
-    image = { ...image, resolutionUsesQuality: protocol === "gemini-image" };
-    // Seedream 5.0 的档位是 1K / 1.5K / 2K，既不由 quality 承载，也不含 4K。
-    if (protocol === "km-kemei-seedream") {
-        return {
-            ...image,
-            resolution: {
-                supported: true,
-                values: ["1k", "1.5k", "2k"],
-                default: image.resolution?.supported && ["1k", "1.5k", "2k"].includes(image.resolution.default) ? image.resolution.default : "2k",
-            },
-            quality: { supported: false, values: [], default: "auto" },
-        };
-    }
-    if (image.resolution.supported || !image.quality.supported) return image;
-    const allowed = protocol === "grok-image" ? new Set(["1k", "2k"]) : protocol === "agnes-image" ? new Set(["1k", "2k", "4k"]) : undefined;
-    if (!allowed) return image;
-    const values = image.quality.values.map((value) => value.trim().toLowerCase());
-    const defaultValue = image.quality.default.trim().toLowerCase();
-    if (!values.length || values.some((value) => !allowed.has(value)) || !allowed.has(defaultValue) || !values.includes(defaultValue)) return image;
-    return { ...image, resolution: { supported: true, values, default: defaultValue }, quality: { supported: false, values: [], default: "auto" } };
+    return image;
 }
 
 // Keep explicit pixel presets for each resolution tier so the settings panel can
@@ -320,6 +300,21 @@ const defaultImageSizes = [
     "2160x3840",
 ];
 
+export const bailianModelOptions: Record<string, string[]> = {
+    "dashscope-vidu-image": [
+        "vidu/vidu-image_reference2image",
+        "vidu/vidu-image-pro_reference2image",
+        "vidu/vidu-image-lite_reference2image",
+        "vidu/viduq3.1-fast_reference2image",
+        "vidu/viduq3-fast_reference2image",
+        "vidu/viduq2-pro_reference2image",
+        "vidu/viduq2-fast_reference2image",
+        "vidu/vidu-i2.5-fos_reference2image",
+        "vidu/vidu-i2.5-solis_reference2image",
+    ],
+    "dashscope-kling-video": videoModelPresets.filter((preset) => preset.provider === "dashscope-kling-video").flatMap((preset) => preset.models.filter(Boolean)),
+};
+
 export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = ""): ImageCapabilityConfig {
     const image: ImageCapabilityConfig = {
         references: { promptMaxChars: 32000, maxImages: 16, maxImageBytes: 30 * 1024 * 1024, maskSupported: true },
@@ -331,74 +326,18 @@ export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = "
         outputFormat: { supported: true },
         maxOutputs: 15,
     };
-    if (protocol === "km-kemei-seedream") {
-        const presets = kemeiSeedreamPresets();
-        image.references = { ...image.references, maxImages: 10, maskSupported: false };
-        image.size = { parameter: "size", values: presets.map((preset) => preset.size), default: "2048x2048", allowCustom: true, presets };
-        // Seedream 5.0 官方档位为 1K / 1.5K / 2K（不含 4K），1.5K 用于独立计价。
-        image.resolution = { supported: true, values: ["1k", "1.5k", "2k"], default: "2k" };
+    if (protocol === "dashscope-vidu-image") {
+        const multiOutput = /^vidu\/vidu-i2\.5-(?:fos|solis)_reference2image$/.test(model.trim());
+        image.references = { ...image.references, maskSupported: false, maxImageBytes: 50 * 1024 * 1024, maxImages: multiOutput ? 16 : 14 };
+        image.size = { parameter: "size", values: ["1:1", "16:9", "9:16", "4:3", "3:4"], default: "1:1", allowCustom: false };
         image.quality = { supported: false, values: [], default: "auto" };
-        // 透明输出要求一张含 alpha 的参考图，宿主通用开关不能保证此条件。
-        // 此能力通过插件命名空间的 background + output_format 显式配置。
-        image.transparentBackground = { supported: false, default: false };
-        image.responseFormat = { supported: true };
-        image.outputFormat = { supported: true };
-        image.maxOutputs = 1;
+        image.transparentBackground.supported = false;
+        image.responseFormat.supported = false;
+        image.outputFormat.supported = false;
+        image.maxOutputs = multiOutput ? 10 : 1;
         return image;
     }
-    if (protocol === "kacang-midjourney-special" || protocol === "kacang-midjourney-v7" || protocol === "kacang-midjourney") {
-        const stable = protocol === "kacang-midjourney";
-        const extendedRatios = stable || protocol === "kacang-midjourney-v7";
-        const ratios = ["1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9", ...(extendedRatios ? ["9:21"] : [])];
-        // 卡藏未声明分辨率档。1K 预设只用于宿主比例选择，插件不发送 resolution。
-        image.references = { ...image.references, maxImages: stable ? 5 : 1, maskSupported: false };
-        image.size = { parameter: "aspect_ratio", values: [...(extendedRatios ? ["auto"] : []), ...ratios], default: stable ? "9:16" : "16:9", allowCustom: false, presets: ratios.map((ratio) => ({ ...imagePresetForRatio("1k", ratio), ratio })) };
-        // 稳定版的数值 quality 通过插件命名空间设置，避免与宿主分辨率档混用。
-        image.quality = { supported: false, values: [], default: "auto" };
-        image.transparentBackground = { supported: false, default: false };
-        image.responseFormat = { supported: false };
-        image.outputFormat = { supported: false };
-        image.maxOutputs = 1;
-        return image;
-    }
-    if (protocol === "cangyuan-midjourney-v7" || protocol === "cangyuan-midjourney-v82") {
-        const v7 = protocol === "cangyuan-midjourney-v7";
-        const tier =
-            !v7 &&
-            model
-                .trim()
-                .toLowerCase()
-                .replace(/^models\//, "") === "midjourney-2k"
-                ? "2k"
-                : "1k";
-        const ratios = v7 ? ["1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "21:9"] : ["1:1", "3:2", "2:3", "4:3", "3:4", "4:5", "5:4", "16:9", "9:16", "1:2", "6:11", "5:6", "2:1", "11:6", "6:5"];
-        image.references = { ...image.references, promptMaxChars: v7 ? 4000 : 32000, maxImages: v7 ? 5 : 1, maskSupported: !v7 };
-        image.size = { parameter: "aspect_ratio", values: ["auto", ...ratios], default: "auto", allowCustom: false, presets: ratios.map((ratio) => imagePresetForRatio(tier, ratio)) };
-        image.quality = { supported: false, values: [], default: "auto" };
-        image.transparentBackground = { supported: false, default: false };
-        image.responseFormat = { supported: false };
-        image.outputFormat = { supported: false };
-        // n=1 是一次提交；供应商返回的四张图片仍全部消费。
-        image.maxOutputs = 1;
-        return image;
-    }
-    if (protocol === "grok-image") {
-        image.references.maxImages = 1;
-        image.references.maskSupported = false;
-        // grok2api / xAI Imagine：size→aspect_ratio，quality→resolution(1k/2k)。
-        image.size = {
-            parameter: "aspect_ratio",
-            values: ["1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2"],
-            default: "1:1",
-            allowCustom: false,
-        };
-        image.resolution = { supported: true, values: ["1k", "2k"], default: "2k" };
-        image.quality = { supported: false, values: [], default: "auto" };
-        image.transparentBackground = { supported: false, default: false };
-        image.responseFormat = { supported: true };
-        image.outputFormat = { supported: false };
-        image.maxOutputs = 1;
-    } else if (protocol === "volcengine-ark-image" || protocol === "volcengine-ark-agent-plan-image") {
+    if (protocol === "volcengine-ark-image" || protocol === "volcengine-ark-agent-plan-image") {
         image.references.maskSupported = false;
         image.quality.supported = false;
         image.transparentBackground.supported = false;
@@ -424,58 +363,6 @@ export function defaultImageCapabilityConfig(protocol?: ModelProtocol, model = "
         image.transparentBackground.supported = false;
         image.responseFormat.supported = false;
         image.outputFormat.supported = false;
-    }
-    if (protocol === "gemini-image") {
-        image.references.maskSupported = false;
-        // Gemini Images uses imageConfig.aspectRatio, not the OpenAI-style pixel size field.
-        image.size = {
-            parameter: "aspect_ratio",
-            values: ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "21:9"],
-            default: "1:1",
-            allowCustom: false,
-        };
-        image.transparentBackground = { supported: false, default: false };
-        image.responseFormat = { supported: false };
-        image.outputFormat = { supported: false };
-        image.maxOutputs = 4;
-        image.resolutionUsesQuality = true;
-    }
-    if (protocol === "agnes-image") {
-        // Agnes 图像：size 必填，取 1K/2K/3K/4K 档位或 WxH 精确尺寸，画面比例走独立的 ratio 字段；
-        // 参考图放 extra_body.image，支持多图合成，但没有蒙版端点。
-        image.references.maxImages = 9;
-        image.references.maskSupported = false;
-        image.size = {
-            parameter: "aspect_ratio",
-            values: ["1:1", "3:4", "4:3", "16:9", "9:16", "2:3", "3:2", "21:9"],
-            default: "1:1",
-            allowCustom: false,
-        };
-        // 官方档位是 1K/2K/3K/4K，统一层只提供 1k/2k/4k 三档；3K 保留在协议映射里但不在界面露出。
-        image.resolution = { supported: true, values: ["1k", "2k", "4k"], default: "2k" };
-        image.quality = { supported: false, values: [], default: "auto" };
-        image.transparentBackground = { supported: false, default: false };
-        // 顶层 response_format 是官方明确的错误写法，输出格式只能在 extra_body 内声明。
-        image.responseFormat = { supported: false };
-        image.outputFormat = { supported: false };
-        // 该端点不接受 n，单次请求固定返回一张图片。
-        image.maxOutputs = 1;
-    }
-    if (protocol !== "grok-image" && model.trim().toLowerCase().startsWith("grok-imagine-image")) {
-        image.references.maxImages = 0;
-        image.references.maskSupported = false;
-        image.size = {
-            parameter: "aspect_ratio",
-            values: ["1:1", "3:4", "4:3", "9:16", "16:9", "2:3", "3:2"],
-            default: "1:1",
-            allowCustom: false,
-        };
-        image.resolution = { supported: true, values: ["1k", "2k"], default: "2k" };
-        image.quality = { supported: false, values: [], default: "auto" };
-        image.transparentBackground = { supported: false, default: false };
-        image.responseFormat = { supported: true };
-        image.outputFormat = { supported: false };
-        image.maxOutputs = 1;
     }
     return image;
 }
@@ -550,21 +437,17 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.duration = { selection: "enum", values: [5, 10], default: 5 };
         video.resolutions = ["720p"];
     }
-    if (protocol === "gemini-veo") {
-        video.duration = { selection: "enum", values: [4, 6, 8], default: 6 };
-        video.resolutions = ["720p", "1080p"];
-    }
     if (protocol === "dashscope-wan3-video") {
         video.generateAudio = { supported: true, default: true };
     }
-    if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video" || protocol === "newapi-channel-1" || protocol === "newapi-channel-2") {
+    if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video") {
         video.references.maxVideos = 3;
         video.references.maxAudios = 3;
         video.references.maxVideoBytes = 200 * 1024 * 1024;
         video.references.maxAudioBytes = 15 * 1024 * 1024;
         video.generateAudio = { supported: true, default: true };
     }
-    if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video" || protocol === "newapi-channel-1") video.resolutions = ["480p", "720p", "1080p"];
+    if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video") video.resolutions = ["480p", "720p", "1080p"];
     if (protocol === "volcengine-ark-video" || protocol === "volcengine-ark-agent-plan-video") {
         video.references.maxTotalVideoDurationSeconds = video.references.maxTotalAudioDurationSeconds = 15;
         video.duration = { selection: "range", min: 1, max: 15, step: 1, default: 5 };
@@ -572,16 +455,7 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.watermark = { supported: true, default: false };
         video.operations.push("reference_to_video");
     }
-    if (protocol === "newapi") video.references.maxImages = 1;
-    if (protocol === "novita-video") {
-        video.references.maxImages = 1;
-        video.references.maxImageBytes = 10 * 1024 * 1024;
-        video.duration = { selection: "enum", values: [5, 10], default: 5 };
-        video.ratios = ["16:9", "9:16", "1:1"];
-        video.resolutions = ["1080p"];
-        video.defaultResolution = "1080p";
-    }
-    if (protocol === "minimax-video" || protocol === "metaso-h3") {
+    if (protocol === "minimax-video") {
         video.references.maxImages = 9;
         video.references.maxImageBytes = 30 * 1024 * 1024;
         video.references.maxVideos = 3;
@@ -594,18 +468,6 @@ export function defaultModelCapabilityConfig(protocol?: ModelProtocol, model = "
         video.defaultResolution = "768P";
         video.watermark = { supported: true, default: false };
         video.operations.push("reference_to_video");
-    }
-    if (protocol === "agnes-video" && ["agnes-video-2.5", "agnes-video-2.5-flash"].includes(model.trim().toLowerCase())) {
-        const flash = model.trim().toLowerCase() === "agnes-video-2.5-flash";
-        video.references.maxImages = flash ? 5 : 9;
-        video.references.maxVideos = flash ? 0 : 3;
-        video.references.maxAudios = 3;
-        video.duration = { selection: "range", min: 4, max: 12, step: 1, default: 5 };
-        video.ratios = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"];
-        video.defaultRatio = "16:9";
-        video.resolutions = flash ? ["720P"] : ["720P", "960P", "2K"];
-        video.defaultResolution = "720P";
-        video.operations.push("reference_to_video", "audio_to_video");
     }
     if (protocol === VOLCENGINE_MEDIAKIT_ENHANCE_VIDEO_PROTOCOL) {
         // 与后端默认值一致：只接收一个源视频，帧率默认保持原片。
@@ -743,9 +605,7 @@ export function normalizeImageValue(profile: ImageCapabilityConfig, value: { siz
         .trim()
         .toLowerCase();
     const configuredResolution = profile.resolution.values.find((item) => item.trim().toLowerCase() === requestedResolution);
-    const legacyResolutionProtocols = protocol === "grok-image" || protocol === "agnes-image";
-    const legacyResolution = legacyResolutionProtocols && !profile.quality.supported ? profile.resolution.values.find((item) => item.trim().toLowerCase() === requestedQuality) : undefined;
-    const imageResolution = profile.resolution.supported ? configuredResolution || legacyResolution || profile.resolution.default || "auto" : "auto";
+    const imageResolution = profile.resolution.supported ? configuredResolution || profile.resolution.default || "auto" : "auto";
     return {
         size,
         quality: profile.parameters && !profile.quality.supported ? "auto" : quality,

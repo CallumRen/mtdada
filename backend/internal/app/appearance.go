@@ -49,12 +49,10 @@ const (
 	defaultAppearanceVideoURL  = ""
 	defaultAppearancePosterURL = ""
 	defaultAppearanceHeroTitle = "从一句描述，\n到一张图、一段视频。"
-	defaultRedeemPurchaseURL   = "" // 默认不配置购买链接，前端为空时不展示入口
 )
 
 type AppearanceSetting struct {
 	Updates                   UpdateAnnouncement    `json:"updates"`
-	Mtdada                    MtdadaAppearance      `json:"mtdada"`
 	SchemaVersion             int                   `json:"schemaVersion"`
 	BrandName                 string                `json:"brandName"`
 	BrandSlug                 string                `json:"brandSlug"`
@@ -74,12 +72,10 @@ type AppearanceSetting struct {
 	FooterCopyright           string                `json:"footerCopyright"`
 	ICPFilingEnabled          bool                  `json:"icpFilingEnabled"`
 	ICPFilingNumber           string                `json:"icpFilingNumber"`
-	RedeemPurchaseURL         string                `json:"redeemPurchaseUrl"`
 }
 
 type PublicAppearanceSetting struct {
 	Updates                   UpdateAnnouncement  `json:"updates"`
-	Mtdada                    MtdadaAppearance    `json:"mtdada"`
 	SchemaVersion             int                 `json:"schemaVersion"`
 	BrandName                 string              `json:"brandName"`
 	BrandSlug                 string              `json:"brandSlug"`
@@ -99,7 +95,6 @@ type PublicAppearanceSetting struct {
 	FooterCopyright           string              `json:"footerCopyright"`
 	ICPFilingEnabled          bool                `json:"icpFilingEnabled"`
 	ICPFilingNumber           string              `json:"icpFilingNumber"`
-	RedeemPurchaseURL         string              `json:"redeemPurchaseUrl"`
 	LogoConfigured            bool                `json:"logoConfigured"`
 	DarkLogoConfigured        bool                `json:"darkLogoConfigured"`
 	AuthVideoConfigured       bool                `json:"authVideoConfigured"`
@@ -120,7 +115,6 @@ type AdminAppearanceSetting struct {
 
 func defaultAppearanceSetting() AppearanceSetting {
 	return AppearanceSetting{
-		Mtdada:            defaultMtdadaAppearance(),
 		SchemaVersion:     appearanceSchemaVersion,
 		BrandName:         defaultAppearanceBrandName,
 		BrandSlug:         defaultAppearanceBrandSlug,
@@ -129,7 +123,6 @@ func defaultAppearanceSetting() AppearanceSetting {
 		LogoFrameEnabled:  true,
 		SkinID:            defaultAppearanceSkinID,
 		SkinThemes:        defaultAppearanceSkinThemes(),
-		RedeemPurchaseURL: defaultRedeemPurchaseURL,
 	}
 }
 
@@ -191,12 +184,6 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 		return nil, err
 	}
 	value.SchemaVersion = appearanceSchemaVersion
-	value.Mtdada.AvatarBundleResourceID = strings.TrimSpace(value.Mtdada.AvatarBundleResourceID)
-	mtdada, mtdadaErr := normalizeMtdadaAppearance(value.Mtdada)
-	if mtdadaErr != nil {
-		return nil, mtdadaErr
-	}
-	value.Mtdada = mtdada
 	updates, updatesErr := normalizeUpdateAnnouncement(value.Updates)
 	if updatesErr != nil {
 		return nil, updatesErr
@@ -220,7 +207,6 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 	value.SEOKeywords = normalizeAppearanceSingleLine(value.SEOKeywords)
 	value.FooterCopyright = normalizeAppearanceSingleLine(value.FooterCopyright)
 	value.ICPFilingNumber = normalizeAppearanceSingleLine(value.ICPFilingNumber)
-	value.RedeemPurchaseURL = strings.TrimSpace(value.RedeemPurchaseURL)
 	if err := validateAppearanceSetting(value); err != nil {
 		return nil, err
 	}
@@ -230,24 +216,6 @@ func (s *Service) UpdateAppearance(actor *model.User, value AppearanceSetting) (
 	current, before, err := s.readAppearance()
 	if err != nil {
 		return nil, err
-	}
-	if value.Mtdada.Live2DResourceID != "" {
-		entry, err := s.validateLive2DResource(actor, value.Mtdada.Live2DResourceID, before.Mtdada.Live2DResourceID)
-		if err != nil {
-			return nil, err
-		}
-		value.Mtdada.Live2DEntry = entry
-	}
-	if value.Mtdada.AvatarBundleResourceID != "" {
-		manifest, err := s.validateAgentAvatarBundleResource(actor, value.Mtdada.AvatarBundleResourceID, before.Mtdada.AvatarBundleResourceID)
-		if err != nil {
-			return nil, err
-		}
-		for _, clip := range value.Mtdada.AvatarClipStates {
-			if _, exists := manifest.Clips[clip]; !exists {
-				return nil, BadAuthRequest("状态映射引用的动画不存在：" + clip)
-			}
-		}
 	}
 	if err := s.validateUpdateAnnouncementResources(actor, value.Updates, before.Updates); err != nil {
 		return nil, err
@@ -401,8 +369,6 @@ func (s *Service) appearanceResourceReferences(resourceIDs []string) map[string]
 		{resourceID: value.DarkLogoResourceID, title: "深色模式品牌 Logo"},
 		{resourceID: value.AuthVideoResourceID, title: "登录页品牌视频"},
 		{resourceID: value.AuthVideoPosterResourceID, title: "登录页视频封面"},
-		{resourceID: value.Mtdada.Live2DResourceID, title: "画布 Agent Live2D 形象"},
-		{resourceID: value.Mtdada.AvatarBundleResourceID, title: "画布 Agent 动画包"},
 	}
 	for _, release := range value.Updates.Releases {
 		for _, block := range release.Blocks {
@@ -478,7 +444,6 @@ func (s *Service) readAppearance() (*model.SystemSetting, AppearanceSetting, err
 	value.SEOKeywords = normalizeAppearanceSingleLine(value.SEOKeywords)
 	value.FooterCopyright = normalizeAppearanceSingleLine(value.FooterCopyright)
 	value.ICPFilingNumber = normalizeAppearanceSingleLine(value.ICPFilingNumber)
-	value.RedeemPurchaseURL = strings.TrimSpace(value.RedeemPurchaseURL)
 	return setting, value, nil
 }
 
@@ -502,9 +467,6 @@ func (s *Service) resolveAvailableAppearanceAssets(value AppearanceSetting) Appe
 		case AppearanceAssetPoster:
 			value.AuthVideoPosterResourceID = ""
 		}
-	}
-	if value.Mtdada.AvatarBundleResourceID != "" && !s.agentAvatarBundleAvailable(value.Mtdada.AvatarBundleResourceID) {
-		value.Mtdada.AvatarBundleResourceID = ""
 	}
 	return value
 }
@@ -559,15 +521,6 @@ func validateAppearanceSetting(value AppearanceSetting) error {
 	}
 	if value.ICPFilingEnabled && value.ICPFilingNumber == "" {
 		return BadAuthRequest("显示备案号前请先填写备案号")
-	}
-	if value.RedeemPurchaseURL != "" {
-		parsed, err := url.Parse(value.RedeemPurchaseURL)
-		if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
-			return BadAuthRequest("兑换码购买链接必须是有效的 HTTPS 地址")
-		}
-	}
-	if len(value.Mtdada.AvatarBundleResourceID) > 80 {
-		return BadAuthRequest("Agent 动画包资源 ID 无效")
 	}
 	for _, resourceID := range []string{value.LogoResourceID, value.DarkLogoResourceID, value.AuthVideoResourceID, value.AuthVideoPosterResourceID} {
 		if len(resourceID) > 80 {
@@ -732,7 +685,6 @@ func publicAppearanceSetting(setting *model.SystemSetting, value AppearanceSetti
 	}
 	result := &PublicAppearanceSetting{
 		Updates:             publicUpdateAnnouncement(value.Updates, revision),
-		Mtdada:              value.Mtdada,
 		SchemaVersion:       appearanceSchemaVersion,
 		BrandName:           value.BrandName,
 		BrandSlug:           value.BrandSlug,
@@ -752,7 +704,6 @@ func publicAppearanceSetting(setting *model.SystemSetting, value AppearanceSetti
 		FooterCopyright:     effectiveAppearanceCopyright(value),
 		ICPFilingEnabled:    value.ICPFilingEnabled && value.ICPFilingNumber != "",
 		ICPFilingNumber:     value.ICPFilingNumber,
-		RedeemPurchaseURL:   safeAppearancePurchaseURL(value.RedeemPurchaseURL),
 		Configured:          setting != nil,
 		Revision:            revision,
 	}
@@ -790,18 +741,6 @@ func publicAppearanceSetting(setting *model.SystemSetting, value AppearanceSetti
 		result.AuthVideoPosterURL = appearanceAssetURL(AppearanceAssetPoster, revision)
 	}
 	return result
-}
-
-func safeAppearancePurchaseURL(value string) string {
-	candidate := strings.TrimSpace(value)
-	if candidate == "" {
-		return ""
-	}
-	parsed, err := url.Parse(candidate)
-	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
-		return ""
-	}
-	return parsed.String()
 }
 
 func effectiveAppearanceSEOTitle(value AppearanceSetting) string {

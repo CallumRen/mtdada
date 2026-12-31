@@ -7,10 +7,6 @@ import (
 )
 
 type Task struct {
-	// Only EnsureCloudAgent sets this after creating the execution in the same
-	// transaction. Ordinary task saves must not reset it from a stale snapshot.
-	AgentExecutionReady          bool                     `json:"-" gorm:"not null;default:false;<-:create"`
-	AgentRunID                   string                   `json:"agentRunId,omitempty" gorm:"size:36;index"`
 	GenerationID                 string                   `json:"generationId,omitempty" gorm:"size:36;index"`
 	ApprovalID                   string                   `json:"approvalId,omitempty" gorm:"size:160"`
 	AuthorizedChargeMicrocredits int64                    `json:"authorizedChargeMicrocredits,omitempty"`
@@ -19,8 +15,6 @@ type Task struct {
 	CancellationSource           string                   `json:"cancellationSource,omitempty" gorm:"size:40"`
 	CancellationActorID          string                   `json:"cancellationActorId,omitempty" gorm:"size:36"`
 	CancellationRequestedAt      *time.Time               `json:"cancellationRequestedAt,omitempty"`
-	CreationSubmissionID         *string                  `json:"creationSubmissionId,omitempty" gorm:"size:36;uniqueIndex"`
-	SubmissionHash               string                   `json:"-" gorm:"size:64"`
 	WorkbenchKind                string                   `json:"workbenchKind,omitempty" gorm:"size:16;index"`
 	ID                           string                   `json:"id" gorm:"primaryKey;size:36"`
 	UserID                       string                   `json:"userId" gorm:"index;size:36;index:idx_tasks_user_created,priority:1;index:idx_tasks_user_project_created,priority:1"`

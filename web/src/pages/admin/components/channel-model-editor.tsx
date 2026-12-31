@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { Alert, App, Button, Form, Input, Segmented, Select, Switch, Tabs } from "antd";
+import { Alert, App, AutoComplete, Button, Form, Input, Segmented, Select, Switch, Tabs } from "antd";
 import { useUserStore } from "@/stores/use-user-store";
+import { bailianModelOptions } from "@/lib/model-capabilities";
 import { ModelDisplayNameInput } from "./model-display-name-input";
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import { FlaskConical, Plus } from "lucide-react";
@@ -11,7 +12,7 @@ import { MediaTransportFields } from "./media-transport-fields";
 import { ModelCapabilityEditor } from "@/components/model-capability-editor";
 import { defaultModelCapabilityConfig, normalizeModelCapabilityConfig, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { definitionForRelease, type ModelProtocolDefinition } from "@/lib/model-protocols";
-import { createAdminChannelModel, getAdminChannelProtocolSuggestion, testAdminChannelModel, updateAdminChannelModel, type ChannelModel, type ChannelProtocolSuggestion } from "@/services/api/wallet";
+import { createAdminChannelModel, getAdminChannelProtocolSuggestion, testAdminChannelModel, updateAdminChannelModel, type ChannelModel, type ChannelProtocolSuggestion } from "@/services/api/channel-models";
 import type { ModelChannel } from "@/stores/use-config-store";
 import { priceCurrencyOptions } from "@/services/api/user-groups";
 import { defaultPriceTier, normalizeUpstreamModelKey, priceTierPayloadFromForm } from "./channel-model-price-tier-form";
@@ -289,7 +290,7 @@ export function ChannelModelEditor({
                 <div className="admin-model-editor-title">
                     <span>{draftValues ? "复制模型" : editing ? "编辑模型" : "新增模型"}</span>
                     <p>
-                        {channel.name} · {editing?.displayName || editing?.modelKey || draftValues?.displayName || "配置调用方式与用户积分价格"}
+                        {channel.name} · {editing?.displayName || editing?.modelKey || draftValues?.displayName || "配置调用方式与模型报价"}
                     </p>
                 </div>
             }
@@ -376,7 +377,7 @@ export function ChannelModelEditor({
                                                 />
                                             </Form.Item>
                                             <Form.Item name="providerModelKey" label="上游模型 ID" tooltip="实际发送给供应商；留空时使用产品模型标识。价格档可配置独立上游 ID，命中时优先于此处。">
-                                                <Input placeholder="留空则使用产品模型标识" />
+                                                <AutoComplete options={(bailianModelOptions[modelProtocol || ""] || []).map((value) => ({ value }))} filterOption={(input, option) => Boolean(String(option?.value || "").toLowerCase().includes(input.trim().toLowerCase()))} placeholder="留空则使用产品模型标识" />
                                             </Form.Item>
                                             <Form.Item name="displayName" label="模型展示名（一级目录）" tooltip="跨所有系统渠道按此名称分组；新模型默认未分类。同名模型归入同一组，不改变调用 ID。">
                                                 <ModelDisplayNameInput />
@@ -581,9 +582,9 @@ export function ChannelModelEditor({
                                     ) : null}
                                     {configurationChanged && <Alert type="warning" showIcon title="请核对定价" description="能力或协议已变更。请重新检查规格条件、计费方式和金额；不会自动转换价格单位。" />}{" "}
                                     <section className="admin-model-editor-section">
-                                        <SectionHeading title="用户积分价格" description="默认只需填写一个统一价格；需要区分生成方式、质量或尺寸时，再添加规格价格。" />
+                                        <SectionHeading title="模型报价" description="默认只需填写一个统一价格；需要区分生成方式、质量或尺寸时，再添加规格价格。" />
                                         <div className="admin-model-editor-section-content">
-                                            <Form.Item name="priceCurrency" label="计价货币" extra="积分：售价即扣除的积分。USD / CNY：售价按货币填写，扣费时按用户分组的「1 USD / 1 CNY = N 积分」换算；成本价仍以积分计。">
+                                            <Form.Item name="priceCurrency" label="计价货币" extra="报价支持积分、美元和人民币。外币报价按用户分组的兑换比例换算，成本价以积分计。">
                                                 <Segmented
                                                     options={priceCurrencyOptions}
                                                     onChange={() => {

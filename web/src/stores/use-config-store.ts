@@ -8,9 +8,7 @@ import { modelProtocolCapability, normalizeModelProtocol, type ModelProtocol, ty
 import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-generation-options";
 import { type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { useUserStore } from "@/stores/use-user-store";
-import { workspaceTeamId } from "@/lib/workspace-routes";
 import type { CapabilitySpec, PublicChannelModelAvailability, PublicLogicalModelPriceTier } from "@/services/api/logical-models";
-import { type WorkflowFieldMapping, normalizeRunningHubCapability, normalizeRunningHubWorkflowKind, normalizeSavedWorkflowFields, mergeWorkflowFieldMappings, normalizeWorkflowFieldMappings } from "./config-workflow-fields";
 import {
     decodeChannelModel,
     modelOptionName,
@@ -28,46 +26,11 @@ import {
 import { normalizeRawModelName } from "./config-model-options";
 
 export { CHANNEL_MODEL_SEPARATOR, normalizeRawModelName, uniqueModelOptions } from "./config-model-options";
-export { mergeWorkflowFieldMappings, normalizeRunningHubCapability, normalizeRunningHubWorkflowKind, normalizeWorkflowFieldMappings, type WorkflowFieldMapping } from "./config-workflow-fields";
 export { decodeChannelModel, encodeChannelModel, hasSystemModelPrice, isChannelModelValue, modelDisplayName, modelIcon, modelOptionLabel, modelOptionName, modelOptionsFromChannels, normalizeModelOptionValue } from "./config-model-options";
 
-export type ApiCallFormat = "openai" | "gemini" | "claude";
+export type ApiCallFormat = "openai" | "claude";
 export type ChannelInterfaceType = ModelProtocol;
 export type ChannelHeader = { name: string; value: string };
-export type RunningHubCapability = "image" | "video" | "audio";
-export type RunningHubWorkflowKind = "workflow" | "app";
-export type RunningHubWorkflow = {
-    kind?: RunningHubWorkflowKind;
-    capability?: RunningHubCapability;
-    workflowId: string;
-    webappId?: string;
-    title?: string;
-    description?: string;
-    fields?: WorkflowFieldMapping[];
-    workflowJson?: Record<string, unknown>;
-    optionalImageMode?: string;
-    raw?: Record<string, unknown>;
-};
-
-export type RunningHubConfig = {
-    enabled: boolean;
-    baseUrl: string;
-    apiKey: string;
-    walletApiKey: string;
-    /** 仅用于 RunningHub 参考素材上传，通常填写企业级 API Key。 */
-    uploadApiKey?: string;
-    useWallet: boolean;
-    capability: RunningHubCapability;
-    selectedKind: RunningHubWorkflowKind;
-    workflowId: string;
-    workflows: RunningHubWorkflow[];
-};
-
-export type WorkflowGraphPreview = {
-    nodes: Array<{ id: string; title?: string; classType?: string }>;
-    edges: Array<{ from: string; to: string }>;
-};
-
 // 兼容仍在使用旧目录标识的会话恢复和模型选择器。
 export const PUBLIC_MODEL_CATALOG_ID = "managed";
 
@@ -139,9 +102,6 @@ export type AiConfig = {
     apiKey: string;
     apiFormat: ApiCallFormat;
     channels: ModelChannel[];
-    runningHub: RunningHubConfig;
-    /** 仅用于单次生成任务路由，不属于全局渠道启用状态。 */
-    taskWorkflowProvider?: "model" | "runninghub";
     model: string;
     imageModel: string;
     videoModel: string;
@@ -189,7 +149,6 @@ export type AiConfig = {
 export const CONFIG_STORE_KEY = "mtdada:ai_config_store";
 export type ModelCapability = "image" | "video" | "text" | "audio";
 const OPENAI_BASE_URL = "https://api.openai.com";
-const GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
 const LEGACY_DEFAULT_MODEL_NAMES = new Set(["gpt-image-2", "grok-imagine-video", "gpt-5.5", "gpt-4o-mini-tts"]);
 
 export const defaultConfig: AiConfig = {
@@ -199,8 +158,6 @@ export const defaultConfig: AiConfig = {
     apiFormat: "openai",
     // 创作端模型目录只能来自后台公开逻辑模型和用户自定义渠道，不能内置供应商模型。
     channels: [],
-    runningHub: { enabled: false, baseUrl: "https://www.runninghub.cn", apiKey: "", walletApiKey: "", uploadApiKey: "", useWallet: false, capability: "image", selectedKind: "workflow", workflowId: "", workflows: [] },
-    taskWorkflowProvider: "model",
     model: "",
     imageModel: "",
     videoModel: "",
@@ -363,14 +320,7 @@ export function configuredModelMatchesCapability(config: AiConfig, model: string
     return selectableModelsByCapability(config, capability).includes(normalized);
 }
 
-// RunningHub 四要素就绪判断；配置门禁与普通媒体节点的工作流回退共用同一语义。
-export function isRunningHubConfigReady(config: AiConfig) {
-    const key = config.runningHub.apiKey;
-    return Boolean(config.runningHub.enabled && config.runningHub.baseUrl.trim() && key.trim() && config.runningHub.workflowId.trim());
-}
-
 function isAiConfigReady(config: AiConfig, model: string) {
-    if (config.taskWorkflowProvider === "runninghub") return isRunningHubConfigReady(config);
     const channel = resolveModelChannel(config, model);
     return Boolean(model.trim() && channel.baseUrl.trim() && channel.apiKey.trim());
 }
@@ -398,8 +348,7 @@ export const useConfigStore = create<ConfigStore>()(
                             apiKey: channel.apiKey || "system",
                         }),
                     );
-                    const userChannels = state.config.channels.filter((channel) => channel.scope !== "system");
-                    return normalizeConfigSnapshot({ config: { ...state.config, channels: [...systemChannels, ...userChannels] } });
+                    return normalizeConfigSnapshot({ config: { ...state.config, channels: systemChannels } });
                 }),
             isAiConfigReady: (config, model) => isAiConfigReady(config, model),
         }),
@@ -421,36 +370,9 @@ export const useConfigStore = create<ConfigStore>()(
 export function normalizeConfigSnapshot(snapshot: ConfigStoreSnapshot | undefined = {}) {
     // 坏存储/旧版本快照可能是 undefined 或缺 config，兜底为 defaultConfig，保证渲染不崩溃
     const persistedConfig = (snapshot?.config || {}) as Partial<AiConfig>;
-    const persistedRunningHub = persistedConfig.runningHub;
-    const runningHubCapability = normalizeRunningHubCapability(persistedRunningHub?.capability, defaultConfig.runningHub.capability);
-    const runningHubWorkflows = Array.isArray(persistedRunningHub?.workflows)
-        ? persistedRunningHub.workflows
-              .filter((item): item is RunningHubWorkflow => Boolean(item && typeof item === "object" && String(item.workflowId || "").trim()))
-              .map((item) => {
-                  const capability = normalizeRunningHubCapability(item.capability, runningHubCapability);
-                  return {
-                      ...item,
-                      kind: normalizeRunningHubWorkflowKind(item.kind),
-                      workflowId: String(item.workflowId || "").trim(),
-                      capability,
-                      fields: normalizeSavedWorkflowFields(item, capability),
-                  };
-              })
-        : [];
-    const runningHubWorkflowID = String(persistedRunningHub?.workflowId || "").trim();
-    const runningHubSelectedKind = persistedRunningHub?.selectedKind ? normalizeRunningHubWorkflowKind(persistedRunningHub.selectedKind) : normalizeRunningHubWorkflowKind(runningHubWorkflows.find((item) => item.workflowId === runningHubWorkflowID)?.kind);
     const config = {
         ...defaultConfig,
         ...persistedConfig,
-        taskWorkflowProvider: "model" as const,
-        runningHub: {
-            ...defaultConfig.runningHub,
-            ...(persistedRunningHub || {}),
-            capability: runningHubCapability,
-            selectedKind: runningHubSelectedKind,
-            workflowId: runningHubWorkflowID,
-            workflows: runningHubWorkflows,
-        },
     };
     const hasPersistedChannels = Array.isArray(persistedConfig.channels);
     if (!hasPersistedChannels) config.channels = [];
@@ -513,23 +435,7 @@ function normalizeSelectedModel(value: string, channels: ModelChannel[], options
 
 export function useEffectiveConfig() {
     const config = useConfigStore((state) => state.config);
-    const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
-    return useMemo(() => {
-        if (!workspaceTeamId) return effectiveConfigForCustomChannels(config, customChannelsEnabled);
-        const channels = config.channels
-            .filter((channel) => channel.scope === "system")
-            .map((channel) => ({
-                ...channel,
-                models: channel.models.filter((name) => channel.modelCosts?.some((cost) => cost.model === name && cost.available !== false && cost.capability === "text" && (cost.billingMode === "fixed_request" || cost.billingMode === "token"))),
-            }));
-        return normalizeConfigSnapshot({ config: { ...config, taskWorkflowProvider: "model", channels } }).config;
-    }, [config, customChannelsEnabled]);
-}
-
-export function effectiveConfigForCustomChannels(config: AiConfig, customChannelsEnabled: boolean): AiConfig {
-    if (customChannelsEnabled) return config;
-    const channels = config.channels.filter((channel) => channel.scope === "system");
-    return normalizeConfigSnapshot({ config: { ...config, channels } }).config;
+    return config;
 }
 
 export function createModelChannel(channel?: Partial<ModelChannel>): ModelChannel {
@@ -540,7 +446,7 @@ export function createModelChannel(channel?: Partial<ModelChannel>): ModelChanne
         id: channel?.id?.trim() || nanoid(),
         name: channel?.name?.trim() || "新渠道",
         sortOrder: channel?.sortOrder ?? 0,
-        baseUrl: providedBaseUrl || (interfaceType ? defaultBaseUrlForChannelInterface(interfaceType) : defaultBaseUrlForApiFormat(apiFormat)),
+        baseUrl: providedBaseUrl || (interfaceType ? defaultBaseUrlForChannelInterface(interfaceType) : OPENAI_BASE_URL),
         apiKey: channel?.apiKey || "",
         secretKey: channel?.secretKey || "",
         headers: Array.isArray(channel?.headers) ? channel.headers.map((header) => ({ name: String(header.name || ""), value: String(header.value || "") })) : [],
@@ -584,7 +490,7 @@ export function resolveModelRequestConfig(config: AiConfig, value: string) {
         apiKey: channel.apiKey,
         secretKey: channel.secretKey,
         headers: channel.headers,
-        apiFormat: interfaceType ? (interfaceType === "gemini-veo" || interfaceType === "gemini-image" ? ("gemini" as const) : interfaceType === "claude-api" ? ("claude" as const) : ("openai" as const)) : channel.apiFormat,
+        apiFormat: interfaceType === "claude-api" ? "claude" as const : "openai" as const,
         interfaceType,
         textWire: modelCost?.textWire,
         channelId: channel.scope === "system" ? channel.id : "",
@@ -629,20 +535,15 @@ function isEmptyDefaultChannel(channel: ModelChannel) {
     return !channel.models.length || channel.models.every((model) => LEGACY_DEFAULT_MODEL_NAMES.has(modelOptionName(model)));
 }
 
-export function defaultBaseUrlForApiFormat(apiFormat: ApiCallFormat) {
-    return apiFormat === "gemini" ? GEMINI_BASE_URL : OPENAI_BASE_URL;
-}
-
 export function defaultBaseUrlForChannelInterface(interfaceType?: ChannelInterfaceType) {
-    if (interfaceType === "gemini-veo" || interfaceType === "gemini-image") return GEMINI_BASE_URL;
-    if (interfaceType === "novita-video") return "https://api.novita.ai/v3";
     if (interfaceType === "volcengine-ark-agent-plan-image" || interfaceType === "volcengine-ark-agent-plan-video") return "https://ark.cn-beijing.volces.com/api/plan/v3";
     if (interfaceType === "volcengine-ark-image" || interfaceType === "volcengine-ark-video" || interfaceType === "volcengine-ark-seedance-25") return "https://ark.cn-beijing.volces.com/api/v3";
     if (interfaceType === "volcengine-jimeng-image" || interfaceType === "volcengine-jimeng-video") return "https://visual.volcengineapi.com";
     if (interfaceType === "minimax-video") return "https://api.minimaxi.com";
     if (interfaceType === "minimax-speech") return "https://api.minimax.cn";
-    if (interfaceType === "evolink-seed-audio" || interfaceType === "evolink-qwen-audio-tts") return "https://api.evolink.ai";
-    if (interfaceType === "grok-image" || interfaceType === "newapi" || interfaceType === "newapi-channel-1" || interfaceType === "newapi-channel-2" || interfaceType === "xai-video") return "";
+    if (interfaceType === "dashscope-vidu-image" || interfaceType === "dashscope-kling-video") return "https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com";
+    if (interfaceType?.startsWith("dashscope-")) return "https://dashscope.aliyuncs.com";
+    if (interfaceType?.startsWith("kling-")) return "https://api-beijing.klingai.com";
     return OPENAI_BASE_URL;
 }
 
@@ -651,7 +552,7 @@ function capabilityForChannelInterface(interfaceType?: ChannelInterfaceType): Mo
 }
 
 function normalizeApiFormat(apiFormat: unknown): ApiCallFormat {
-    return apiFormat === "gemini" || apiFormat === "claude" ? apiFormat : "openai";
+    return apiFormat === "claude" ? apiFormat : "openai";
 }
 
 function normalizeChannelInterfaceType(value: unknown): ChannelInterfaceType | undefined {

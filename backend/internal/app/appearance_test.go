@@ -219,7 +219,7 @@ func TestUpdateAppearancePersistsAuditsAndUsesVersionedPublicAssets(t *testing.T
 		AuthVideoAutoplay:         false,
 		SkinID:                    "studio-indigo",
 		SEOTitle:                  "HIMA Studio - AI 影视工作台",
-		SEODescription:            "面向 Agent、图片、视频、画布与短剧生产的一体化 AI 创作工作台。",
+		SEODescription:            "面向图片、视频和画布的一体化 AI 创作工作台。",
 		SEOKeywords:               "AI 影视,短剧,画布",
 		FooterCopyright:           "© 2026 HIMA Studio. All rights reserved.",
 		ICPFilingEnabled:          true,
@@ -637,8 +637,7 @@ func TestMtdadaInitialAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got.BrandName != "马蹄哒哒" || got.BrandSlug != "mtdada" || got.SEOTitle != "马蹄哒哒" ||
-		!strings.HasPrefix(got.SEODescription, "马蹄哒哒，") || !strings.Contains(got.FooterCopyright, "马蹄哒哒") ||
-		got.Mtdada.AgentName != "马蹄哒哒" {
+		!strings.HasPrefix(got.SEODescription, "马蹄哒哒，") || !strings.Contains(got.FooterCopyright, "马蹄哒哒") {
 		t.Fatalf("unexpected default branding: %+v", got)
 	}
 	setting := model.SystemSetting{Key: appearanceSettingKey, ValueJSON: `{"brandName":"公司内网","brandSlug":"mtdada","seoTitle":"自定义标题"}`}

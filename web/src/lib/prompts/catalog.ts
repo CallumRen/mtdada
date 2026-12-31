@@ -7,7 +7,7 @@ export type MtdadaPromptPreset = {
     description: string;
     prompt: string;
     modes: MtdadaGenerationMode[];
-    source: "builtin" | "skill";
+    source: "builtin";
 };
 
 export const MTDADA_BUILTIN_PRESETS: MtdadaPromptPreset[] = [
@@ -38,7 +38,7 @@ export const MTDADA_BUILTIN_PRESETS: MtdadaPromptPreset[] = [
     {
         id: "story-beats",
         name: "连续镜头",
-        description: "将短剧情拆成可生成的连续镜头节拍",
+        description: "将剧情拆成可生成的连续镜头节拍",
         prompt: "把这段内容拆成连续镜头节拍。每个镜头写清主体动作、景别、构图、机位、运镜、光线、情绪和与前后镜头的衔接，并保持角色、场景和道具一致。",
         modes: ["text", "image", "video"],
         source: "builtin",

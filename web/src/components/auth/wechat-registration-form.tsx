@@ -3,7 +3,7 @@ import { Button, Checkbox, Input, Skeleton } from "antd";
 import { Info, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
-import { authPageURL, clearReferralCode, readReferralCode, safeAuthNext } from "@/lib/auth-entry";
+import { authPageURL, safeAuthNext } from "@/lib/auth-entry";
 import { applyUserSession } from "@/lib/user-session";
 import { getAuthSession, invalidateAuthSessionCache, type AuthSettings } from "@/services/api/auth";
 import { cancelWechatRegistration, completeWechatRegistration, getWechatRegistration, type WechatRegistrationInfo } from "@/services/api/wechat";
@@ -88,11 +88,10 @@ export function WechatRegistrationForm({ settings, settingsFailed, onReloadSetti
         try {
             if (!account) {
                 const contactEmail = method === "email" || method === "sms_email" ? verification.email : email.trim();
-                const result = await captcha.run((proof) => completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, referralCode: readReferralCode() || undefined, ...proof }));
+                const result = await captcha.run((proof) => completeWechatRegistration({ ...(required ? verification : {}), email: contactEmail, acceptedTerms: accepted, ...proof }));
                 // The registration ticket and captcha proof are consumed; only restore this confirmed account.
                 account = { userId: result.user?.id || "", next: safeAuthNext(result.next) };
                 setCreatedAccount(account);
-                clearReferralCode();
             }
             await restoreCreatedAccount(account);
         } catch (cause) {

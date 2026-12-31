@@ -1,5 +1,4 @@
 import { Input, type InputProps, type InputRef } from "antd";
-import { AGENT_LIST_SEARCH_EVENT } from "@/lib/agent-page-controls";
 import { Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -14,20 +13,6 @@ export function ListSearchInput({ value = "", onValueChange, onKeyDown, allowCle
     const composing = useRef(false);
     const lastCommit = useRef(value);
     const inputRef = useRef<InputRef>(null);
-    useEffect(() => {
-        const input = inputRef.current?.input;
-        if (!input || props.disabled || props.readOnly) return;
-        const apply = (event: Event) => {
-            const query = (event as CustomEvent<unknown>).detail;
-            if (typeof query !== "string" || composing.current) return;
-            event.preventDefault();
-            lastCommit.current = query;
-            setDraft(query);
-            onValueChange(query);
-        };
-        input.addEventListener(AGENT_LIST_SEARCH_EVENT, apply);
-        return () => input.removeEventListener(AGENT_LIST_SEARCH_EVENT, apply);
-    }, [props.disabled, props.readOnly, onValueChange]);
     useEffect(() => {
         if (!composing.current) {
             lastCommit.current = value;
@@ -46,7 +31,6 @@ export function ListSearchInput({ value = "", onValueChange, onKeyDown, allowCle
         <Input
             {...props}
             ref={inputRef}
-            data-agent-list-search=""
             value={draft}
             className={cn("list-search-field", className)}
             allowClear={

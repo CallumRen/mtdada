@@ -11,12 +11,15 @@ describe("emotion edit model capability", () => {
     test("requires two reference images instead of the OpenAI Images protocol", () => {
         expect(supportsEmotionEdit(defaultImageCapabilityConfig("openai-image").references)).toBe(true);
         expect(supportsEmotionEdit(defaultImageCapabilityConfig("volcengine-ark-image").references)).toBe(true);
-        expect(supportsEmotionEdit(defaultImageCapabilityConfig("grok-image").references)).toBe(false);
+        expect(supportsEmotionEdit(defaultImageCapabilityConfig("dashscope-vidu-image").references)).toBe(true);
+        expect(supportsEmotionEdit({ maxImages: 2 })).toBe(true);
+        expect(supportsEmotionEdit({ maxImages: 1 })).toBe(false);
     });
 
     test("sends pixel sizes only to models that accept them", () => {
         expect(emotionGenerationSizeFor(defaultImageCapabilityConfig("openai-image").size, wideRegion)).toBe("1536x1024");
-        expect(emotionGenerationSizeFor(defaultImageCapabilityConfig("gemini-image").size, wideRegion)).toBe("3:2");
+        expect(emotionGenerationSizeFor({ parameter: "aspect_ratio", values: ["1:1", "3:2"], allowCustom: false, default: "1:1" }, wideRegion)).toBe("3:2");
+        expect(emotionGenerationSizeFor(defaultImageCapabilityConfig("dashscope-vidu-image").size, wideRegion)).toBe("1:1");
         expect(emotionGenerationSizeFor({ parameter: "aspect_ratio", values: ["1:1", "16:9"], allowCustom: false, default: "1:1" }, wideRegion)).toBe("1:1");
     });
 });

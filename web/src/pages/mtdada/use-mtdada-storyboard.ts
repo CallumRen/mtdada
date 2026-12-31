@@ -28,10 +28,7 @@ import { resolveStoryboardGenerationContext } from "@/lib/mtdada/mtdada-storyboa
 import { reconcileStoryboardTargetConnections, storyboardComposerContent, storyboardRowReferenceNodeIds } from "@/lib/mtdada/mtdada-storyboard-materializer";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { navigateToSettings } from "@/lib/settings-navigation";
-import type { Skill } from "@/services/api/skills";
 import { createGenerationTask, waitForGenerationTask } from "@/services/api/task-center";
-import { skillRuntime } from "@/services/skill-runtime";
-import { submitStoryboardTask } from "@/services/storyboard-submission";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { modelDisplayName, resolveModelRequestConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import {
@@ -44,7 +41,6 @@ import {
 
 type UseMtdadaStoryboardOptions = {
     projectId: string;
-    addedSkills: Skill[];
     nodesRef: { current: MtdadaNodeData[] };
     connectionsRef: { current: MtdadaConnection[] };
     setNodes: Dispatch<SetStateAction<MtdadaNodeData[]>>;
@@ -60,7 +56,6 @@ const NODE_STATUS_ERROR = "error" as const;
 
 export function useMtdadaStoryboard({
     projectId,
-    addedSkills,
     nodesRef,
     connectionsRef,
     setNodes,
@@ -83,7 +78,7 @@ export function useMtdadaStoryboard({
         if (!count) return resolve(false);
         modal.confirm({
             title: `确认提交 ${count} 个${taskLabel}任务`,
-            content: `任务数：${count}；模型：${modelDisplayName(effectiveConfig, model)}。当前没有可用价格数据，将提交 ${count} 个外部模型任务。`,
+            content: "将使用 " + modelDisplayName(effectiveConfig, model) + " 生成。模型服务商可能收取费用。",
             okText: "确认生成",
             cancelText: "取消",
             centered: true,
@@ -168,16 +163,11 @@ export function useMtdadaStoryboard({
         }
         storyboardRequests.current.add(nodeId);
         try {
-            const skillExecution = await skillRuntime.prepare({
-                profile: "shortDrama",
-                prompt: expandedPrompt,
-                skills: addedSkills,
-            });
             assertCurrent();
-            setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, composerContent: cleanedPrompt, status: NODE_STATUS_LOADING, taskStage: "正在创建任务", taskProgress: 0, errorDetails: undefined, ...skillExecution.metadata } } : node));
+            setNodes((current) => current.map((node) => node.id === nodeId ? { ...node, metadata: { ...node.metadata, composerContent: cleanedPrompt, status: NODE_STATUS_LOADING, taskStage: "正在创建任务", taskProgress: 0, errorDetails: undefined } } : node));
             assertCurrent();
             // 输入框内容只是剧情，拆镜要求与镜头数、每镜时长都必须随契约一起发出去。
-            const storyboardPrompt = withStoryboardOutputContract(skillExecution.prompt, { shotCount: requestedShotCount, shotDurationSeconds });
+            const storyboardPrompt = withStoryboardOutputContract(expandedPrompt, { shotCount: requestedShotCount, shotDurationSeconds });
             const request = {
                 projectId,
                 type: "mtdada_text",
@@ -194,23 +184,10 @@ export function useMtdadaStoryboard({
                     shotDurationSeconds,
                     shotCount: requestedShotCount,
                     config: backendProviderConfig(generationConfig, "text"),
-                    metadata: { nodeId, ...skillExecution.metadata },
+                    metadata: { nodeId },
                 },
             };
-            const managed = Boolean(logicalModelIDForConfig(generationConfig) || resolveModelRequestConfig(generationConfig, generationConfig.model).channelId);
-            const task = managed ? await submitStoryboardTask(request, { signal, assertCurrent, confirm: (submission) => new Promise<boolean>((resolve) => {
-                const quote = submission.quote;
-                const dialog = modal.confirm({
-                    title: "确认生成分镜",
-                    content: `使用 ${modelDisplayName(effectiveConfig, quote.model)} 拆分镜头。${quote.estimated ? "预计" : ""}平台费用 ${quote.amountMicrocredits / 1_000_000} 积分；自定义渠道费用由渠道另计，按用量计费以实际结算为准。${(scriptNode.metadata?.storyboard?.rows || []).length ? "本次将替换现有分镜行，原图片视频保留，镜头关联需要重新核对。" : "确认后生成可编辑的分镜表。"}`,
-                    okText: "确认生成", cancelText: "取消", centered: true,
-                    onOk: () => resolve(true), onCancel: () => resolve(false),
-                    afterClose: () => signal.removeEventListener("abort", cancel),
-                });
-                const cancel = () => { dialog.destroy(); resolve(false); };
-                signal.addEventListener("abort", cancel, { once: true });
-                if (signal.aborted) cancel();
-            }) }) : await (async () => {
+            const task = await (async () => {
                 const confirmed = await confirmGenerationSubmission(1, generationConfig.model, `专业拆镜${(scriptNode.metadata?.storyboard?.rows || []).length ? "（替换现有镜头，保留原媒体）" : ""}`);
                 if (!confirmed) return undefined;
                 assertCurrent();
@@ -262,7 +239,7 @@ export function useMtdadaStoryboard({
             }));
             storyboardRequests.current.delete(nodeId);
         }
-    }, [addedSkills, confirmGenerationSubmission, connectionsRef, effectiveConfig, isAiConfigReady, message, modal, nodesRef, projectId, replaceScriptRows, setNodes]);
+    }, [confirmGenerationSubmission, connectionsRef, effectiveConfig, isAiConfigReady, message, modal, nodesRef, projectId, replaceScriptRows, setNodes]);
 
     const ensureScriptImageNodes = useCallback((nodeId: string, rowIds: string[]) => {
         const scriptNode = nodesRef.current.find((node) => node.id === nodeId && node.type === MtdadaNodeType.Script);

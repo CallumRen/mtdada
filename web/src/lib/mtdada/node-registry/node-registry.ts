@@ -1,7 +1,6 @@
 import type { MtdadaNodeData, MtdadaNodeTypeId } from "@/types/mtdada";
-import type { PluginMtdadaNodeContribution } from "@/lib/plugins/plugin-types";
 
-import { mtdadaNodeDefinitionFromPlugin, type MtdadaNodeDefinition } from "./node-definition";
+import type { MtdadaNodeDefinition } from "./node-definition";
 
 /** 模块级注册表 */
 const definitions = new Map<MtdadaNodeTypeId, MtdadaNodeDefinition>();
@@ -23,11 +22,6 @@ export function registerNodeDefinitions(defs: MtdadaNodeDefinition[], ownerId = 
         definitions.set(def.type, def);
         ownerByType.set(def.type, ownerId);
     }
-}
-
-/** Registers schema-driven mtdada nodes from the unified plugin manifest. */
-export function registerPluginMtdadaNodes(pluginId: string, nodes: PluginMtdadaNodeContribution[]) {
-    registerNodeDefinitions(nodes.map((node) => mtdadaNodeDefinitionFromPlugin(pluginId, node)), pluginId);
 }
 
 /**

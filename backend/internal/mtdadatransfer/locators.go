@@ -45,7 +45,6 @@ func NormalizeSnapshotLocators(snapshot *Snapshot) error {
 	return transformSnapshotDocuments(snapshot, NormalizeLocators)
 }
 
-// ScopeResourceURLs 在身份重写后绑定目标空间，团队副本不能继续访问源空间的媒体 URL。
 func ScopeResourceURLs(snapshot *Snapshot, prefix string) error {
 	return transformSnapshotDocuments(snapshot, func(value any) { scopeResourceURLs(value, prefix) })
 }

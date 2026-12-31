@@ -14,7 +14,7 @@ type siteTrafficFunnelEvent struct {
 }
 
 func siteTrafficFunnelEventRow(session string, source siteTrafficFunnelEvent, from time.Time) model.SiteTrafficEvent {
-	page, kind, action := "inspirations", "page_view", ""
+	page, kind, action := "mtdada_list", "page_view", ""
 	switch source.step {
 	case 0:
 		page = "history"
@@ -111,23 +111,23 @@ func TestSiteTrafficFunnelSubmitUnionRetriesAndSessionPartition(t *testing.T) {
 	repo, _ := siteTrafficRepositoryFixture(t)
 	from := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
 	var rows []model.SiteTrafficEvent
-	actions := []string{"creation_submit_text", "creation_submit_image", "creation_submit_video", "creation_submit_agent", "new_mtdada", "creation_submit_text"}
+	actions := []string{"creation_submit_text", "creation_submit_image", "creation_submit_video", "new_mtdada", "creation_submit_text"}
 	for index, action := range actions {
 		session := "submit-" + action
-		if index == 5 {
+		if index == 4 {
 			session = "submit-wrong-source"
 		}
 		for _, source := range []siteTrafficFunnelEvent{{step: 1}, {step: 2, second: 1}, {step: 3, second: 2}} {
 			rows = append(rows, siteTrafficFunnelEventRow(session, source, from))
 		}
 		page := "create"
-		if index == 5 {
+		if index == 4 {
 			page = "tools_video"
 		}
 		rows = append(rows, siteTrafficFunnelEventRow(session, siteTrafficFunnelEvent{step: 4, second: 3, page: page, action: action}, from))
-		if index < 4 {
+		if index < 3 {
 			// 同会话后续再点另一种提交意图，也只能在S4计一次。
-			rows = append(rows, siteTrafficFunnelEventRow(session, siteTrafficFunnelEvent{step: 4, second: 4, action: "creation_submit_agent"}, from))
+			rows = append(rows, siteTrafficFunnelEventRow(session, siteTrafficFunnelEvent{step: 4, second: 4, action: "creation_submit_image"}, from))
 		}
 	}
 	rows = append(rows, siteTrafficFunnelEventRow("action-only", siteTrafficFunnelEvent{step: 4}, from))
@@ -142,7 +142,7 @@ func TestSiteTrafficFunnelSubmitUnionRetriesAndSessionPartition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []SiteTrafficFunnelCounts{{Step: 1, Visits: 6, PossibleVisits: 6}, {Step: 2, Visits: 6, PossibleVisits: 6}, {Step: 3, Visits: 6, PossibleVisits: 6}, {Step: 4, Visits: 4, PossibleVisits: 4}}
+	want := []SiteTrafficFunnelCounts{{Step: 1, Visits: 5, PossibleVisits: 5}, {Step: 2, Visits: 5, PossibleVisits: 5}, {Step: 3, Visits: 5, PossibleVisits: 5}, {Step: 4, Visits: 3, PossibleVisits: 3}}
 	if !reflect.DeepEqual(result.Funnel, want) {
 		t.Fatalf("S4 must union four supported create submissions and deduplicate sessions/retries: %+v", result.Funnel)
 	}

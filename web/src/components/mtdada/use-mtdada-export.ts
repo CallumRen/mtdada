@@ -3,22 +3,16 @@ import { createElement, useId, useRef, useState } from "react";
 
 import { exportMtdadaTransfer } from "@/services/mtdada-transfer";
 import type { MtdadaProject } from "@/stores/mtdada/use-mtdada-store";
-import { useMtdadaTransferAccess } from "@/hooks/use-mtdada-transfer-access";
 
 /** 所有画布导出入口共用加载反馈和异常处理，重复点击不再启动额外下载。 */
 export function useMtdadaExport() {
     const { message } = App.useApp();
-    const access = useMtdadaTransferAccess();
     const running = useRef(false);
     const [exporting, setExporting] = useState(false);
     const messageKey = useId();
 
     const exportProjects = async (load: () => Promise<MtdadaProject[]>, fileName: string) => {
         if (running.current) return;
-        if (!access.allowed) {
-            message.info(access.reason);
-            return;
-        }
         running.current = true;
         const controller = new AbortController();
         setExporting(true);
@@ -51,5 +45,5 @@ export function useMtdadaExport() {
         }
     };
 
-    return { exporting, exportProjects, canTransfer: access.allowed, transferHint: access.reason };
+    return { exporting, exportProjects };
 }

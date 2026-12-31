@@ -15,15 +15,12 @@ import type { MtdadaTheme } from "@/lib/mtdada-theme";
 import { formatBytes } from "@/lib/image-utils";
 import { MtdadaNodeType, type MtdadaNodeData } from "@/types/mtdada";
 import { isResourceUrl } from "@/services/api/resources";
-import { getNodeDefinition } from "@/lib/mtdada/node-registry";
-import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { MtdadaResourceMentionTextarea } from "./mtdada-resource-mention-textarea";
 import { MtdadaVideoPreviewImage } from "./mtdada-video-preview-image";
 import { MtdadaFileUploadContent } from "./mtdada-file-upload-content";
 import { MarkdownTextPreview } from "./mtdada-markdown-text-preview";
 import { ColorGradeNodeContent } from "./nodes/color-grade-node";
 import { PanoramaNodeContent } from "./nodes/panorama-node";
-import { ArtCritiqueNodeContent } from "./nodes/ai-art-critique-node";
 import { MediaConversionNodeContent } from "./nodes/media-conversion-node";
 import { MEDIA_CONVERSION_NODE_TYPE } from "@/lib/media-conversion/contracts";
 import { AudioNodeContent, EmptyImageContent, ImageNodeContent, VideoNodeContent } from "./mtdada-node-media-content";
@@ -79,7 +76,7 @@ export function mtdadaNodeRendersStatusContent(node: MtdadaNodeData, options: { 
     if (node.metadata?.fileUpload) return false;
     if (options.hasCustomRenderer && node.type === MtdadaNodeType.Script) return true;
     if (options.hasCustomRenderer && mtdadaNodeUsesCustomContent(node, options.isEditingContent)) return false;
-    if (node.type === ART_CRITIQUE_NODE_TYPE || node.type === MEDIA_CONVERSION_NODE_TYPE) return false;
+    if (node.type === MEDIA_CONVERSION_NODE_TYPE) return false;
     if (options.isBatchRoot) return !node.metadata?.content && !node.metadata?.storageKey;
     return true;
 }
@@ -95,14 +92,11 @@ export function MtdadaNodeContent(props: MtdadaNodeContentProps) {
     if (props.renderLOD === "preview") return <MtdadaNodePreviewContent node={props.node} theme={props.theme} />;
     const hasCustomContent = mtdadaNodeUsesCustomContent(props.node, props.isEditingContent);
     if (hasCustomContent && props.renderNodeContent) return props.renderNodeContent(props.node);
-    if (props.node.type === ART_CRITIQUE_NODE_TYPE) return <ArtCritiqueNodeContent node={props.node} />;
     if (props.node.type === MEDIA_CONVERSION_NODE_TYPE) return <MediaConversionNodeContent node={props.node} theme={props.theme} />;
     if (props.isBatchRoot) return <ImageNodeContent {...props} />;
     if (props.node.metadata?.status === "loading") return <LoadingContent node={props.node} theme={props.theme} onOpenTaskDetails={props.onOpenTaskDetails} />;
     if (props.node.metadata?.status === "error") return <ErrorContent node={props.node} theme={props.theme} onRetry={props.onRetry} onReloadResource={props.onReloadResource} onOpenTaskDetails={props.onOpenTaskDetails} />;
 
-    const pluginDefinition = getNodeDefinition(props.node.type)?.plugin;
-    if (pluginDefinition) return <PluginMtdadaNodeContent {...props} renderer={pluginDefinition.renderer} schema={pluginDefinition.schema} />;
     const Renderer = nodeContentRenderers[props.node.type];
     return Renderer ? <Renderer {...props} /> : <UnknownNodeContent theme={props.theme} />;
 }
@@ -149,37 +143,6 @@ function MtdadaNodePreviewContent({ node, theme }: { node: MtdadaNodeData; theme
         );
     }
     return <MtdadaNodeShellContent node={node} theme={theme} />;
-}
-
-function PluginMtdadaNodeContent({ node, theme, renderer, schema }: MtdadaNodeContentProps & { renderer: "declarative" | "sandbox"; schema: Record<string, unknown> }) {
-    if (renderer === "sandbox") {
-        return (
-            <div className="flex h-full w-full items-center justify-center p-4 text-center text-xs" style={{ color: theme.node.placeholder }}>
-                插件节点等待隔离运行时
-            </div>
-        );
-    }
-    const data = node.metadata?.pluginData || {};
-    const fields = Object.keys(schema.properties && typeof schema.properties === "object" ? (schema.properties as Record<string, unknown>) : schema);
-    return (
-        <div className="flex h-full w-full flex-col gap-3 overflow-auto p-4 pt-10 text-xs" style={{ color: theme.node.text }}>
-            {fields.length ? (
-                fields.map((field) => (
-                    <div key={field} className="flex flex-col gap-1">
-                        <span className="font-medium opacity-60">{field}</span>
-                        <span className="whitespace-pre-wrap break-words opacity-90">{formatPluginValue(data[field] ?? (field === "content" ? node.metadata?.content : undefined))}</span>
-                    </div>
-                ))
-            ) : (
-                <span className="whitespace-pre-wrap break-words">{node.metadata?.content || "插件节点"}</span>
-            )}
-        </div>
-    );
-}
-
-function formatPluginValue(value: unknown) {
-    if (value === undefined || value === null || value === "") return "未设置";
-    return typeof value === "string" ? value : JSON.stringify(value);
 }
 
 const nodeContentRenderers: Partial<Record<string, (props: MtdadaNodeContentProps) => ReactNode>> = {
@@ -391,8 +354,7 @@ export function MtdadaNodeImageInfo({ node }: { node: MtdadaNodeData }) {
 export function MtdadaNodeProducedModel({ stored }: { stored: string }) {
     // Keep catalog subscriptions off the MtdadaNode shell and avoid normalizing config per node.
     const channels = useConfigStore((state) => state.config.channels);
-    const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
-    const visibleChannels = useMemo(() => (customChannelsEnabled ? channels : channels.filter((channel) => channel.scope === "system")), [channels, customChannelsEnabled]);
+    const visibleChannels = useMemo(() => channels.filter((channel) => channel.scope === "system"), [channels]);
     const label = producedModelLabel({ channels: visibleChannels }, stored);
     return <span className="max-w-full min-w-0 truncate rounded-[var(--r-sm)] bg-black/55 px-2 py-1 text-[var(--fs-label)] font-medium leading-none text-white backdrop-blur-sm">{label}</span>;
 }

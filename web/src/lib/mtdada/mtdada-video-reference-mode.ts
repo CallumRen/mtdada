@@ -1,18 +1,11 @@
-import { inferVideoOperation, type ModelInputSummary } from "@/lib/model-selection";
+import { type ModelInputSummary } from "@/lib/model-selection";
 import { MtdadaNodeType, type MtdadaNodeData, type MtdadaNodeMetadata, type MtdadaVideoReferenceMode } from "@/types/mtdada";
-import { isMtdadaWorkflowProvider } from "./mtdada-workflow";
-
-export function usesProjectedVideoReferences(node: MtdadaNodeData | undefined) {
-    const metadata = node?.metadata;
-    return metadata?.dramaRef?.kind === "segment" && !metadata.videoReferenceMode && Boolean(metadata.videoStartFrameNodeId || metadata.videoEndFrameNodeId);
-}
 
 export function mtdadaVideoReferenceMode(node: MtdadaNodeData | undefined, hasMedia: boolean): MtdadaVideoReferenceMode | undefined {
-    if (node?.type !== MtdadaNodeType.Video || isMtdadaWorkflowProvider(node.metadata)) return undefined;
+    if (node?.type !== MtdadaNodeType.Video) return undefined;
     const { videoReferenceMode, videoEditOperation, videoStartFrameNodeId, videoEndFrameNodeId } = node.metadata ?? {};
     if (videoEditOperation && !["text_to_video", "reference_to_video", "image_to_video", "audio_to_video"].includes(videoEditOperation)) return undefined;
     if (videoReferenceMode === "frames" || videoReferenceMode === "text") return videoReferenceMode;
-    if (usesProjectedVideoReferences(node)) return "all";
     if (!videoReferenceMode && videoEditOperation !== "reference_to_video" && (videoStartFrameNodeId || videoEndFrameNodeId)) return "frames";
     return hasMedia ? "all" : "text";
 }
@@ -21,7 +14,6 @@ export function mtdadaVideoOperation(node: MtdadaNodeData | undefined, input: Mo
     const hasVisual = input.imageCount + input.characterCount + input.videoCount > 0;
     const mode = mtdadaVideoReferenceMode(node, hasVisual || input.audioCount > 0);
     if (!mode) return node?.metadata?.videoEditOperation;
-    if (usesProjectedVideoReferences(node)) return inferVideoOperation(input);
     return videoReferenceOperation(mode, hasVisual);
 }
 

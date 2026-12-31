@@ -5,19 +5,25 @@ import { IMAGE_RATIOS, imagePresetForRatio, imageSizeConfigWithPresets, imageTie
 import { defaultImageCapabilityConfig } from "../src/lib/model-capabilities";
 import { projectLogicalCapability } from "../src/lib/user-session";
 import { capabilitySpecFromChannelModel, mergeCapabilitySpecs } from "../src/pages/admin/logical-models/model-routing-capabilities";
-import type { ChannelModel } from "../src/services/api/wallet";
+import type { ChannelModel } from "../src/services/api/channel-models";
+
+function ratioProfile() {
+    const profile = defaultImageCapabilityConfig();
+    profile.size = { parameter: "aspect_ratio", values: [...IMAGE_RATIOS], default: "1:1", allowCustom: false };
+    return profile;
+}
 
 function channelModelWithPresets(): ChannelModel {
-    const profile = defaultImageCapabilityConfig("gemini-image", "test");
+    const profile = ratioProfile();
     profile.quality = { supported: false, values: [], default: "auto" };
     profile.size = imageSizeConfigWithPresets(profile, IMAGE_RATIOS.flatMap((ratio) => [imagePresetForRatio("1k", ratio), imagePresetForRatio("4k", ratio)]));
     return {
         id: "cm-1",
         channelId: "ch-1",
-        modelKey: "nano-banana",
-        displayName: "Nano Banana",
+        modelKey: "ratio-image",
+        displayName: "Ratio image",
         capability: "image",
-        protocol: "gemini-image",
+        protocol: "test-ratio",
         capabilityConfig: { version: 1, image: profile },
     } as ChannelModel;
 }
@@ -46,9 +52,9 @@ describe("前台模型同步系统模型尺寸档位", () => {
     });
 
     test("合并供应线路时并集 1K/4K 预设", () => {
-        const oneK = defaultImageCapabilityConfig("gemini-image", "a");
+        const oneK = ratioProfile();
         oneK.size = imageSizeConfigWithPresets(oneK, [imagePresetForRatio("1k", "16:9")]);
-        const fourK = defaultImageCapabilityConfig("gemini-image", "b");
+        const fourK = ratioProfile();
         fourK.quality = { supported: false, values: [], default: "auto" };
         fourK.size = imageSizeConfigWithPresets(fourK, [imagePresetForRatio("4k", "16:9")]);
         const merged = mergeCapabilitySpecs("image", [

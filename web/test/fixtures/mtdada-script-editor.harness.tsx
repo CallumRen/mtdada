@@ -31,7 +31,6 @@ const { createRoot } = await import("react-dom/client");
 const { App, ConfigProvider } = await import("antd");
 const { MtdadaScriptEditor } = await import("../../src/components/mtdada/mtdada-script-node");
 const { storyboardGenerationTargets } = await import("../../src/components/mtdada/mtdada-script-editor-model");
-const { useGlobalAgentStore } = await import("../../src/stores/use-global-agent-store");
 const { MtdadaNodeType } = await import("../../src/types/mtdada");
 
 const clientHeight = Object.getOwnPropertyDescriptor(dom.HTMLElement.prototype, "clientHeight");
@@ -102,12 +101,10 @@ beforeEach(() => {
     editedAssets = mock(() => {});
     focusedOutput = mock(() => {});
     retriedBatch = mock(() => {});
-    useGlobalAgentStore.getState().reset();
 });
 afterEach(async () => {
     await act(async () => root.unmount());
     host.remove();
-    useGlobalAgentStore.getState().reset();
     mock.restore();
 });
 afterAll(() => {
@@ -442,7 +439,6 @@ test("locked scripts allow browsing and output navigation while guarding every e
     expect(detail().querySelector<HTMLTextAreaElement>('[aria-label="镜头 2 台词/旁白"]')?.disabled).toBe(true);
     await typeValue("镜头 2 台词/旁白", "不应写入");
     expect(latest.metadata!.storyboard!.rows[1].dialogue).toBe("台词 2");
-    expect(button("与小影讨论镜头 2").disabled).toBe(true);
     expect(button("删除镜头 2").disabled).toBe(true);
     await selectTab("生成提示");
     expect(detail().querySelector<HTMLTextAreaElement>('[aria-label="镜头 2 视频提示词"]')?.disabled).toBe(true);
@@ -520,26 +516,6 @@ test("copying a shot retains its content and assets without sharing output or pr
     expect(generationCalls).toEqual([]);
 });
 
-test("discussion closes the editor then opens the assistant with stable node and row identities", async () => {
-    await render();
-    const unsubscribe = useGlobalAgentStore.subscribe((state, previous) => {
-        if (state.prefillRequest !== previous.prefillRequest && state.prefillRequest) calls.push("prefill");
-    });
-    try {
-        await click("编辑镜头 2");
-        await click("与小影讨论镜头 2");
-        expect(calls).toEqual(["close", "prefill"]);
-        const store = useGlobalAgentStore.getState();
-        expect(store.open).toBe(true);
-        expect(store.prefillRequest?.displayText).toBe("讨论镜头 2");
-        expect(store.prefillRequest?.text).toContain("节点ID：script-node");
-        expect(store.prefillRequest?.text).toContain("镜头行ID：row-2");
-        expect(store.prefillRequest?.autoSubmit).not.toBe(true);
-    } finally {
-        unsubscribe();
-    }
-});
-
 test("generation targets skip completed, queued, loading and empty shots while allowing failed output retries", () => {
     const rows = [row(1), row(2), row(3), row(4), row(5), row(6), row(7)];
     for (const item of rows.slice(1)) {
@@ -573,7 +549,7 @@ test("keyframe mode counts only pending videos missing a usable image and keeps 
     expect(storyboardGenerationTargets(latest, rows, nodes)).toEqual({ imageIds: ["row-1", "row-3"], videoIds: ["row-2"], uncertainImageIds: [], uncertainVideoIds: [], missingKeyframeCount: 1 });
 });
 
-test("uncertain costs stay out of batch generation, retry the original task explicitly and unlock after a newer ordinary failure", async () => {
+test("uncertain task results stay out of batch generation, retry the original task explicitly and unlock after a newer ordinary failure", async () => {
     Object.assign(latest.metadata!.storyboard!.rows[1], { imageNodeId: "image-2", videoNodeId: "video-2" });
     outputNodes = [mediaNode("image-2", MtdadaNodeType.Image, { status: "error" }), mediaNode("video-2", MtdadaNodeType.Video, { status: "error" })];
     const uncertainBatches = [queuedBatch("storyboard_image", "image-2"), queuedBatch("storyboard_video", "video-2")].map((batch): MtdadaGenerationBatch => ({
@@ -592,7 +568,7 @@ test("uncertain costs stay out of batch generation, retry the original task expl
     await render();
     await toggleShot(1);
     await toggleShot(2);
-    expect(editor().querySelector('[aria-label="批量制作"]')?.textContent).toContain("费用待确认的任务已排除");
+    expect(editor().querySelector('[aria-label="批量制作"]')?.textContent).toContain("结果待确认的任务已排除");
     await click("生成分镜图1");
     await click("生成视频1");
     expect(generationCalls).toEqual([
@@ -604,7 +580,7 @@ test("uncertain costs stay out of batch generation, retry the original task expl
     await selectTab("画面与资产");
     const video = detail().querySelector('[aria-label="镜头视频"]')!;
     const image = detail().querySelector('[aria-label="分镜图"]')!;
-    expect(video.textContent).toContain("提交前会再次确认费用");
+    expect(video.textContent).toContain("重试原任务会继续使用画布任务中的提示词和引用，不会同步本次分镜修改");
     await click("重试原任务", video);
     await click("重试原任务", image);
     expect(retriedBatch).toHaveBeenNthCalledWith(1, "batch-video-2", "item-video-2");
@@ -620,7 +596,7 @@ test("uncertain costs stay out of batch generation, retry the original task expl
         uncertainVideoIds: [],
         missingKeyframeCount: 0,
     });
-    expect(editor().querySelector('[aria-label="批量制作"]')?.textContent).not.toContain("费用待确认");
+    expect(editor().querySelector('[aria-label="批量制作"]')?.textContent).not.toContain("结果待确认");
     expect(button("按当前分镜重试", video).disabled).toBe(false);
     await click("生成视频2");
     expect(generationCalls.at(-1)).toEqual({ kind: "videos", rowIds: ["row-1", "row-2"] });

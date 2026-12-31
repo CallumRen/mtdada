@@ -3,7 +3,7 @@ import type { ThemePack } from "../types";
 
 import { INK_MTDADA_PRESETS, INK_MTDADA_THEMES } from "./mtdada";
 import { InkOrb } from "./ink-orb";
-import { InkCreditMark, InkNotFoundHills, InkSignalArt } from "./marks";
+import { InkNotFoundHills, InkSignalArt } from "./marks";
 import { LONGYING_INK_SKIN, LONGYING_INK_SKIN_ID } from "./skin";
 
 import "./theme.css";
@@ -13,8 +13,6 @@ import "./shell.css";
 import "./create.css";
 import "./library.css";
 import "./mtdada.css";
-import "./drama.css";
-import "./agent.css";
 import "./overlays.css";
 import "./media.css";
 
@@ -26,7 +24,6 @@ export const longyingInkTheme: ThemePack = {
     agentOrb: InkOrb,
     launcher: { defaultForm: "capsule" },
     signalArt: InkSignalArt,
-    creditMark: InkCreditMark,
     notFound: { backdrop: InkNotFoundHills },
     mtdada: { themes: INK_MTDADA_THEMES, presets: INK_MTDADA_PRESETS },
     copy: {

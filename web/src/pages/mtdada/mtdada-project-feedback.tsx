@@ -5,7 +5,6 @@ import { CheckCircle2, CloudUpload, Eye, LoaderCircle, RotateCcw, TriangleAlert,
 
 import type { GenerationTask } from "@/services/api/task-center";
 import { mtdadaThemes } from "@/lib/mtdada-theme";
-import type { MtdadaOperationChange } from "./use-mtdada-operation-history";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 
 export type MtdadaUploadStatus = {
@@ -79,45 +78,6 @@ export function TaskDetailItem({ label, value }: { label: string; value: string 
             <div className="text-[var(--fs-tiny)] opacity-50">{label}</div>
             <div className="mt-1 truncate text-xs font-medium" title={value}>
                 {value}
-            </div>
-        </div>
-    );
-}
-
-export function MtdadaOperationChangeToast({ change, theme, onView, onUndo, onClose }: { change: MtdadaOperationChange; theme: MtdadaTheme; onView: () => void; onUndo: () => void; onClose: () => void }) {
-    const { t } = useTranslation();
-    return (
-        <div
-            data-mtdada-no-zoom
-            aria-live="polite"
-            className="absolute bottom-20 right-4 z-[var(--z-panel-floating)] w-[var(--panel-width-compact)] rounded-lg border p-3 shadow-lg backdrop-blur-xl"
-            style={{ background: theme.toolbar.panel, borderColor: theme.toolbar.border, color: theme.node.text }}
-        >
-            <div className="flex items-start gap-2">
-                <span className="grid size-8 shrink-0 place-items-center rounded-md" style={{ background: theme.toolbar.itemHover, color: theme.node.activeStroke }}>
-                    <span className="size-2 rounded-full bg-current" />
-                </span>
-                <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-semibold">{t("mtdadaPage.feedback.agentWroteBack")}</span>
-                    <span className="mt-0.5 block truncate text-[var(--fs-label)]" style={{ color: theme.node.muted }}>
-                        {t("mtdadaPage.feedback.undoSummary", { summary: change.summary, count: change.undoCount })}
-                    </span>
-                </span>
-                <button type="button" className="grid size-7 place-items-center rounded-md opacity-55 transition hover:opacity-100" onClick={onClose} aria-label={t("common.close")}>
-                    <X className="size-3.5" />
-                </button>
-            </div>
-            <div className="mt-3 flex items-center justify-end gap-2">
-                {change.nodeIds.length ? (
-                    <button type="button" className="inline-flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium transition hover:bg-black/5 dark:hover:bg-white/10" onClick={onView}>
-                        <Eye className="size-3.5" />
-                        {t("mtdadaPage.feedback.viewChanges")}
-                    </button>
-                ) : null}
-                <button type="button" className="inline-flex h-8 items-center gap-2 rounded-md px-2 text-xs font-medium transition hover:bg-black/5 dark:hover:bg-white/10" onClick={onUndo}>
-                    <RotateCcw className="size-3.5" />
-                    {t("mtdadaPage.feedback.undoChanges")}
-                </button>
             </div>
         </div>
     );

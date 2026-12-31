@@ -24,29 +24,6 @@ func (s *Service) RequireAdmin(user *model.User) error {
 	return nil
 }
 
-func (s *Service) AdminClearAgentHistory(actor *model.User, userID string) (int64, error) {
-	if err := s.RequireAdmin(actor); err != nil {
-		return 0, err
-	}
-	var freedBytes int64
-	err := s.repo.Transaction(func(tx *repository.Repository) error {
-		var err error
-		freedBytes, err = tx.ClearIdleAgentHistory(userID)
-		if err != nil {
-			return err
-		}
-		event, err := newAdminAuditEvent(actor, "user.agent_history.clear", "user", userID, "清理 Agent 全部历史", map[string]int64{"freedBytes": freedBytes})
-		if err != nil {
-			return err
-		}
-		return tx.AppendAdminAudit(event)
-	})
-	if err != nil {
-		return 0, err
-	}
-	return freedBytes, nil
-}
-
 func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminUserPage, error) {
 	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
@@ -56,36 +33,10 @@ func (s *Service) AdminUsers(actor *model.User, query AdminListQuery) (*AdminUse
 	if err != nil {
 		return nil, err
 	}
-	userIDs := make([]string, 0, len(users))
-	for _, user := range users {
-		userIDs = append(userIDs, user.ID)
-	}
-	accounts, err := s.repo.CreditAccounts(userIDs)
-	if err != nil {
-		return nil, err
-	}
-	accountByUserID := make(map[string]model.CreditAccount, len(accounts))
-	for _, account := range accounts {
-		accountByUserID[account.UserID] = account
-	}
-	totals, err := s.repo.UserCreditTotals(userIDs)
-	if err != nil {
-		return nil, err
-	}
 	result := make([]AdminUser, 0, len(users))
 	for _, user := range users {
-		account := accountByUserID[user.ID]
-		total := totals[user.ID]
 		result = append(result, AdminUser{
-			User:                       user,
-			AvailableMicrocredits:      account.AvailableMicrocredits,
-			ReservedMicrocredits:       account.ReservedMicrocredits,
-			ImageAvailableMicrocredits: account.ImageAvailableMicrocredits,
-			ImageReservedMicrocredits:  account.ImageReservedMicrocredits,
-			VideoAvailableMicrocredits: account.VideoAvailableMicrocredits,
-			VideoReservedMicrocredits:  account.VideoReservedMicrocredits,
-			RechargedMicrocredits:      total.RechargedMicrocredits,
-			ConsumedMicrocredits:       total.ConsumedMicrocredits,
+			User: user,
 		})
 	}
 	return &AdminUserPage{Users: result, Total: total, Page: page, Limit: limit}, nil
@@ -197,20 +148,11 @@ func (s *Service) CreateAdminUser(actor *model.User, req CreateAdminUserRequest)
 	if err := s.repo.Create(user); err != nil {
 		return nil, err
 	}
-	if err := s.ensureSignupBonus(user.ID); err != nil {
-		return nil, err
-	}
 	if err := s.appendAdminAudit(actor, "user.create", "user", user.ID, "\u521b\u5efa\u7528\u6237\u8d26\u53f7", map[string]any{"role": user.Role, "status": user.Status}); err != nil {
 		return nil, err
 	}
-	account, err := s.repo.CreditAccount(user.ID)
-	if err != nil {
-		return nil, err
-	}
 	return &AdminUser{
-		User:                  *user,
-		AvailableMicrocredits: account.AvailableMicrocredits,
-		ReservedMicrocredits:  account.ReservedMicrocredits,
+		User: *user,
 	}, nil
 }
 
@@ -288,9 +230,6 @@ func (s *Service) UpdateUser(actor *model.User, userID string, req UpdateUserReq
 	}
 	user.Role = nextRole
 	user.Status = nextStatus
-	if req.IsPromoter != nil {
-		user.IsPromoter = *req.IsPromoter
-	}
 	if req.UserGroup != nil {
 		groupCode, groupErr := s.requireExistingUserGroup(*req.UserGroup)
 		if groupErr != nil {
@@ -302,7 +241,7 @@ func (s *Service) UpdateUser(actor *model.User, userID string, req UpdateUserReq
 	if err := s.repo.Save(user); err != nil {
 		return nil, err
 	}
-	if err := s.appendAdminAudit(actor, "user.update", "user", user.ID, "更新用户账号状态或资料", map[string]any{"role": user.Role, "status": user.Status, "isPromoter": user.IsPromoter, "userGroup": normalizeUserGroupCode(user.UserGroup)}); err != nil {
+	if err := s.appendAdminAudit(actor, "user.update", "user", user.ID, "更新用户账号状态或资料", map[string]any{"role": user.Role, "status": user.Status, "userGroup": normalizeUserGroupCode(user.UserGroup)}); err != nil {
 		return nil, err
 	}
 	return user, nil

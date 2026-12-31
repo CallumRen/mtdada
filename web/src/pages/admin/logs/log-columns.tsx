@@ -11,7 +11,7 @@ import { AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import { IconButton } from "@/pages/admin/ui/controls";
 import { AdminRecordCell, AdminRecordTime } from "@/pages/admin/ui/record";
 import type { ApiCallLog } from "@/services/api/auth";
-import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecoveryAvailable, type LogView } from "./log-view";
+import { capabilityText, logStatus, requestKindText, videoRecoveryAvailable, type LogView } from "./log-view";
 
 type LogColumn = ColumnType<ApiCallLog> & { width: number };
 
@@ -150,24 +150,13 @@ const identityColumns: LogColumn[] = [
     },
 ];
 
-const billingColumns: LogColumn[] = [
-    { key: "reserved", title: "预授权", align: "right", width: 96, render: (_, log) => (log.billable && log.billingAvailable ? formatCredits(log.billingReservedMicrocredits) : missing) },
-    { key: "settled", title: "实收", align: "right", width: 96, render: (_, log) => (log.billable && log.billingAvailable && log.billingSettledMicrocredits !== undefined ? formatCredits(log.billingSettledMicrocredits) : missing) },
+const usageColumns: LogColumn[] = [
     {
         key: "cost",
         title: "成本积分",
         align: "right",
         width: 100,
         render: (_, log) => (log.creditCostMicrocredits !== undefined ? formatCredits(log.creditCostMicrocredits) : log.creditCostConfigured ? "待核算" : <span className="admin-log-secondary">未配置</span>),
-    },
-    {
-        key: "billingStatus",
-        title: "账务状态",
-        width: 100,
-        render: (_, log) => {
-            const status = log.billable && log.billingAvailable ? log.billingStatus : undefined;
-            return <AdminStatusBadge label={logBillingLabel(log)} tone={status === "settled" ? "success" : status === "uncertain" ? "warning" : "neutral"} />;
-        },
     },
     {
         key: "usage",
@@ -210,9 +199,9 @@ export function getLogColumns(view: LogView, onDetail: (id: string) => void, onP
     ];
     return [
         ...identityColumns,
-        ...(view === "billing" ? [] : diagnostics),
+        ...(view === "usage" ? [] : diagnostics),
         { key: "result", title: "结果", width: 190, render: (_, log) => <ResultCell log={log} showDelivery={all} /> },
-        ...(view === "troubleshoot" ? [] : billingColumns),
+        ...(view === "troubleshoot" ? [] : usageColumns),
         {
             key: "actions",
             title: "操作",

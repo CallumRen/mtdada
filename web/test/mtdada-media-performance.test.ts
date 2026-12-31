@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, test } from "bun:test";
@@ -22,12 +22,17 @@ const mtdadaProjectGenerationSource = readFileSync(resolve(import.meta.dir, "../
 const browserDownloadSource = readFileSync(resolve(import.meta.dir, "../src/services/browser-download.ts"), "utf8");
 const mtdadaNodeEditorSource = readFileSync(resolve(import.meta.dir, "../src/pages/mtdada/use-mtdada-node-editor.ts"), "utf8");
 const assetLibrarySource = moduleGroupSource("pages/assets/index.tsx");
-const dramaSharedFile = resolve(import.meta.dir, "../src/pages/projects/drama-shared.tsx");
 const videoPlayerSource = readFileSync(resolve(import.meta.dir, "../src/components/video-player.tsx"), "utf8");
 const mtdadaProjectSource = moduleGroupSource("pages/mtdada/project.tsx");
 const globalStylesSource = readFileSync(resolve(import.meta.dir, "../src/styles/globals.css"), "utf8");
 const resourceBlobCacheSource = readFileSync(resolve(import.meta.dir, "../src/services/resource-blob-cache.ts"), "utf8");
 const resourceApiSource = readFileSync(resolve(import.meta.dir, "../src/services/api/resources.ts"), "utf8");
+
+function nodeContentFunction(name: string) {
+    const match = mtdadaNodeContentSource.match(new RegExp("^export function " + name + "\\b[\\s\\S]*?^}$", "m"));
+    if (!match) throw new Error("Missing node content function " + name);
+    return match[0];
+}
 
 function node(id: string, type: MtdadaNodeType): MtdadaNodeData {
     return { id, type, title: id, position: { x: 0, y: 0 }, width: 320, height: 180, metadata: {} };
@@ -58,7 +63,7 @@ describe("large mtdada media rendering", () => {
     });
 
     test("decodes mtdada images synchronously so zoom re-rasterization never paints blank frames", () => {
-        const retainedImageSource = mtdadaNodeContentSource.match(/export function RetainedMtdadaImage[\s\S]*?\n}\n/)?.[0] || "";
+        const retainedImageSource = nodeContentFunction("RetainedMtdadaImage");
         expect(retainedImageSource).toContain('decoding="sync"');
         expect(retainedImageSource).not.toContain('decoding="async"');
     });
@@ -68,7 +73,7 @@ describe("large mtdada media rendering", () => {
     });
 
     test("keeps inactive video nodes on a viewport-gated static first frame", () => {
-        const inactivePreviewSource = mtdadaNodeContentSource.match(/function InactiveVideoPreview[\s\S]*?\n}\n\n(?:export )?function VideoPreviewPlayButton/)?.[0] || "";
+        const inactivePreviewSource = nodeContentFunction("InactiveVideoPreview");
         expect(mtdadaNodeContentSource).toContain("if (hasPersistedPreview || !nearViewport || (!node.metadata?.content && !node.metadata?.storageKey) || !updateMetadataRef.current)");
         expect(mtdadaNodeContentSource).not.toContain("hydrateMediaPreview");
         expect(inactivePreviewSource).toContain("hasPersistedPreview || !nearViewport");
@@ -108,12 +113,6 @@ describe("large mtdada media rendering", () => {
         expect(assetLibrarySource).toContain("downloadBrowserMedia({ storageKey: asset.data.storageKey");
     });
 
-    test.skipIf(!existsSync(dramaSharedFile))("optional drama workspace downloads directly from the authorized URL", () => {
-        const dramaSharedSource = readFileSync(dramaSharedFile, "utf8");
-        expect(dramaSharedSource).toContain('getResourceAccess(`resource:${resourceId}`, "download"');
-        expect(dramaSharedSource).not.toContain("response.blob()");
-    });
-
     test("merges concurrent full Blob consumers before starting the download", () => {
         expect(resourceBlobCacheSource).toContain("const blobInFlight = new Map<string, Promise<Blob | null>>();");
         expect(resourceBlobCacheSource).toContain("const pending = blobInFlight.get(target.key);");
@@ -140,10 +139,11 @@ describe("large mtdada media rendering", () => {
 
 describe("audio mtdada interaction", () => {
     test("uses a lightweight player without a native audio element or inactive mask", () => {
-        expect(mtdadaNodeContentSource).toContain("<MtdadaAudioPlayer node={node} theme={theme} />");
+        const audioNodeSource = nodeContentFunction("AudioNodeContent");
+        expect(audioNodeSource).toContain("<MtdadaAudioPlayer node={node} theme={theme} />");
         expect(mtdadaNodeContentSource).not.toContain("<audio");
         expect(mtdadaNodeContentSource).not.toContain("InactiveAudioPreview");
-        expect(mtdadaNodeContentSource.match(/function AudioNodeContent[\s\S]*?\n}\n/)?.[0] || "").not.toContain("useNodeResourceUrl");
+        expect(audioNodeSource).not.toContain("useNodeResourceUrl");
         expect(mtdadaAudioPlayerSource).not.toContain("播放结束，点击重新播放");
         expect(mtdadaAudioPlayerSource).not.toContain("pr-24");
         expect(mtdadaAudioPlayerSource).toContain('formatAudioTime(snapshot.currentTimeMs)} / ${durationMs ? formatAudioTime(durationMs) : "00:00"');

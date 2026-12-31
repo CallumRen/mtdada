@@ -1,207 +1,31 @@
 package app
 
 import (
-	"errors"
 	"testing"
 
 	"mtdada/backend/internal/model"
-	"mtdada/backend/internal/platform"
-	"mtdada/backend/internal/protocol"
 	"mtdada/backend/internal/repository"
 
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
-func TestFeatureAvailabilityDefaultsToDisableFrontendModels(t *testing.T) {
-	svc, _ := newFeatureAvailabilityTestService(t)
-
-	setting, err := svc.FeatureAvailability()
-	if err != nil {
+func TestFeatureAvailabilityDefaultsAndUpdate(t *testing.T) {
+	s, _ := newFeatureAvailabilityTestService(t)
+	before, err := s.FeatureAvailability()
+	if err != nil || !before.ImageWorkbenchEnabled || !before.VideoWorkbenchEnabled || !before.TaskCenterEnabled || before.FrontendModelsEnabled {
+		t.Fatalf("default features: %+v %v", before, err)
+	}
+	actor := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	next := before.FeatureAvailability
+	next.ImageWorkbenchEnabled = false
+	next.FrontendModelsEnabled = true
+	if _, err := s.UpdateFeatureAvailability(actor, next); err != nil {
 		t.Fatal(err)
 	}
-	if setting.TeamsEnabled || setting.EcommerceEnabled || setting.EcommerceVideoEnabled {
-		t.Fatalf("new features must default to disabled: %#v", setting)
-	}
-	if setting.WelcomeEnabled {
-		t.Fatal("welcome must stay hidden in the internal workspace")
-	}
-	if setting.Configured || setting.FeatureAvailability != platform.DefaultFeatureAvailability() {
-		t.Fatalf("FeatureAvailability() = %#v", setting)
-	}
-}
-
-func TestFeatureAvailabilityLegacySettingDisablesCustomChannels(t *testing.T) {
-	svc, db := newFeatureAvailabilityTestService(t)
-	legacy := &model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: `{"shortDramaEnabled":false,"taskCenterEnabled":true,"creditsEnabled":true}`}
-	if err := db.Create(legacy).Error; err != nil {
-		t.Fatal(err)
-	}
-
-	setting, err := svc.FeatureAvailability()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if setting.ShortDramaEnabled || setting.CustomChannelsEnabled || setting.PluginCenterEnabled || setting.CreditsEnabled || !setting.TaskCenterEnabled {
-		t.Fatalf("FeatureAvailability() = %#v", setting)
-	}
-	if setting.TeamsEnabled || setting.EcommerceEnabled || setting.EcommerceVideoEnabled {
-		t.Fatalf("new features must default to disabled: %#v", setting)
-	}
-	if setting.WelcomeEnabled {
-		t.Fatal("welcome must stay hidden in the internal workspace")
-	}
-}
-
-func TestWelcomeAvailabilityStaysDisabledAfterUpdates(t *testing.T) {
-	svc, _ := newFeatureAvailabilityTestService(t)
-	actor := &model.User{ID: "admin-welcome", Role: model.UserRoleAdmin}
-	for _, enabled := range []bool{false, true} {
-		value := platform.DefaultFeatureAvailability()
-		value.WelcomeEnabled = enabled
-		if _, err := svc.UpdateFeatureAvailability(actor, value); err != nil {
-			t.Fatal(err)
-		}
-		setting, err := svc.FeatureAvailability()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if setting.WelcomeEnabled {
-			t.Fatalf("welcome enabled after update with %v", enabled)
-		}
-	}
-}
-
-func TestUpdateFeatureAvailabilityPersistsAndAudits(t *testing.T) {
-	svc, db := newFeatureAvailabilityTestService(t)
-	actor := &model.User{ID: "admin-1", Role: model.UserRoleAdmin}
-	want := FeatureAvailability{ShortDramaEnabled: false, TaskCenterEnabled: true, CreditsEnabled: false, CustomChannelsEnabled: true, PluginCenterEnabled: false, SystemPluginsVisibleToUsers: false}
-
-	setting, err := svc.UpdateFeatureAvailability(actor, want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !setting.Configured || setting.ShortDramaEnabled || !setting.TaskCenterEnabled || setting.CreditsEnabled || setting.CustomChannelsEnabled || setting.PluginCenterEnabled || setting.SystemPluginsVisibleToUsers || setting.UpdatedBy != actor.ID {
-		t.Fatalf("UpdateFeatureAvailability() = %#v", setting)
-	}
-	if enabled, err := svc.FeatureEnabled(FeaturePluginCenter); err != nil || enabled {
-		t.Fatalf("FeatureEnabled(pluginCenter) = %v, %v", enabled, err)
-	}
-	if err := svc.RequireFeature(FeatureShortDrama); err == nil {
-		t.Fatal("RequireFeature(shortDrama) error = nil")
-	} else {
-		var authErr *AuthError
-		if !errors.As(err, &authErr) || authErr.Status != 403 {
-			t.Fatalf("RequireFeature(shortDrama) error = %#v", err)
-		}
-	}
-	var auditCount int64
-	if err := db.Model(&model.AdminAuditEvent{}).Where("action = ?", "feature_availability.update").Count(&auditCount).Error; err != nil {
-		t.Fatal(err)
-	}
-	if auditCount != 1 {
-		t.Fatalf("audit count = %d, want 1", auditCount)
-	}
-}
-
-func TestPluginsForUserKeepsOfficialApplicationsAndHidesManagedPlugins(t *testing.T) {
-	svc, _ := newFeatureAvailabilityTestService(t)
-	admin := &model.User{ID: "admin-1", Role: model.UserRoleAdmin}
-	if _, err := svc.UpdateFeatureAvailability(admin, FeatureAvailability{
-		ShortDramaEnabled: true, TaskCenterEnabled: true, CreditsEnabled: true,
-		CustomChannelsEnabled: true, PluginCenterEnabled: true, SystemPluginsVisibleToUsers: false,
-	}); err != nil {
-		t.Fatal(err)
-	}
-	svc.pluginRuntime = &pluginRuntime{plugins: map[string]pluginRecord{
-		"bundled":  {Source: "bundled", Metadata: protocol.Metadata{ID: "bundled", Name: "系统协议", Version: "1"}},
-		"uploaded": {Source: "uploaded", Metadata: protocol.Metadata{ID: "uploaded", Name: "自定义协议", Version: "1"}},
-		"app":      {Source: "bundled", Metadata: protocol.Metadata{ID: WorkflowPluginRunningHub, Name: "官方应用", Version: "1"}},
-	}}
-
-	visibleToUser, err := svc.PluginsForUser(&model.User{ID: "user-1", Role: model.UserRoleUser})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(visibleToUser) != 1 || visibleToUser[0].Manifest.ID != WorkflowPluginRunningHub {
-		t.Fatalf("PluginsForUser(user) = %#v", visibleToUser)
-	}
-	visibleToAdmin, err := svc.PluginsForUser(admin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(visibleToAdmin) != 3 {
-		t.Fatalf("PluginsForUser(admin) = %#v", visibleToAdmin)
-	}
-}
-
-func TestCustomChannelTaskInputRequiresFeature(t *testing.T) {
-	svc, _ := newFeatureAvailabilityTestService(t)
-	actor := &model.User{ID: "admin-1", Role: model.UserRoleAdmin}
-	if _, err := svc.UpdateFeatureAvailability(actor, FeatureAvailability{ShortDramaEnabled: true, TaskCenterEnabled: true, CreditsEnabled: true, CustomChannelsEnabled: false}); err != nil {
-		t.Fatal(err)
-	}
-
-	customInput, err := normalizeTaskInput(map[string]any{"config": providerConfig{BaseURL: "https://example.com", APIKey: "private-key", Model: "text-model"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.requireCustomChannelsForTaskInput(customInput); err == nil {
-		t.Fatal("custom channel task must be rejected when the feature is disabled")
-	}
-	systemInput, err := normalizeTaskInput(map[string]any{"config": providerConfig{ChannelID: "system-1", BaseURL: "/api/ai/system/system-1", APIKey: "system", Model: "text-model"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.requireCustomChannelsForTaskInput(systemInput); err != nil {
-		t.Fatalf("system channel task error = %v", err)
-	}
-	legacySystemInput, err := normalizeTaskInput(map[string]any{"config": providerConfig{BaseURL: "/api/ai/system/system-1", APIKey: "system", Model: "text-model"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.requireCustomChannelsForTaskInput(legacySystemInput); err != nil {
-		t.Fatalf("legacy system proxy task error = %v", err)
-	}
-}
-
-func TestCreateTaskDoesNotClassifyCustomChannelAsMissingSystemModel(t *testing.T) {
-	svc, _ := newFeatureAvailabilityTestService(t)
-	actor := &model.User{ID: "admin-1", Role: model.UserRoleAdmin}
-	if _, err := svc.UpdateFeatureAvailability(actor, FeatureAvailability{ShortDramaEnabled: true, TaskCenterEnabled: true, CreditsEnabled: true, CustomChannelsEnabled: false, FrontendModelsEnabled: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err := svc.CreateTask("user-1", CreateTaskRequest{
-		Type:   "mtdada_text",
-		Prompt: "test custom channel",
-		Input: map[string]any{
-			"mode":   "text",
-			"config": providerConfig{BaseURL: "https://example.com/v1", APIKey: "private-key", Model: "text-model"},
-		},
-	})
-	if err == nil {
-		t.Fatal("CreateTask() error = nil")
-	}
-	var authErr *AuthError
-	if !errors.As(err, &authErr) || authErr.Message != "自定义渠道暂未开放" {
-		t.Fatalf("CreateTask() error = %#v, want custom channel feature error", err)
-	}
-}
-
-func TestTaskBillingOrderSkipsPricingWhenCreditsDisabled(t *testing.T) {
-	svc, _ := newFeatureAvailabilityTestService(t)
-	actor := &model.User{ID: "admin-1", Role: model.UserRoleAdmin}
-	if _, err := svc.UpdateFeatureAvailability(actor, FeatureAvailability{ShortDramaEnabled: true, TaskCenterEnabled: true, CreditsEnabled: false, CustomChannelsEnabled: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	order, err := svc.taskBillingOrder("user-1", &model.Task{ID: "task-1"}, map[string]any{"config": map[string]any{"channelId": "missing", "model": "missing"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if order != nil {
-		t.Fatalf("taskBillingOrder() = %#v, want nil", order)
+	after, err := s.FeatureAvailability()
+	if err != nil || !after.Configured || after.FeatureAvailability != next || s.RequireFeature(FeatureImageWorkbench) == nil || s.RequireFeature(FeatureFrontendModels) != nil {
+		t.Fatalf("updated features: %+v %v", after, err)
 	}
 }
 

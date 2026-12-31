@@ -1,5 +1,4 @@
 import { AdminPageFrame } from "../components/admin-shell";
-import { agentCommandRef } from "@/lib/agent-page-controls";
 import { AlertTriangle, RefreshCw, Database, RotateCcw, HardDrive, Cloud, Check, ShieldCheck, Server, BadgeCheck, Save, Globe2, LocateFixed, KeyRound, Wifi } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Select, Switch } from "@/pages/admin/ui/controls";
@@ -454,7 +453,6 @@ export default function StorageSettingsPage() {
                                                     <Input aria-label="服务器访问地址" autoComplete="off" inputMode="url" placeholder="https://mtdada.example.com" prefix={<Globe2 className="size-4 text-foreground/35" />} />
                                                 </Form.Item>
                                                 <Button
-                                                    ref={agentCommandRef("storageOrigin")}
                                                     icon={<LocateFixed className="size-4" />}
                                                     onClick={() => {
                                                         const value = window.location.origin;

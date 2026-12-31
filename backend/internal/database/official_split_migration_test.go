@@ -52,17 +52,17 @@ func TestSplitOfficialMigrationLedger(t *testing.T) {
 				t.Fatal(err)
 			}
 			status, err := ReadSchemaStatus(db)
-			expected := int64(len(mtdadaSchemaMigrations))
+			expected := mtdadaSchemaMigrations[len(mtdadaSchemaMigrations)-1].version
 			if err != nil || !status.Ready || status.Current != CurrentSchemaVersion || status.MtdadaCurrent != expected || status.MtdadaExpected != expected {
 				t.Fatalf("bad status: %#v %v", status, err)
 			}
 			var row schemaMigration
-			if err = db.First(&row, "version = ?", 78).Error; err != nil || row.Name != "drama_cast_voice_looks" {
+			if err = db.First(&row, "version = ?", 81).Error; err != nil || row.Name != "ark_portrait_assets" {
 				t.Fatalf("upstream migration missing: %#v %v", row, err)
 			}
 			var count int64
 			db.Model(&mtdadaSchemaMigration{}).Count(&count)
-			if count != expected {
+			if count != int64(len(mtdadaSchemaMigrations)) {
 				t.Fatalf("custom records: %d", count)
 			}
 			if err = MigrateSchema(db); err != nil {

@@ -7,7 +7,6 @@ import { Checkbox, CheckboxGroup } from "@/components/ui/base/checkbox";
 import { Select } from "@/components/ui/base/select";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { createStoryboardRow } from "@/lib/mtdada/mtdada-project-domain";
-import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import type { MtdadaConnection, MtdadaGenerationBatch, MtdadaNodeData, StoryboardColumn, StoryboardRow, StoryboardVideoInputMode } from "@/types/mtdada";
 import { AssetThumbnail, STORYBOARD_ASSET_ROLE_LABELS } from "./storyboard-assets-cell";
 import { generationBatchSummary } from "./mtdada-script-node-parts";
@@ -202,15 +201,6 @@ export function MtdadaScriptEditor({
         const next = rows.filter((row) => row.id !== activeRow.id);
         setActiveId(next[Math.min(activeIndex, next.length - 1)]?.id);
         onUpdateRows(next.map((row, index) => ({ ...row, shotNumber: index + 1, continuityFromRowId: row.continuityFromRowId === activeRow.id ? undefined : row.continuityFromRowId })));
-    };
-    const discussRow = () => {
-        if (!node || !activeRow || writeDisabled) return;
-        setActiveId(activeRow.id);
-        onClose();
-        useGlobalAgentStore.getState().requestPrefill({
-            text: `请优化当前分镜脚本中的这个镜头。节点ID：${node.id}；镜头行ID：${activeRow.id}。先读取最新分镜，再根据我的要求提出或执行修改。`,
-            displayText: `讨论镜头 ${activeRow.shotNumber}`,
-        });
     };
     const toggleSelected = (rowId: string) => setSelectedIds((current) => (current.includes(rowId) ? current.filter((id) => id !== rowId) : [...current, rowId]));
     const textField = (field: TextField, minRows = 2) => (
@@ -485,7 +475,7 @@ export function MtdadaScriptEditor({
                                     {targets.missingKeyframeCount
                                         ? `${targets.missingKeyframeCount} 镜缺少首帧，请先生成并在“画面与资产”中核对。`
                                         : targets.uncertainImageIds.length || targets.uncertainVideoIds.length
-                                          ? "费用待确认的任务已排除，请在对应镜头的“画面与资产”中核查后重试。"
+                                          ? "结果待确认的任务已排除，请在对应镜头的“画面与资产”中核查后重试。"
                                           : "仅生成有描述且尚无结果的镜头，已有结果和进行中的任务会跳过。"}
                                 </p>
                             </div>
@@ -638,9 +628,6 @@ export function MtdadaScriptEditor({
                                     )}
                                 </div>
                                 <div className="mtdada-script-editor-detail-footer">
-                                    <Button type="text" icon={<MessageSquare size={16} />} disabled={writeDisabled} onClick={discussRow} aria-label={`与小影讨论镜头 ${activeRow.shotNumber}`}>
-                                        与小影讨论
-                                    </Button>
                                     <Dropdown
                                         trigger={["click"]}
                                         open={rowMenuOpen}

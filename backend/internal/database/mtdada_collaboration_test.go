@@ -31,20 +31,12 @@ func TestMtdadaCollaborationUpgradeFrom56(t *testing.T) {
 	if err := db.Migrator().DropTable(&model.MtdadaEditLease{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Migrator().DropColumn(&model.Task{}, "AgentExecutionReady"); err != nil {
-		t.Fatal(err)
-	}
 	var before []schemaMigration
 	if err := db.Order("version").Find(&before).Error; err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"existing-execution", "reservation", "other-owner"} {
-		if err := db.Table("tasks").Create(map[string]any{"id": id, "user_id": "owner", "project_id": "mtdada", "operation": "cloud_agent", "status": "text_replay", "prompt": "preserved"}).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	for id, user := range map[string]string{"existing-execution": "owner", "other-owner": "someone-else"} {
-		if err := db.Table("cloud_agent_executions").Create(map[string]any{"id": id, "user_id": user, "status": "completed", "state_json": "{}"}).Error; err != nil {
+		if err := db.Table("tasks").Create(map[string]any{"id": id, "user_id": "owner", "project_id": "mtdada", "operation": "text", "status": "text_replay", "prompt": "preserved"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -63,11 +55,6 @@ func TestMtdadaCollaborationUpgradeFrom56(t *testing.T) {
 	if !db.Migrator().HasTable(&model.MtdadaEditLease{}) {
 		t.Fatal("lease table missing")
 	}
-	for table, index := range map[string]string{"tasks": "idx_tasks_mtdada_agent_reservation", "cloud_agent_executions": "idx_cloud_agent_mtdada_active"} {
-		if !db.Migrator().HasIndex(table, index) {
-			t.Fatalf("missing index %s", index)
-		}
-	}
 	var tasks []model.Task
 	if err := db.Find(&tasks).Error; err != nil {
 		t.Fatal(err)
@@ -76,9 +63,6 @@ func TestMtdadaCollaborationUpgradeFrom56(t *testing.T) {
 		t.Fatalf("lost tasks: %d", len(tasks))
 	}
 	for _, task := range tasks {
-		if task.AgentExecutionReady != (task.ID == "existing-execution") {
-			t.Fatalf("incorrect execution marker: %s", task.ID)
-		}
 		if task.Status != "text_replay" || task.Prompt != "preserved" {
 			t.Fatalf("task contents changed: %s", task.ID)
 		}

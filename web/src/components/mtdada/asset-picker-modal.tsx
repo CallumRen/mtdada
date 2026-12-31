@@ -5,10 +5,8 @@ import { projectCharacterToInsertPayload } from "@/components/mtdada/mtdada-proj
 import { getCharacter } from "@/services/api/projects";
 
 import { AssetLibraryPickerModal, type AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
-import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
 import { translate } from "@/i18n";
 import { ASSET_CATEGORY_LABELS, normalizeAssetCategory } from "@/lib/asset-category";
-import type { ExternalAssetPickerReference } from "@/lib/plugins/plugin-types";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 import { fetchOfficialAssetReference, type OfficialAsset, type OfficialAssetReference } from "@/services/api/official-assets";
 import { resourceFileUrl } from "@/services/api/resources";
@@ -51,7 +49,6 @@ type Props = {
 export function AssetPickerModal({ open, multiple = true, onInsert, onClose }: Props) {
     const { t } = useTranslation();
     const assets = useAssetStore((state) => state.assets);
-    const externalAssetSources = useExternalAssetSources(open);
     const insertableAssets = useMemo(() => assets.filter((asset): asset is InsertableAsset => asset.kind === "text" || asset.kind === "image" || asset.kind === "video" || asset.kind === "audio"), [assets]);
     const items = useMemo<AssetLibraryPickerItem[]>(
         () => [
@@ -65,9 +62,8 @@ export function AssetPickerModal({ open, multiple = true, onInsert, onClose }: P
                 asset,
                 searchText: (asset.tags || []).join(" "),
             })),
-            ...externalAssetSources.items,
         ],
-        [externalAssetSources.items, insertableAssets, t],
+        [insertableAssets, t],
     );
 
     const categoryLabels: Record<string, string> = { all: t("mtdadaA.assetPicker.allAssets"), ...ASSET_CATEGORY_LABELS, archived: t("mtdadaA.assetPicker.trash") };
@@ -80,9 +76,7 @@ export function AssetPickerModal({ open, multiple = true, onInsert, onClose }: P
             open={open}
             mediaKinds={["image", "video", "audio", "text"]}
             items={items}
-            categoryLabels={{ ...categoryLabels, ...externalAssetSources.categoryLabels }}
-            folders={externalAssetSources.folders}
-            footerNote={externalAssetSources.error || undefined}
+            categoryLabels={categoryLabels}
             multiple={multiple}
             confirmLabel={(count) => (count ? t("mtdadaA.assetPicker.insertSelectedCount", { count }) : t("mtdadaA.assetPicker.insertSelected"))}
             emptyDescription={t("mtdadaA.assetPicker.emptyDescription")}
@@ -116,7 +110,6 @@ export function assetPickerItemsToInsertPayloads(ids: string[], items: AssetLibr
     return ids.map((id) => {
         const pickerItem = itemsById.get(id);
         if (!pickerItem) throw new Error(translate("mtdadaA.assetPicker.missing"));
-        if (pickerItem.external) return externalAssetToInsertPayload(pickerItem.external);
         if (pickerItem.officialAsset) throw new Error("官方素材需要异步读取，请重新确认选择");
         const asset = pickerItem.asset;
         if (!asset || (asset.kind !== "text" && asset.kind !== "image" && asset.kind !== "video" && asset.kind !== "audio")) {
@@ -210,15 +203,4 @@ function localAssetToInsertPayload(asset: InsertableAsset): InsertAssetPayload {
 export function imageAssetInsertSource(data: { storageKey?: string; dataUrl: string }) {
     const externalUrl = !data.storageKey && /^https?:\/\//i.test(data.dataUrl) ? data.dataUrl : undefined;
     return externalUrl ? { dataUrl: "", url: externalUrl, storageKey: data.storageKey } : { dataUrl: data.dataUrl, url: undefined, storageKey: data.storageKey };
-}
-
-export function externalAssetToInsertPayload(reference: ExternalAssetPickerReference): InsertAssetPayload {
-    const item = reference.item;
-    const url = item.fileUrl || "";
-    if (!url) throw new Error(translate("mtdadaA.assetPicker.externalUnreadable", { title: item.title }));
-    const assetId = `external:${reference.sourceId}:${item.id}`;
-    if (item.kind === "image") return { kind: "image", dataUrl: url, url, title: item.title || translate("mtdadaA.assetPicker.defaultImageTitle"), width: item.width, height: item.height, bytes: item.bytes, mimeType: item.mimeType, assetId };
-    if (item.kind === "video") return { kind: "video", url, title: item.title, width: item.width, height: item.height, bytes: item.bytes, mimeType: item.mimeType, assetId };
-    if (item.kind === "audio") return { kind: "audio", url, title: item.title, bytes: item.bytes, mimeType: item.mimeType, assetId };
-    throw new Error(translate("mtdadaA.assetPicker.notInsertableMedia", { title: item.title }));
 }

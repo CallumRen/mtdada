@@ -3,7 +3,7 @@ import { Alert, Button, Input, Modal, Spin } from "antd";
 import { FileText, RefreshCw, ScanText, X, Check } from "lucide-react";
 
 import { modelDisplayName, useEffectiveConfig } from "@/stores/use-config-store";
-import { mtdadaTextDetectionModel, mtdadaTextDetectionPriceLabel, mtdadaTextDetectionSupportError } from "./mtdada-node-text-detection";
+import { mtdadaTextDetectionModel, mtdadaTextDetectionSupportError } from "./mtdada-node-text-detection";
 
 export type MtdadaImageTextLine = { original: string; text: string; location: string };
 export type MtdadaImageTextEditPayload = { lines: MtdadaImageTextLine[] };
@@ -30,11 +30,9 @@ export function MtdadaNodeTextEditDialog({
     const [lines, setLines] = useState<MtdadaImageTextLine[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-    // 是否已经发起过识别：打开弹窗只展示说明，用户点击后才调用计费的文字模型。
     const [requested, setRequested] = useState(false);
     const model = mtdadaTextDetectionModel(config);
     const modelName = model ? modelDisplayName(config, model) : "";
-    const priceLabel = mtdadaTextDetectionPriceLabel(config, model);
     const supportError = mtdadaTextDetectionSupportError(config, model);
 
     const detect = async () => {
@@ -60,7 +58,7 @@ export function MtdadaNodeTextEditDialog({
     }, [dataUrl, open]);
 
     const changed = lines.some((line) => line.text.trim() && line.text !== line.original);
-    const billingNote = modelName ? `识别会调用文字模型「${modelName}」，按该模型计费${priceLabel ? `（${priceLabel}）` : ""}。` : "识别需要先在设置中配置文字模型。";
+    const modelNote = modelName ? "识别会调用文字模型「" + modelName + "」。" : "识别需要先在设置中配置文字模型。";
 
     const body = loading ? (
         <div className="flex flex-1 items-center justify-center gap-2 text-sm opacity-65">
@@ -74,7 +72,7 @@ export function MtdadaNodeTextEditDialog({
         </div>
     ) : !requested ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-4 text-center">
-            <p className="text-sm opacity-65">{billingNote}</p>
+            <p className="text-sm opacity-65">{modelNote}</p>
             {supportError ? <Alert type="warning" showIcon className="text-left" message={supportError} /> : null}
             <Button type="primary" icon={<ScanText className="size-4" />} disabled={Boolean(supportError)} onClick={() => void detect()}>
                 识别文字

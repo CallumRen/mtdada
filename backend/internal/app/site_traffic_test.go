@@ -40,7 +40,7 @@ func siteTrafficServiceFixture(t *testing.T) (*Service, *gorm.DB) {
 
 func validSiteTrafficRequest() SiteTrafficBatchRequest {
 	return SiteTrafficBatchRequest{Events: []SiteTrafficEventRequest{{
-		ID: uuid.NewString(), VisitorID: uuid.NewString(), SessionID: uuid.NewString(), Type: "page_view", Page: "inspirations",
+		ID: uuid.NewString(), VisitorID: uuid.NewString(), SessionID: uuid.NewString(), Type: "page_view", Page: "mtdada_list",
 	}}}
 }
 
@@ -66,14 +66,13 @@ func TestSiteTrafficPreparationStoresOnlyDigestsAndServerEpoch(t *testing.T) {
 	}
 }
 
-func TestSiteTrafficPreparationKeepsThirteenPagesSevenActionsAndRejectsLegacyBatches(t *testing.T) {
+func TestSiteTrafficPreparationKeepsCurrentPagesAndActionsAndRejectsLegacyBatches(t *testing.T) {
 	pages := []string{
-		"inspirations", "create", "mtdada_list", "mtdada", "assets", "history", "ecommerce", "ecommerce_pipeline", "drama",
-		"skills", "referral", "tools_image", "tools_video",
+		"create", "mtdada_list", "mtdada", "assets", "history", "tools_image", "tools_video",
 	}
-	actions := []string{"open_create", "new_mtdada", "open_ecommerce", "creation_submit_text", "creation_submit_image", "creation_submit_video", "creation_submit_agent"}
+	actions := []string{"open_create", "new_mtdada", "creation_submit_text", "creation_submit_image", "creation_submit_video"}
 	if len(siteTrafficPages) != len(pages) || len(siteTrafficActions) != len(actions) {
-		t.Fatalf("intake must keep exactly 13 pages and seven actions: %d/%d", len(siteTrafficPages), len(siteTrafficActions))
+		t.Fatalf("unexpected page/action counts: %d/%d", len(siteTrafficPages), len(siteTrafficActions))
 	}
 	for _, page := range pages {
 		t.Run(page, func(t *testing.T) {
@@ -85,7 +84,7 @@ func TestSiteTrafficPreparationKeepsThirteenPagesSevenActionsAndRejectsLegacyBat
 				request.Events = append(request.Events, event)
 			}
 			rows, err := prepareSiteTrafficEvents(request, time.Now())
-			if err != nil || len(rows) != 8 {
+			if err != nil || len(rows) != 1+len(actions) {
 				t.Fatalf("current page or registered action rejected: %s %+v, %v", page, rows, err)
 			}
 			for index, row := range rows {
@@ -157,7 +156,7 @@ func TestSiteTrafficPreparationRejectsInvalidEventsBeforeAnyWrite(t *testing.T) 
 		}
 	}
 	request := validSiteTrafficRequest()
-	request.Events[0].Type, request.Events[0].Action, request.Events[0].Page = "action", "creation_submit_agent", "mtdada"
+	request.Events[0].Type, request.Events[0].Action, request.Events[0].Page = "action", "new_mtdada", "mtdada"
 	if _, err := prepareSiteTrafficEvents(request, time.Now()); err != nil {
 		t.Fatalf("registered action intent rejected: %v", err)
 	}
@@ -239,7 +238,7 @@ func TestSiteTrafficComparisonUsesSameSecondForCurrentAndPrevious(t *testing.T) 
 			} {
 				if err := db.Create(&model.SiteTrafficEvent{
 					ID: uuid.NewString(), VisitorHash: at.String(), SessionHash: at.String(),
-					ReceivedAtEpoch: at.Unix(), Type: "page_view", Page: "inspirations",
+					ReceivedAtEpoch: at.Unix(), Type: "page_view", Page: "mtdada_list",
 				}).Error; err != nil {
 					t.Fatal(err)
 				}
@@ -280,7 +279,7 @@ func TestSiteTrafficComparisonPreservesAdjacentNaturalDaysAcrossMonths(t *testin
 			svc, db := siteTrafficServiceFixture(t)
 			if err := db.Create(&model.SiteTrafficEvent{
 				ID: uuid.NewString(), ReceivedAtEpoch: siteTrafficRetentionStart(now).Unix(),
-				VisitorHash: "earlier", SessionHash: "earlier", Type: "page_view", Page: "inspirations",
+				VisitorHash: "earlier", SessionHash: "earlier", Type: "page_view", Page: "mtdada_list",
 			}).Error; err != nil {
 				t.Fatal(err)
 			}
@@ -330,7 +329,7 @@ func TestSiteTrafficComparisonDistinguishesRetentionInsufficientHistoryAndRealZe
 			if test.first != nil {
 				page := test.page
 				if page == "" {
-					page = "inspirations"
+					page = "mtdada_list"
 				}
 				if err := db.Create(&model.SiteTrafficEvent{
 					ID: uuid.NewString(), ReceivedAtEpoch: test.first.Unix(), VisitorHash: "v1", SessionHash: "s1", Type: "page_view", Page: page,
@@ -521,7 +520,7 @@ func TestSiteTrafficHeatmapFoldsSundayMondayAndCurrentPartialInBeijing(t *testin
 	now := time.Date(2026, 11, 9, 0, 30, 0, 0, siteTrafficLocation)
 	for _, at := range []time.Time{from, from.AddDate(0, 0, 1), now.Add(-31 * time.Minute), now.Add(-time.Minute), now, now.Add(time.Hour)} {
 		if err := db.Create(&model.SiteTrafficEvent{ID: uuid.NewString(), VisitorHash: "v", SessionHash: "s",
-			ReceivedAtEpoch: at.Unix(), Type: "page_view", Page: "inspirations"}).Error; err != nil {
+			ReceivedAtEpoch: at.Unix(), Type: "page_view", Page: "mtdada_list"}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -615,7 +614,7 @@ func TestSiteTrafficHeatmapDistinguishesUnknownPartialRetainedAndKnownPV(t *test
 	}
 }
 
-func TestSiteTrafficFeatureTrendKeepsCalendarUnknownDaysAndAllSevenActions(t *testing.T) {
+func TestSiteTrafficFeatureTrendKeepsCalendarUnknownDaysAndAllActions(t *testing.T) {
 	svc, db := siteTrafficServiceFixture(t)
 	now := time.Date(2026, 11, 10, 12, 34, 56, 0, siteTrafficLocation)
 	first := time.Date(2026, 11, 9, 12, 0, 0, 0, siteTrafficLocation)
@@ -638,8 +637,8 @@ func TestSiteTrafficFeatureTrendKeepsCalendarUnknownDaysAndAllSevenActions(t *te
 		t.Fatalf("continuous calendar coverage = %+v", trend)
 	}
 	for index, point := range trend[1:] {
-		if len(point.Counts) != 7 {
-			t.Fatalf("all seven operation keys are required: %+v", point)
+		if len(point.Counts) != len(siteTrafficActions) {
+			t.Fatalf("all operation keys are required: %+v", point)
 		}
 		for action := range siteTrafficActions {
 			want := int64(1 - index)
@@ -681,7 +680,7 @@ func TestSiteTrafficInsightsKeepThe365DayAnd8760HourBounds(t *testing.T) {
 		t.Fatalf("bounded hour fragments = %d completed=%d partial=%d", hours, completed, partials)
 	}
 	for index, point := range result.FeatureTrend {
-		if point.Partial != (index == 364) || point.HistoryStatus != "retained" || len(point.Counts) != 7 {
+		if point.Partial != (index == 364) || point.HistoryStatus != "retained" || len(point.Counts) != len(siteTrafficActions) {
 			t.Fatalf("bounded daily operation map = %+v", point)
 		}
 	}
@@ -692,7 +691,7 @@ func TestSiteTrafficInsightPageMeasurementAndDepthHaveIndependentDenominators(t 
 	aggregates := &repository.SiteTrafficAggregates{
 		KPI: repository.SiteTrafficCounts{Visits: 999},
 		PageEngagement: []repository.SiteTrafficPageEngagementCounts{
-			{Page: "inspirations", Visits: 4, EngagedVisits: 2}, {Page: "mtdada", Visits: 2},
+			{Page: "mtdada_list", Visits: 4, EngagedVisits: 2}, {Page: "mtdada", Visits: 2},
 			{Page: "auth", Visits: 3, EngagedVisits: 3}, {Page: "account", Visits: 2, EngagedVisits: 2},
 			{Page: "tools_image", Visits: 2, EngagedVisits: 1}, {Page: "tools_video", Visits: 4, EngagedVisits: 3},
 			{Page: "welcome", Visits: 3, EngagedVisits: 3}, {Page: "other", Visits: 2, EngagedVisits: 2},
@@ -718,7 +717,7 @@ func TestSiteTrafficInsightPageMeasurementAndDepthHaveIndependentDenominators(t 
 			if page.Measurement != "supported" || page.EngagedVisits == nil || (page.Visits == 0 && (*page.EngagedVisits != 0 || page.Rate != nil)) {
 				t.Fatalf("supported empty page denominator = %+v", page)
 			}
-			if page.Page == "inspirations" && (page.Visits != 4 || *page.EngagedVisits != 2 || page.Rate == nil || *page.Rate != 0.5) {
+			if page.Page == "mtdada_list" && (page.Visits != 4 || *page.EngagedVisits != 2 || page.Rate == nil || *page.Rate != 0.5) {
 				t.Fatalf("measured ratio = %+v", page)
 			}
 			if page.Page == "mtdada" && (page.Rate == nil || *page.Rate != 0) {
@@ -732,7 +731,7 @@ func TestSiteTrafficInsightPageMeasurementAndDepthHaveIndependentDenominators(t 
 			}
 		}
 	}
-	if len(seen) != 13 || result.Depth.Visits != 7 || len(result.Depth.Buckets) != 3 {
+	if len(seen) != len(siteTrafficPages) || result.Depth.Visits != 7 || len(result.Depth.Buckets) != 3 {
 		t.Fatalf("page/depth shape = %+v", result)
 	}
 	var sum int64
@@ -759,7 +758,7 @@ func TestSiteTrafficOverviewUsesThirteenOrFourteenQueriesAndPropagatesReadFailur
 			svc, db := siteTrafficServiceFixture(t)
 			now := time.Date(2026, 11, 10, 12, 0, 0, 0, siteTrafficLocation)
 			if mode == "retained-history" {
-				if err := db.Create(&model.SiteTrafficEvent{ID: uuid.NewString(), Type: "page_view", Page: "inspirations",
+				if err := db.Create(&model.SiteTrafficEvent{ID: uuid.NewString(), Type: "page_view", Page: "mtdada_list",
 					ReceivedAtEpoch: siteTrafficRetentionStart(now).Unix()}).Error; err != nil {
 					t.Fatal(err)
 				}

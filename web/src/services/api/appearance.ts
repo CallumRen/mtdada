@@ -1,12 +1,9 @@
-import { http } from "@/services/api/request";
+import { apiBaseURL, http } from "@/services/api/request";
 import type { SkinDefinition } from "@/lib/skin-themes";
-import type { AgentAvatarBundleManifest, MtdadaAppearance } from "@/lib/mtdada/agent-appearance";
-import { apiBaseURL } from "@/services/api/request";
 import type { UpdateAnnouncement } from "@/lib/update-announcement";
 
 export type PublicAppearance = {
     updates?: UpdateAnnouncement;
-    mtdada?: MtdadaAppearance;
     schemaVersion: number;
     brandName: string;
     brandSlug: string;
@@ -26,7 +23,6 @@ export type PublicAppearance = {
     footerCopyright: string;
     icpFilingEnabled: boolean;
     icpFilingNumber: string;
-    redeemPurchaseUrl: string;
     logoConfigured: boolean;
     darkLogoConfigured: boolean;
     authVideoConfigured: boolean;
@@ -38,7 +34,6 @@ export type PublicAppearance = {
 
 export type AdminAppearance = {
     updates?: UpdateAnnouncement;
-    mtdada?: MtdadaAppearance;
     schemaVersion: number;
     brandName: string;
     brandSlug: string;
@@ -58,7 +53,6 @@ export type AdminAppearance = {
     footerCopyright: string;
     icpFilingEnabled: boolean;
     icpFilingNumber: string;
-    redeemPurchaseUrl: string;
     public: PublicAppearance;
     configured: boolean;
     updatedBy?: string;
@@ -77,11 +71,6 @@ export type AppearanceResource = {
     size: number;
 };
 
-export type AgentAvatarBundleImport = {
-    resourceId: string;
-    manifest: AgentAvatarBundleManifest;
-};
-
 export async function getPublicAppearance(signal?: AbortSignal) {
     const result = await http.get<{ appearance: PublicAppearance }>("/public/appearance", { signal });
     return result.appearance;
@@ -96,7 +85,6 @@ export async function updateAdminAppearance(
     input: Pick<
         AdminAppearance,
         | "brandName"
-        | "mtdada"
         | "updates"
         | "brandSlug"
         | "authHeroTitle"
@@ -115,7 +103,6 @@ export async function updateAdminAppearance(
         | "footerCopyright"
         | "icpFilingEnabled"
         | "icpFilingNumber"
-        | "redeemPurchaseUrl"
     >,
 ) {
     const result = await http.patch<{ setting: AdminAppearance }>("/admin/settings/appearance", input);
@@ -141,33 +128,4 @@ export function appearanceAssetURL(slot: AppearanceAssetUploadSlot, revision = "
 
 export function updateAnnouncementPreviewURL(resourceId: string) {
     return `${apiBaseURL.replace(/\/$/, "")}/admin/settings/appearance/updates/${encodeURIComponent(resourceId)}`;
-}
-
-export async function uploadLive2D(file: File, scope: "admin" | "personal" = "admin") {
-    const body = new FormData();
-    body.append("file", file);
-    const result = await http.post<{ model: { resourceId: string; entry: string } }>(`${appearanceEndpoint(scope)}/live2d`, body);
-    return result.model;
-}
-
-export async function uploadAgentAvatarBundle(file: File, scope: "admin" | "personal" = "admin") {
-    const body = new FormData();
-    body.append("file", file);
-    const result = await http.post<{ bundle: AgentAvatarBundleImport }>(`${appearanceEndpoint(scope)}/avatar-bundles`, body);
-    return result.bundle;
-}
-
-type AppearanceAssetScope = "public" | "admin" | "personal";
-
-function appearanceEndpoint(scope: AppearanceAssetScope) {
-    return scope === "personal" ? "/appearance" : `/${scope === "admin" ? "admin/settings" : "public"}/appearance`;
-}
-
-export function agentAvatarBundleFileURL(resourceId: string, file: string, scope: AppearanceAssetScope = "public", revision = "") {
-    const query = scope === "public" && revision ? `?v=${encodeURIComponent(revision)}` : "";
-    return `${apiBaseURL.replace(/\/$/, "")}${appearanceEndpoint(scope)}/avatar/${encodeURIComponent(resourceId)}/${encodeURIComponent(file)}${query}`;
-}
-
-export function live2DModelURL(resourceId: string, entry: string, scope: AppearanceAssetScope = "public") {
-    return `${apiBaseURL.replace(/\/$/, "")}${appearanceEndpoint(scope)}/live2d/${encodeURIComponent(resourceId)}/${entry.split("/").map(encodeURIComponent).join("/")}`;
 }

@@ -1,51 +1,12 @@
 import { sanitizeChannelModelCatalogItem, type ChannelModelCatalogItem } from "@/lib/channel-model-catalog";
-import { createChannelTransport } from "@/services/api/channel-transport";
-import { readAxiosError, validateGeminiPayload } from "@/services/api/image-response";
-import { geminiApiUrl, geminiHeaders } from "@/services/api/image-transport";
+import { readAxiosError } from "@/services/api/image-response";
 import { http } from "@/services/api/request";
-import { buildApiUrl, type AiConfig, type ModelChannel } from "@/stores/use-config-store";
-
-const defaultGeminiConfig: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat" | "model" | "systemPrompt"> = {
-    baseUrl: "https://generativelanguage.googleapis.com",
-    apiKey: "",
-    apiFormat: "gemini",
-    model: "",
-    systemPrompt: "",
-};
-
-type GeminiModelPayload = { models?: Array<{ name?: string }> };
-type OpenAIModelPayload = { data?: Array<{ id?: string }>; error?: { message?: string } };
-
-export async function fetchImageModels(config: Pick<AiConfig, "baseUrl" | "apiKey" | "apiFormat">) {
-    try {
-        if (config.apiFormat === "gemini") {
-            const requestConfig = { ...defaultGeminiConfig, ...config };
-            const payload = await createChannelTransport(requestConfig, "image").get<GeminiModelPayload>(geminiApiUrl(requestConfig), { headers: geminiHeaders(requestConfig) });
-            validateGeminiPayload(payload);
-            return (payload.models || [])
-                .map((model) => model.name?.replace(/^models\//, ""))
-                .filter((id): id is string => Boolean(id))
-                .sort((a, b) => a.localeCompare(b));
-        }
-        const payload = await createChannelTransport(config, "image").get<OpenAIModelPayload>(buildApiUrl(config.baseUrl, "/models"));
-        return (payload.data || [])
-            .map((model) => model.id)
-            .filter((id): id is string => Boolean(id))
-            .sort((a, b) => a.localeCompare(b));
-    } catch (error) {
-        throw new Error(readAxiosError(error, "读取模型失败"));
-    }
-}
+import type { ModelChannel } from "@/stores/use-config-store";
 
 export type ChannelModelFetchResult = { models: string[]; catalog: ChannelModelCatalogItem[] };
 
-export async function fetchChannelModels(channel: ModelChannel, viaBackend = false): Promise<ChannelModelFetchResult> {
-    if (!viaBackend) {
-        const models = await fetchImageModels({ baseUrl: channel.baseUrl, apiKey: channel.apiKey, apiFormat: channel.apiFormat });
-        return { models, catalog: models.map((id) => ({ id })) };
-    }
+export async function fetchChannelModels(channel: ModelChannel): Promise<ChannelModelFetchResult> {
     try {
-        // 登录态由同源后端代取模型目录，避免每个 OpenAI 兼容服务分别维护浏览器 CORS 白名单。
         const result = await http.post<{ models?: Array<string | ChannelModelCatalogItem> }>("/ai/models", {
             baseUrl: channel.baseUrl,
             apiKey: channel.apiKey,

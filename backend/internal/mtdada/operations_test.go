@@ -576,7 +576,7 @@ func newMtdadaOperationTestService(t *testing.T) *Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.MtdadaEditLease{}, &model.MtdadaProject{}, &model.MtdadaSnapshot{}, &model.MtdadaSnapshotResource{}, &model.MtdadaMutationReceipt{}, &model.MtdadaShare{}, &model.MtdadaUnitLink{}, &model.Task{}, &model.CloudAgentExecution{}, &model.Resource{}, &model.Asset{}, &model.OfficialAsset{}); err != nil {
+	if err := db.AutoMigrate(&model.MtdadaEditLease{}, &model.MtdadaProject{}, &model.MtdadaSnapshot{}, &model.MtdadaSnapshotResource{}, &model.MtdadaMutationReceipt{}, &model.MtdadaShare{}, &model.Task{}, &model.Resource{}, &model.Asset{}, &model.OfficialAsset{}); err != nil {
 		t.Fatal(err)
 	}
 	sqlDB, _ := db.DB()

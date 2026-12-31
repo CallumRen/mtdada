@@ -6,14 +6,12 @@ import { sameNodeSemanticData } from "@/lib/mtdada/mtdada-project-domain";
 import { mtdadaNodeRenderBudget, mtdadaNodeRenderPadding, MTDADA_MAX_RENDERED_CONNECTIONS } from "@/lib/mtdada/mtdada-render-budget";
 import { buildMtdadaNodeMentionReferenceMap, buildMtdadaResourceInputResolver, buildMtdadaResourceReferences, buildToolMentionReference, parseToolMentionTokens, type MtdadaResourceReference } from "@/lib/mtdada/mtdada-resource-references";
 import { reuseMtdadaReferenceListMap, reuseMtdadaReferenceMap } from "@/lib/mtdada/mtdada-reference-stability";
-import { buildSkillMentionReferences } from "@/lib/mtdada/mtdada-skill-mentions";
 import { buildMtdadaConnectionIndex, type MtdadaIndexedConnection } from "@/lib/mtdada/mtdada-connection-index";
 import { retainMtdadaLayoutNodes } from "@/lib/mtdada/mtdada-layout-snapshot";
 import { buildMtdadaSpatialIndex, mtdadaNodeBounds, type MtdadaSpatialBounds, type MtdadaSpatialIndex } from "@/lib/mtdada/mtdada-spatial-index";
 import { mtdadaOverviewMode, compactMtdadaImage, resolveMtdadaNodeLOD, type MtdadaNodeRenderLOD } from "@/lib/mtdada/mtdada-node-lod";
 import { nodeGenerationPrompt } from "@/lib/mtdada/generation-contract";
 import { intersectsMtdadaBounds, selectMtdadaVisibleNodes } from "@/lib/mtdada/mtdada-node-visibility";
-import type { Skill } from "@/services/api/skills";
 import type { Asset, ImageAsset } from "@/stores/use-asset-store";
 import type { PrevisScene } from "@/types/previs";
 import { MtdadaNodeType, type MtdadaConnection, type MtdadaNodeData, type ContextMenuState, type ViewportTransform } from "@/types/mtdada";
@@ -29,7 +27,6 @@ type UseMtdadaRenderModelOptions = {
     selectedNodeIds: Set<string>;
     dragPreview: DragPreview;
     collapsingBatchIds: Set<string>;
-    addedSkills: Skill[];
     previsScenes?: PrevisScene[];
     infoNodeId: string | null;
     cropNodeId: string | null;
@@ -58,7 +55,6 @@ export function useMtdadaRenderModel({
     selectedNodeIds,
     dragPreview,
     collapsingBatchIds,
-    addedSkills,
     previsScenes,
     infoNodeId,
     cropNodeId,
@@ -366,7 +362,6 @@ export function useMtdadaRenderModel({
         resourceReferenceByNodeIdRef.current = map;
         return map;
     }, [mtdadaResourceReferences]);
-    const skillMentionReferences = useMemo(() => buildSkillMentionReferences(addedSkills), [addedSkills]);
     const toolMentionReferencesByNodeId = useMemo(() => {
         const map = new Map<string, ReturnType<typeof buildToolMentionReference>[]>();
         for (const node of semanticNodes) {
@@ -388,16 +383,16 @@ export function useMtdadaRenderModel({
     const mentionReferencesByNodeIdRef = useRef<ReadonlyMap<string, MtdadaResourceReference[]>>(new Map());
     const mentionReferencesByNodeId = useMemo(() => {
         const map = buildMtdadaNodeMentionReferenceMap(semanticNodes, connections, candidateNodes, resolveInputs);
-        if (skillMentionReferences.length || toolMentionReferencesByNodeId.size) {
+        if (toolMentionReferencesByNodeId.size) {
             map.forEach((references, nodeId) => {
-                const extras = [...skillMentionReferences, ...(toolMentionReferencesByNodeId.get(nodeId) ?? [])];
+                const extras = toolMentionReferencesByNodeId.get(nodeId) ?? [];
                 if (extras.length) map.set(nodeId, [...references, ...extras]);
             });
         }
         const stable = reuseMtdadaReferenceListMap(mentionReferencesByNodeIdRef.current, map);
         mentionReferencesByNodeIdRef.current = stable;
         return stable;
-    }, [connections, semanticNodes, skillMentionReferences, toolMentionReferencesByNodeId, candidateNodes, resolveInputs]);
+    }, [connections, semanticNodes, toolMentionReferencesByNodeId, candidateNodes, resolveInputs]);
 
     return {
         activePrevisNode,
@@ -432,7 +427,6 @@ export function useMtdadaRenderModel({
         selectedNodeBounds,
         selectedVideoNodes,
         semanticNodes,
-        skillMentionReferences,
         splitNode,
         superResolveNode,
         toolbarNode,

@@ -96,7 +96,6 @@ import { translate } from "@/i18n";
 
 type UseMtdadaMediaToolsOptions = {
     projectId: string;
-    domainProjectId?: string;
     nodesRef: { current: MtdadaNodeData[] };
     connectionsRef: { current: MtdadaConnection[] };
     selectedNodeIdsRef: { current: Set<string> };
@@ -122,7 +121,6 @@ const NODE_STATUS_IDLE = "idle" as const;
 
 export function useMtdadaMediaTools({
     projectId,
-    domainProjectId,
     nodesRef,
     connectionsRef,
     selectedNodeIdsRef,
@@ -188,7 +186,7 @@ export function useMtdadaMediaTools({
             const assetIds = new Map<string, string>();
             for (const mediaNode of mediaNodes) {
                 try {
-                    const result = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: mediaNode, source: "mtdada-manual" });
+                    const result = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: mediaNode, source: "mtdada-manual" });
                     assetIds.set(mediaNode.id, result.assetId);
                 } catch (error) {
                     message.warning(translate("mtdadaPage.mediaTools.mediaNodeAssetWriteFailed", { error: error instanceof Error ? error.message : translate("mtdadaPage.common.unknownError") }));
@@ -204,7 +202,7 @@ export function useMtdadaMediaTools({
             }
             return assetIds;
         },
-        [domainProjectId, message, projectId, setNodes],
+        [message, projectId, setNodes],
     );
 
     const createImageReversePromptNodes = useCallback(
@@ -480,16 +478,10 @@ export function useMtdadaMediaTools({
                 setSelectedNodeIds(new Set([audioNodeId]));
                 setSelectedConnectionId(null);
                 try {
-                    const result = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: audioNode, source: "mtdada-manual" });
+                    const result = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: audioNode, source: "mtdada-manual" });
                     setNodes((current) => current.map((item) => (item.id === audioNodeId ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item)));
                     progress.done(
-                        result.syncPending
-                            ? domainProjectId
-                                ? translate("mtdadaPage.mediaTools.audioSavedLocalProjectSync")
-                                : translate("mtdadaPage.mediaTools.audioSavedLocalAssetSync")
-                            : result.linkedToProject
-                              ? translate("mtdadaPage.mediaTools.audioExtractedProject")
-                              : translate("mtdadaPage.mediaTools.audioExtracted"),
+                        result.syncPending ? translate("mtdadaPage.mediaTools.audioSavedLocalAssetSync") : translate("mtdadaPage.mediaTools.audioExtracted"),
                     );
                 } catch (assetError) {
                     progress.done(translate("mtdadaPage.mediaTools.audioAssetWriteFailed", { error: assetError instanceof Error ? assetError.message : translate("mtdadaPage.common.unknownError") }));
@@ -500,7 +492,7 @@ export function useMtdadaMediaTools({
                 message.error(details);
             }
         },
-        [domainProjectId, message, projectId, setConnections, setSelectedConnectionId, setSelectedNodeIds, setNodes, startUploadStatus],
+        [message, projectId, setConnections, setSelectedConnectionId, setSelectedNodeIds, setNodes, startUploadStatus],
     );
 
     // 仅准备一个生成参考范围及其待生成节点，不承载手工多段剪辑。
@@ -597,7 +589,7 @@ export function useMtdadaMediaTools({
                 setSelectedConnectionId(null);
                 progress.done(translate(targetNodes.length ? "mtdadaPage.mediaTools.clipsCreatedWithTargets" : "mtdadaPage.mediaTools.clipsCreated", { done: prepared.length, total: segments.length }));
                 segmentNodes.forEach((segmentNode) => {
-                    void ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: segmentNode, source: "mtdada-manual" })
+                    void ensureMtdadaNodeAsset({ mtdadaId: projectId, node: segmentNode, source: "mtdada-manual" })
                         .then((result) => setNodes((current) => current.map((item) => (item.id === segmentNode.id ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item))))
                         .catch((assetError) => message.warning(translate("mtdadaPage.mediaTools.clipAssetWriteFailed", { error: assetError instanceof Error ? assetError.message : translate("mtdadaPage.common.unknownError") })));
                 });
@@ -608,7 +600,7 @@ export function useMtdadaMediaTools({
                 message.error(details);
             }
         },
-        [connectionsRef, domainProjectId, effectiveConfig, message, nodesRef, projectId, selectedNodeIdsRef, setConnections, setSelectedConnectionId, setSelectedNodeIds, setNodes, startUploadStatus],
+        [connectionsRef, effectiveConfig, message, nodesRef, projectId, selectedNodeIdsRef, setConnections, setSelectedConnectionId, setSelectedNodeIds, setNodes, startUploadStatus],
     );
 
     const handleSegmentConfirm = useCallback(
@@ -1191,7 +1183,7 @@ export function useMtdadaMediaTools({
                 const plan = await readImageLayerPlanningHistory(projectId, node.id, node.metadata?.storageKey, signal);
                 return calibrateImageLayerPlan(source, applyImageLayerPlanningPurpose(plan, options?.purpose || "recompose"));
             }
-            const config = { ...effectiveConfig, model, textModel: model, taskWorkflowProvider: "model" as const };
+            const config = { ...effectiveConfig, model, textModel: model };
             const error = imageLayerPlannerError(config, model);
             if (error) throw new Error(error);
             if (!isAiConfigReady(config, model)) throw new Error(translate("mtdadaPage.mediaTools.planModelNoChannel"));

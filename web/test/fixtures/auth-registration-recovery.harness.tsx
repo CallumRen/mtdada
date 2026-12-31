@@ -171,7 +171,7 @@ test("后台可在同一页查看三种登录入口并独立保存短信找回�
         if (path === "/admin/sms/channels") return [{ id: "test", name: "测试渠道", provider: "aliyun", enabled: true, pluginEnabled: true, dailyLimit: 50, templates: [{ purpose: "login" }, { purpose: "password_reset" }] }];
         if (path === "/admin/settings/auth-policy") return saved;
         if (path === "/admin/sms/records") return { items: [], total: 0 };
-        if (path === "/admin/plugins") return { plugins: [], states: {} };
+        if (path === "/admin/sms/providers") return { aliyun: true, tencent: false };
         if (path === "/auth/settings") return { ...settings, ...saved, emailEnabled: true, wechatEnabled: true };
         throw Error("Unexpected request: " + path);
     });

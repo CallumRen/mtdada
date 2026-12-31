@@ -7,7 +7,7 @@ import (
 
 func TestProviderSSEFraming(t *testing.T) {
 	for _, end := range []string{"\n", "\r\n", "\r"} {
-		parser := newStreamingAgentParser("chat-completion", nil)
+		parser := newStreamingTextParser("chat-completion", nil)
 		input := strings.Join([]string{"\uFEFF: heartbeat", "data: {", `data: "choices":[{"delta":{"content":"分镜"}}]}`, "", "data: [DONE]", "", ""}, end)
 		for _, b := range []byte(input) {
 			parser.consume("text/event-stream", []byte{b})
@@ -16,7 +16,7 @@ func TestProviderSSEFraming(t *testing.T) {
 		if err != nil || result["text"] != "分镜" {
 			t.Errorf("%q complete stream: %v, %v", end, result, err)
 		}
-		parser = newStreamingAgentParser("chat-completion", nil)
+		parser = newStreamingTextParser("chat-completion", nil)
 		parser.consume("text/event-stream", []byte(`data: {"choices":[{"delta":{"content":"ok"}}]}`+end+end+"data: [DONE]"+end))
 		parser.flush()
 		if _, err := parser.result(); err == nil {

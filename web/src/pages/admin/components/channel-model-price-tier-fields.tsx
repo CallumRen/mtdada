@@ -178,7 +178,7 @@ export function PriceTierFields({
                         <div className="admin-price-tier-panel-heading">
                             <div>
                                 <h3>销售价格</h3>
-                                <p>{priceUnit === "积分" ? "设置用户完成一次生成实际消耗的积分。" : `按 ${priceUnit} 填写售价，扣费时按用户分组兑换比例换算为积分。`}</p>
+                                <p>{priceUnit === "积分" ? "设置每次生成的报价。" : `按 ${priceUnit} 填写报价，按用户分组兑换比例换算为积分。`}</p>
                             </div>
                         </div>
                         <div className="admin-price-tier-billing-grid">
@@ -215,7 +215,7 @@ export function PriceTierFields({
                                             className="admin-price-tier-unit-price mb-0"
                                             name={[index, "cacheWriteTokenPrice"]}
                                             label={`缓存写入 ${priceUnit} / 百万 Token`}
-                                            tooltip="创建提示词缓存的输入 Token（如 Claude cache_creation）。0 表示不单独收费；预授权按输入价与缓存写入价中较高者估算。"
+                                            tooltip="创建提示词缓存的输入 Token。0 表示不单独收费；预授权按输入价与缓存写入价中较高者估算。"
                                             rules={[{ required: requirePrice, message: "请输入缓存写入价格" }]}
                                         >
                                             <InputNumber className="w-full" min={0} max={1_000_000} precision={6} step={0.1} />
@@ -251,7 +251,7 @@ export function PriceTierFields({
                                 <strong>视频 Token 计费</strong>
                                 <span>
                                     {referenceVideoBilling ? "估算：宽 × 高 × 24 帧/秒 ×（输出时长 + 参考视频时长）÷ 1024；挂参考视频时按带参考视频价格计费。" : "估算：宽 × 高 × 24 帧/秒 × 输出时长 ÷ 1024；参考视频不计费。"}
-                                    优先按上游有效用量结算，无用量时使用公式，授权预留 10% 会在结算后补扣或退回。
+                                    优先采用上游提供的实际用量，缺少用量时使用公式估算。
                                 </span>
                             </div>
                         ) : null}

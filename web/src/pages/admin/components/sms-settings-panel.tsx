@@ -3,9 +3,8 @@ import { Link } from "react-router";
 import { App, Button, Checkbox, Form, Input, Pagination, Select } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { getAuthSettings, type AuthSettings } from "@/services/api/auth";
-import { fetchAdminPlugins, setPluginPlatformAvailability } from "@/services/api/plugins";
 import { getVerificationPolicy, saveVerificationPolicy, type VerificationPolicy } from "@/services/api/verification";
-import { listSMSChannels, listSMSRecords, testSMSChannel, smsScenes, type SMSChannel, type SMSScene } from "@/services/api/sms";
+import { listSMSProviders, setSMSProviderEnabled, type SMSProvider, listSMSChannels, listSMSRecords, testSMSChannel, smsScenes, type SMSChannel, type SMSScene } from "@/services/api/sms";
 import { useAuthSettingsStore } from "@/stores/use-auth-settings-store";
 import { SettingsSectionCard } from "./admin-ui";
 import { SMSChannelEditor } from "./sms-channel-editor";
@@ -41,13 +40,13 @@ export default function SMSSettingsPanel() {
     const [busy, setBusy] = useState(false);
     const [page, setPage] = useState(1);
     const channels = useQuery({ queryKey: ["admin-sms-channels"], queryFn: listSMSChannels });
-    const plugins = useQuery({ queryKey: ["admin-sms-plugins"], queryFn: fetchAdminPlugins });
-    const [savingPlugin, setSavingPlugin] = useState("");
+    const providers = useQuery({ queryKey: ["admin-sms-providers"], queryFn: listSMSProviders });
+    const [savingProvider, setSavingProvider] = useState("");
     const policy = useQuery({ queryKey: ["admin-verification-policy"], queryFn: getVerificationPolicy });
     const effective = useQuery({ queryKey: ["admin-public-auth-settings"], queryFn: getAuthSettings, staleTime: 0 });
     const records = useQuery({ queryKey: ["admin-sms-records", page], queryFn: () => listSMSRecords(page) });
     const selected = draft ?? policy.data;
-    const refresh = () => Promise.all([plugins.refetch(), channels.refetch(), policy.refetch(), effective.refetch(), records.refetch(), useAuthSettingsStore.getState().load({ maxAgeMs: 0 })]);
+    const refresh = () => Promise.all([providers.refetch(), channels.refetch(), policy.refetch(), effective.refetch(), records.refetch(), useAuthSettingsStore.getState().load({ maxAgeMs: 0 })]);
     const submitPolicy = async () => {
         if (!draft || busy) return;
         setBusy(true);
@@ -80,35 +79,31 @@ export default function SMSSettingsPanel() {
     return (
         <div className="admin-settings-stack">
             <div className="flex flex-wrap items-center gap-4">
-                <Link to="/admin/plugins">管理短信插件</Link>
                 <Link to="/admin/settings/access">注册总开关与微信登录</Link>
                 <Button onClick={refresh}>刷新状态</Button>
             </div>
-            <SettingsSectionCard title="短信渠道" layout="stacked" description="启用对应插件后，配置签名、凭据和场景模板。相同场景优先使用优先级数值较小的可用渠道。">
-                {plugins.isError && <p role="alert">{describeError(plugins.error)}</p>}
-                {plugins.data?.plugins
-                    .filter((plugin) => plugin.management.kind === "sms")
-                    .map((plugin) => {
-                        const id = plugin.manifest.id;
-                        const active = plugins.data.states[id]?.platformAvailable ?? plugin.status === "enabled";
+            <SettingsSectionCard title="短信渠道" layout="stacked" description="启用对应服务商后，配置签名、凭据和场景模板。相同场景优先使用优先级数值较小的可用渠道。">
+                {providers.isError && <p role="alert">{describeError(providers.error)}</p>}
+                {providers.data && (Object.keys(providerNames) as SMSProvider[]).map((id) => {
+                        const active = providers.data[id];
                         return (
                             <div key={id} className="flex items-center justify-between gap-3 py-2">
-                                <strong>{plugin.manifest.name}</strong>
+                                <strong>{providerNames[id] + "短信"}</strong>
                                 <Switch
                                     checked={active}
-                                    aria-label={"启用" + plugin.manifest.name}
-                                    disabled={Boolean(savingPlugin)}
-                                    loading={savingPlugin === id}
+                                    aria-label={"启用" + providerNames[id] + "短信"}
+                                    disabled={Boolean(savingProvider)}
+                                    loading={savingProvider === id}
                                     onChange={async (value) => {
-                                        setSavingPlugin(id);
+                                        setSavingProvider(id);
                                         try {
-                                            await setPluginPlatformAvailability(id, value);
+                                            await setSMSProviderEnabled(id, value);
                                             await refresh();
-                                            message.success(value ? "插件已启用，请确认对应渠道及场景模板" : "插件已停用");
+                                            message.success(value ? "服务商已启用，请确认对应渠道及场景模板" : "服务商已停用");
                                         } catch (error) {
                                             message.error(describeError(error));
                                         } finally {
-                                            setSavingPlugin("");
+                                            setSavingProvider("");
                                         }
                                     }}
                                 />
@@ -123,7 +118,7 @@ export default function SMSSettingsPanel() {
                         <div>
                             <strong>{c.name}</strong>
                             <div>
-                                {providerNames[c.provider]} · {c.pluginEnabled ? "插件已启用" : "插件已停用"} · {c.enabled ? "渠道已启用" : "渠道已停用"}
+                                {providerNames[c.provider]} · {c.pluginEnabled ? "服务商已启用" : "服务商已停用"} · {c.enabled ? "渠道已启用" : "渠道已停用"}
                             </div>
                             <small>
                                 {c.templates.map((t) => smsScenes[t.purpose]).join("、")} · 日限额 {c.dailyLimit}

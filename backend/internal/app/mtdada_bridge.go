@@ -332,3 +332,12 @@ func containsInlineMediaDataURL(value interface{}) bool {
 func assetFromJSON(userID string, raw json.RawMessage) (model.Asset, error) {
 	return mtdada.AssetFromJSON(userID, raw)
 }
+
+func creationDocument(raw string) (map[string]any, error) {
+	var doc map[string]any
+	err := json.Unmarshal([]byte(raw), &doc)
+	if doc == nil && err == nil {
+		return nil, BadAuthRequest("画布文档格式无效")
+	}
+	return doc, err
+}

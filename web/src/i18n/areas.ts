@@ -7,8 +7,6 @@ import { catalog as mtdadaPage } from "./messages/areas/mtdadaPage";
 import { catalog as mtdadaA } from "./messages/areas/mtdadaA";
 import { catalog as mtdadaB } from "./messages/areas/mtdadaB";
 import { catalog as mtdadaC } from "./messages/areas/mtdadaC";
-import { catalog as drama } from "./messages/areas/drama";
-import { catalog as ecommerce } from "./messages/areas/ecommerce";
 
 export const AREA_CATALOGS = {
     create,
@@ -18,6 +16,4 @@ export const AREA_CATALOGS = {
     mtdadaA,
     mtdadaB,
     mtdadaC,
-    drama,
-    ecommerce,
 };

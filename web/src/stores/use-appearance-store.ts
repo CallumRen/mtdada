@@ -1,7 +1,6 @@
 import { create } from "zustand";
 import type { AppLocale } from "@/i18n/locales";
 import { useLocaleStore } from "@/stores/use-locale-store";
-import { DEFAULT_MTDADA_APPEARANCE } from "@/lib/mtdada/agent-appearance";
 import { DEFAULT_UPDATE_ANNOUNCEMENT, normalizeUpdateAnnouncement } from "@/lib/update-announcement";
 
 import type { PublicAppearance } from "@/services/api/appearance";
@@ -16,8 +15,7 @@ export const BROWSER_DARK_QUERY = "(prefers-color-scheme: dark)";
 
 export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     updates: DEFAULT_UPDATE_ANNOUNCEMENT,
-    mtdada: DEFAULT_MTDADA_APPEARANCE,
-    schemaVersion: 10,
+    schemaVersion: 12,
     brandName: "马蹄哒哒",
     brandSlug: "mtdada",
     authHeroTitle: "从一句描述，\n到一张图、一段视频。",
@@ -36,7 +34,6 @@ export const DEFAULT_PUBLIC_APPEARANCE: PublicAppearance = {
     footerCopyright: `© ${new Date().getFullYear()} 马蹄哒哒. All rights reserved.`,
     icpFilingEnabled: false,
     icpFilingNumber: "",
-    redeemPurchaseUrl: "",
     logoConfigured: false,
     darkLogoConfigured: false,
     authVideoConfigured: false,
@@ -83,13 +80,11 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const seoKeywords = normalizeAppearanceCopy(value?.seoKeywords, "", true);
     const footerCopyright = normalizeAppearanceCopy(value?.footerCopyright, `© ${new Date().getFullYear()} ${resolvedBrandName}. All rights reserved.`);
     const icpFilingNumber = normalizeAppearanceCopy(value?.icpFilingNumber, "", true);
-    const redeemPurchaseUrl = typeof value?.redeemPurchaseUrl === "string" ? safeAppearanceURL(value.redeemPurchaseUrl, "") : "";
     return {
         ...DEFAULT_PUBLIC_APPEARANCE,
         ...value,
-        schemaVersion: 10,
+        schemaVersion: value?.schemaVersion ?? DEFAULT_PUBLIC_APPEARANCE.schemaVersion,
         updates: normalizeUpdateAnnouncement(value?.updates),
-        mtdada: { ...DEFAULT_MTDADA_APPEARANCE, ...value?.mtdada },
         brandName: resolvedBrandName,
         brandSlug,
         authHeroTitle,
@@ -108,7 +103,6 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
         footerCopyright,
         icpFilingEnabled: Boolean(value?.icpFilingEnabled && icpFilingNumber),
         icpFilingNumber,
-        redeemPurchaseUrl,
         logoConfigured: Boolean(value?.logoConfigured),
         darkLogoConfigured: Boolean(value?.darkLogoConfigured),
         authVideoConfigured: customVideo,
@@ -136,7 +130,6 @@ export function localizeBuiltInBrand(source: PublicAppearance, locale: AppLocale
         seoDescription: source.seoDescription === defaults.seoDescription ? "mtdada, an internal workspace for generating text, images and videos." : source.seoDescription,
         authHeroTitle: source.authHeroTitle === defaults.authHeroTitle ? "From a single prompt\nto images and videos." : source.authHeroTitle,
         footerCopyright: source.footerCopyright === defaults.footerCopyright ? source.footerCopyright.replace(defaults.brandName, name) : source.footerCopyright,
-        mtdada: source.mtdada?.agentName === defaults.brandName ? { ...source.mtdada, agentName: name } : source.mtdada,
     };
 }
 

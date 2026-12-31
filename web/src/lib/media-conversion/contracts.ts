@@ -4,7 +4,7 @@ export const MEDIA_CONVERSION_SCHEMA_VERSION = 1 as const;
 
 export const MEDIA_CONVERSION_NODE_TYPE = "media-conversion" as const;
 
-export type MediaConversionOperation = "grayscale" | "edge-canny" | "lineart" | "depth" | "pose" | "cutout";
+export type MediaConversionOperation = "grayscale" | "edge-canny";
 export type MediaConversionStatus = "idle" | "processing" | "completed" | "stale" | "skipped" | "unavailable" | "error";
 export type MediaConversionOutputKind = "image" | "video";
 
@@ -18,7 +18,6 @@ export type MediaConversionNodeState = {
     resultStorageKey?: string;
     resultWidth?: number;
     resultHeight?: number;
-    detectedPeople?: number;
     errorCode?: string;
     errorMessage?: string;
     startedAt?: string;
@@ -28,19 +27,11 @@ export type MediaConversionNodeState = {
 export const MEDIA_CONVERSION_OPERATION_LABELS: Record<MediaConversionOperation, string> = {
     grayscale: "灰度图",
     "edge-canny": "Canny 边缘",
-    lineart: "AI 线稿",
-    depth: "深度图",
-    pose: "姿态骨架",
-    cutout: "透明抠图",
 };
 
 export const MEDIA_CONVERSION_OPERATION_DESCRIPTIONS: Record<MediaConversionOperation, string> = {
     grayscale: "普通图像算法，适合先检查明暗层次",
     "edge-canny": "普通图像算法，提取清晰轮廓",
-    lineart: "本机 ControlNet Aux 线稿预处理，需要另行部署本机模型服务",
-    depth: "本机 Depth Anything V2 Small，需要另行部署本机模型服务",
-    pose: "本机 OpenPose 人体骨架预处理，需要另行部署本机模型服务",
-    cutout: "需要安装并验证本地抠图模型",
 };
 
 export function createDefaultMediaConversionState(): MediaConversionNodeState {

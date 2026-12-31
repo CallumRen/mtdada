@@ -17,6 +17,11 @@ func TestGmailMailboxRegistrationConcurrent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlConn, connErr := db.DB()
+	if connErr != nil {
+		t.Fatal(connErr)
+	}
+	t.Cleanup(func() { _ = sqlConn.Close() })
 	if err := db.AutoMigrate(&model.User{}, &model.EmailVerificationCode{}); err != nil {
 		t.Fatal(err)
 	}

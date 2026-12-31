@@ -42,7 +42,7 @@ func seedGroupedProtocolModels(t *testing.T) (*Service, *gorm.DB, *model.User) {
 func mixedProtocolGroups() []ChannelModelProtocolGroup {
 	return []ChannelModelProtocolGroup{
 		{ModelIDs: []string{"a"}, Protocol: "openai-response"},
-		{ModelIDs: []string{"b"}, Protocol: "gemini-image"},
+		{ModelIDs: []string{"b"}, Protocol: "volcengine-ark-image"},
 	}
 }
 
@@ -82,7 +82,7 @@ func TestGroupedProtocolPreservesModelAndPricing(t *testing.T) {
 			for i := range before {
 				want := model.ChannelInterfaceOpenAIResponse
 				if after[i].ID == "b" {
-					want = model.ChannelInterfaceGeminiImage
+					want = model.ChannelInterfaceType("volcengine-ark-image")
 				}
 				if after[i].Protocol != want {
 					t.Fatalf("model %s protocol=%s want=%s", after[i].ID, after[i].Protocol, want)
@@ -107,7 +107,7 @@ func TestGroupedProtocolInvalidGroupRejectsEntireRequest(t *testing.T) {
 		protocol string
 		want     string
 	}{
-		{"unknown", "missing-protocol", "有效"},
+		{"unknown", "missing-protocol", "未安装或已停用"},
 		{"wrong capability", "openai-response", "不匹配"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -200,8 +200,8 @@ func TestGroupedProtocolLimitsAndDuplicates(t *testing.T) {
 		groups []ChannelModelProtocolGroup
 		valid  bool
 	}{
-		{"exact total limit", []ChannelModelProtocolGroup{{ids[:50], "openai-response"}, {ids[50:100], "gemini-image"}}, true},
-		{"over total limit", []ChannelModelProtocolGroup{{ids[:50], "openai-response"}, {ids[50:], "gemini-image"}}, false},
+		{"exact total limit", []ChannelModelProtocolGroup{{ids[:50], "openai-response"}, {ids[50:100], "volcengine-ark-image"}}, true},
+		{"over total limit", []ChannelModelProtocolGroup{{ids[:50], "openai-response"}, {ids[50:], "volcengine-ark-image"}}, false},
 		{"four groups", []ChannelModelProtocolGroup{{ids[:1], "a"}, {ids[1:2], "b"}, {ids[2:3], "c"}, {ids[3:4], "d"}}, true},
 		{"five groups", []ChannelModelProtocolGroup{{ids[:1], "a"}, {ids[1:2], "b"}, {ids[2:3], "c"}, {ids[3:4], "d"}, {ids[4:5], "e"}}, false},
 		{"no groups", nil, false},
@@ -209,7 +209,7 @@ func TestGroupedProtocolLimitsAndDuplicates(t *testing.T) {
 		{"blank protocol", []ChannelModelProtocolGroup{{ids[:1], " "}}, false},
 		{"blank id", []ChannelModelProtocolGroup{{[]string{" "}, "openai-response"}}, false},
 		{"within group duplicate", []ChannelModelProtocolGroup{{[]string{"a", " a "}, "openai-response"}}, false},
-		{"across group duplicate", []ChannelModelProtocolGroup{{[]string{"a"}, "openai-response"}, {[]string{"a"}, "gemini-image"}}, false},
+		{"across group duplicate", []ChannelModelProtocolGroup{{[]string{"a"}, "openai-response"}, {[]string{"a"}, "volcengine-ark-image"}}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := normalizeChannelModelProtocolGroups(test.groups)
@@ -231,7 +231,7 @@ func TestGroupedProtocolConcurrentEditRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := groupedProtocolRows(t, svc)
-	count, err := svc.applyChannelModelsProtocol(admin, items, map[string]bool{"a": true, "b": true}, map[string]*model.ModelChannel{"channel": channel}, map[string]string{"a": "openai-response", "b": "gemini-image"})
+	count, err := svc.applyChannelModelsProtocol(admin, items, map[string]bool{"a": true, "b": true}, map[string]*model.ModelChannel{"channel": channel}, map[string]string{"a": "openai-response", "b": "volcengine-ark-image"})
 	if count != 0 || err == nil || !strings.Contains(err.Error(), "其他操作修改") {
 		t.Fatalf("updated=%d err=%v", count, err)
 	}
@@ -305,7 +305,7 @@ func TestGroupedProtocolMemoryAndAuditShareTransaction(t *testing.T) {
 			if count != 2 || err != nil || len(memories) != 2 || len(audits) != 1 {
 				t.Fatalf("count=%d err=%v memories=%+v audits=%+v", count, err, memories, audits)
 			}
-			wantProtocols := map[string]string{"a": "openai-response", "b": "gemini-image"}
+			wantProtocols := map[string]string{"a": "openai-response", "b": "volcengine-ark-image"}
 			wantCapabilities := map[string]string{"a": "text", "b": "image"}
 			wantProviders := map[string]string{"a": "a", "b": "image-provider"}
 			for _, memory := range memories {

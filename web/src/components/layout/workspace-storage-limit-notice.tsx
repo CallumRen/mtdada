@@ -6,16 +6,12 @@ import { useNavigate } from "react-router";
 
 import { translate } from "@/i18n";
 import { accountFileStorageUsageQueryKey } from "@/lib/account-storage-usage";
-import { openStoragePurchase, STORAGE_LIMIT_REASONS } from "@/lib/workspace-storage";
+import { STORAGE_LIMIT_REASONS } from "@/lib/workspace-storage";
 import { apiClient } from "@/services/api/request";
 
 const NOTICE_KEY = "workspace-storage-limit";
 const NOTICE_INTERVAL_MS = 20_000;
 
-/**
- * 任一业务请求因容量不足或只读被拒时，刷新用量并给出“清理素材 / 购买空间”入口。
- * 只补充提醒，调用方原有的错误处理和提示保持不变。
- */
 export function WorkspaceStorageLimitNotice() {
     const { notification } = App.useApp();
     const queryClient = useQueryClient();
@@ -45,16 +41,6 @@ export function WorkspaceStorageLimitNotice() {
                                     }}
                                 >
                                     {translate("account.layout.storageNotice.cleanUp")}
-                                </Button>
-                                <Button
-                                    size="small"
-                                    type="primary"
-                                    onClick={() => {
-                                        notification.destroy(NOTICE_KEY);
-                                        openStoragePurchase();
-                                    }}
-                                >
-                                    {translate("account.layout.storageNotice.buy")}
                                 </Button>
                             </span>
                         ),

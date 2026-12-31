@@ -8,16 +8,12 @@ import { getImageBlob } from "@/services/image-storage";
 import { resourceIdFromStorageKey, resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { createGenerationTask, waitForGenerationTask, type GenerationTask, type CreateTaskInput } from "@/services/api/task-center";
 import { modelCapabilityConfigFor, referenceMediaLimitError } from "@/lib/model-capabilities";
-import { grokImagePromptLimitError } from "@/lib/grok-image-prompt-limit";
-import { resolveGenerationWorkflowExecution, type GenerationWorkflowExecution } from "@/lib/generation-workflow-execution";
 import { isVolcengineArkImageProtocol, isVolcengineArkVideoProtocol } from "@/lib/model-protocols";
 import { isArkPlanBaseUrl } from "@/lib/seedance-video";
 import { resolveVideoOperation } from "@/lib/model-selection";
 import { logicalModelIDForConfig, modelOptionName, resolveModelChannel, resolveModelRequestConfig, type AiConfig } from "@/stores/use-config-store";
 import type { ReferenceImage } from "@/types/image";
 import type { ReferenceAudio, ReferenceVideo } from "@/types/media";
-import { buildBackendToolRequests, type ResponseFunctionTool, type ResponseInputMessage, type ToolChoice, type ToolResponseResult } from "@/services/api/image";
-import { assertAgentExchangeBudget } from "@/lib/mtdada/agent-context-budget";
 import { parseLayeredGenerationMetadata } from "@/lib/mtdada/mtdada-image-layers";
 
 export { logicalModelIDForConfig };
@@ -33,7 +29,6 @@ export type BackendGenerationResult = {
     audios?: Array<{ dataUrl: string; storageKey?: string; durationMs?: number; bytes?: number; mimeType?: string; format?: string }>;
     text?: string;
     assetId?: string;
-    toolCalls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string }; thoughtSignature?: string }>;
     reasoning?: string;
 };
 
@@ -104,7 +99,6 @@ export async function runBackendGenerationTask(
     dependencies: GenerationTaskDependencies = defaultDependencies,
 ) {
     throwIfAborted(signal);
-    assertClientPromptLimit(mode, prompt, config, metadata);
     assertBackendRuntimeConfigured(config, mode);
     const prepared = await prepareGenerationReferences({ config, mode, referenceImages, referenceVideos, referenceAudios, mask });
     throwIfAborted(signal);
@@ -119,81 +113,15 @@ export async function runBackendGenerationTask(
 // 后端自动回填负责，不能让页面 mutation 一直等待供应商完成。
 export async function submitBackendGenerationTask(options: BackendGenerationTaskOptions, dependencies: GenerationTaskDependencies = defaultDependencies): Promise<GenerationTask> {
     throwIfAborted(options.signal);
-    assertClientPromptLimit(options.mode, options.prompt, options.config, options.metadata);
     assertBackendRuntimeConfigured(options.config, options.mode);
     const prepared = await prepareGenerationReferences(options);
     throwIfAborted(options.signal);
     return createBackendGenerationTask(options, prepared, dependencies);
 }
 
-type BackendToolGenerationOptions = {
-    prompt: string;
-    config: AiConfig;
-    messages: ResponseInputMessage[];
-    tools: ResponseFunctionTool[];
-    toolChoice: ToolChoice;
-    signal?: AbortSignal;
-    onDelta?: (text: string) => void;
-    onTaskCreated?: (task: GenerationTask) => void;
-    metadata?: { source: string; nodeId?: string; runId?: string; stage?: string };
-};
-
-// 报价和执行复用完全相同的任务协议，准备阶段不提交模型任务。
-export function prepareBackendToolGenerationTask(options: BackendToolGenerationOptions): CreateTaskInput {
-    throwIfAborted(options.signal);
-    const logicalModelId = logicalModelIDForConfig(options.config);
-    const requestConfig = resolveModelRequestConfig(options.config, options.config.model);
-    const capability = modelCapabilityConfigFor(options.config, requestConfig.model).text;
-    assertAgentExchangeBudget(options.messages, options.tools, options.config.systemPrompt || "", capability);
-    const imageKeys = new Set<string>();
-    for (const message of options.messages) {
-        if ("type" in message || message.role === "tool" || !Array.isArray(message.content)) continue;
-        for (const part of message.content) {
-            if (part.type !== "image_url") continue;
-            const key = part.image_url.url;
-            if (!resourceIdFromStorageKey(key)) throw new Error("看图素材尚未保存为资源，请让助手重新读取图片后继续。");
-            imageKeys.add(key);
-        }
-    }
-    if (!logicalModelId && !requestConfig.channelId && !requestConfig.interfaceType) throw new Error("当前模型未选择可用请求协议");
-    const task: CreateTaskInput = {
-        type: "mtdada_text",
-        operation: "text",
-        prompt: options.prompt,
-        model: options.config.model,
-        ...(logicalModelId ? { logicalModelId } : {}),
-        input: {
-            mode: "text",
-            prompt: options.prompt,
-            config: backendProviderConfig(options.config, "text"),
-            agentRequests: buildBackendToolRequests(options.messages, options.tools, options.toolChoice, options.config),
-            textOptions: { stream: modelCapabilityConfigFor(options.config, requestConfig.model).text?.streaming !== false },
-            referenceImages: [...imageKeys].map((storageKey) => ({ storageKey })),
-            metadata: options.metadata || { source: "mtdada-online-agent" },
-        },
-    };
-    if (new Blob([JSON.stringify(task)]).size > 15 * 1024 * 1024) {
-        throw new Error("本次图片或对话内容过多，请减少参考图片，或新建会话后继续。已有作品会保留。");
-    }
-    return task;
-}
-
-export async function runBackendToolGenerationTask(options: BackendToolGenerationOptions): Promise<ToolResponseResult> {
-    const task = await createGenerationTask(prepareBackendToolGenerationTask(options));
-    options.onTaskCreated?.(task);
-    const completed = await waitForGenerationTask(task.id, { signal: options.signal, initialTask: task, onTextDelta: options.onDelta });
-    const result = parseBackendGenerationResult(completed);
-    return {
-        content: result.text || "",
-        toolCalls: result.toolCalls || [],
-        ...(result.reasoning ? { reasoning: result.reasoning } : {}),
-    };
-}
-
 export async function runBackendGenerationTaskBatch(options: BackendGenerationTaskOptions & { count: number }, dependencies: GenerationTaskDependencies = defaultDependencies) {
     const count = Math.max(1, Math.min(15, Math.floor(Number(options.count)) || 1));
     throwIfAborted(options.signal);
-    assertClientPromptLimit(options.mode, options.prompt, options.config, options.metadata);
     if (options.retryContextsByBatchIndex && options.retryContextsByBatchIndex.length !== count) throw new Error("生成重试批次任务数量不匹配");
     const prepared = await prepareGenerationReferences(options);
     throwIfAborted(options.signal);
@@ -230,7 +158,6 @@ export function isGenerationTaskCancelled(error: unknown, signal?: AbortSignal) 
 }
 
 function assertBackendRuntimeConfigured(config: AiConfig, mode: BackendGenerationMode) {
-    if (resolveGenerationWorkflowExecution(config, mode)) return;
     if (logicalModelIDForConfig(config)) return;
     const requestConfig = resolveModelRequestConfig(config, config.model);
     if (!requestConfig.channelId && !requestConfig.interfaceType) throw new Error("当前模型未选择可用请求协议，请先在模型设置中选择协议插件");
@@ -238,13 +165,6 @@ function assertBackendRuntimeConfigured(config: AiConfig, mode: BackendGeneratio
 
 function throwIfAborted(signal?: AbortSignal) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-}
-
-function assertClientPromptLimit(mode: BackendGenerationMode, prompt: string, config: AiConfig, metadata?: Record<string, unknown>) {
-    if (mode !== "image" || metadata?.promptTemplateOperation || (config.taskWorkflowProvider || "model") !== "model") return;
-    const requestConfig = resolveModelRequestConfig(config, config.model);
-    const promptLimitError = grokImagePromptLimitError(prompt, requestConfig.interfaceType, requestConfig.model);
-    if (promptLimitError) throw new Error(promptLimitError);
 }
 
 async function prepareGenerationReferences({
@@ -255,7 +175,7 @@ async function prepareGenerationReferences({
     referenceAudios = [],
     mask,
 }: Pick<BackendGenerationTaskOptions, "config" | "mode" | "referenceImages" | "referenceVideos" | "referenceAudios" | "mask">): Promise<PreparedGenerationReferences> {
-    if (mode === "video" && (referenceVideos.length > 0 || referenceAudios.length > 0) && !logicalModelIDForConfig(config) && !resolveGenerationWorkflowExecution(config, mode)) {
+    if (mode === "video" && (referenceVideos.length > 0 || referenceAudios.length > 0) && !logicalModelIDForConfig(config)) {
         const references = modelCapabilityConfigFor(config, config.model).video?.references;
         if (references) {
             const issue =
@@ -308,7 +228,6 @@ async function createBackendGenerationTask(options: BackendGenerationTaskOptions
 
 export async function prepareBackendGenerationTask(options: BackendGenerationTaskOptions): Promise<CreateTaskInput> {
     throwIfAborted(options.signal);
-    assertClientPromptLimit(options.mode, options.prompt, options.config, options.metadata);
     assertBackendRuntimeConfigured(options.config, options.mode);
     const prepared = await prepareGenerationReferences(options);
     throwIfAborted(options.signal);
@@ -317,23 +236,20 @@ export async function prepareBackendGenerationTask(options: BackendGenerationTas
 
 function backendGenerationTaskInput(options: BackendGenerationTaskOptions, prepared: PreparedGenerationReferences): CreateTaskInput {
     const { projectId, mode, prompt, metadata } = options;
-    const config = resolveGenerationWorkflowExecution(options.config, mode) ? options.config : resolvedMediaConfig(options.config, mode);
+    const config = resolvedMediaConfig(options.config, mode);
     const videoOperation = generationOperation(options);
     const layeredGeneration = mode === "image" ? parseLayeredGenerationMetadata(metadata?.layeredGeneration, modelCapabilityConfigFor(config, config.model).image?.layeredGeneration) : null;
-    const workflow = resolveGenerationWorkflowExecution(config, mode);
-    const logicalModelId = workflow ? "" : logicalModelIDForConfig(config);
+    const logicalModelId = logicalModelIDForConfig(config);
     return {
         ...(projectId ? { projectId } : {}),
         type: `mtdada_${mode}`,
         operation: mode === "video" ? videoOperation : layeredGeneration ? "layered_generation" : mode,
         prompt,
-        ...(workflow ? { provider: workflow.provider } : {}),
-        model: workflow?.taskModel || config.model,
+        model: config.model,
         ...(logicalModelId ? { logicalModelId } : {}),
         input: {
             mode,
             prompt,
-            ...(workflow ? { execution: workflowPublicExecution(workflow) } : {}),
             config: backendProviderConfig(config, mode),
             ...(layeredGeneration ? { layering: layeredGeneration } : {}),
             capabilityOptions: logicalModelId ? { ...logicalCapabilityOptions(config, mode), ...(layeredGeneration ? { layerCount: layeredGeneration.layerCount } : {}) } : layeredGeneration ? { layerCount: layeredGeneration.layerCount } : undefined,
@@ -438,13 +354,9 @@ function backendMediaReference<T extends ReferenceVideo | ReferenceAudio>(media:
 }
 
 export function backendProviderConfig(config: AiConfig, mode: BackendGenerationMode = "image") {
-    if (!resolveGenerationWorkflowExecution(config, mode)) {
-        assertMediaSettings(config, mode);
-        config = resolvedMediaConfig(config, mode);
-    }
+    assertMediaSettings(config, mode);
+    config = resolvedMediaConfig(config, mode);
     const requestConfig = resolveModelRequestConfig(config, config.model);
-    const workflow = resolveGenerationWorkflowExecution(config, mode);
-    if (workflow) return workflowProviderConfig(config, requestConfig, workflow);
     const profile = modelCapabilityConfigFor(config, config.model);
     const generationOptions = {
         ...(mode === "image" ? { imageParameters: imageParameterRequest(profile.image!, config, true) } : {}),
@@ -479,57 +391,6 @@ export function backendProviderConfig(config: AiConfig, mode: BackendGenerationM
         ...generationOptions,
         capabilityConfig: modelCapabilityConfigFor(config, requestConfig.model),
         systemPrompt: config.systemPrompt,
-    };
-}
-
-function workflowProviderConfig(config: AiConfig, requestConfig: ReturnType<typeof resolveModelRequestConfig>, workflow: GenerationWorkflowExecution) {
-    const runningHubActive = workflow.provider === "runninghub";
-    return {
-        channelId: "",
-        apiFormat: requestConfig.apiFormat,
-        interfaceType: workflow.interfaceType,
-        baseUrl: config.runningHub.baseUrl,
-        apiKey: runningHubActive ? config.runningHub.apiKey : "",
-        // 工作流是独立 Provider，不能继承普通模型渠道的密钥和自定义头。
-        secretKey: "",
-        headers: [],
-        model: workflow.providerModel,
-        size: config.size,
-        quality: config.quality,
-        transparentBackground: config.transparentBackground,
-        count: config.count,
-        videoSeconds: config.videoSeconds,
-        vquality: config.vquality,
-        videoGenerateAudio: config.videoGenerateAudio,
-        videoWatermark: config.videoWatermark,
-        videoArkPrivateAssetUpload: config.videoArkPrivateAssetUpload,
-        audioMode: config.audioMode,
-        audioVoice: normalizeAudioVoiceForConfig(config, config.audioVoice),
-        audioFormat: normalizeAudioFormatForConfig(config, config.audioFormat),
-        audioSpeed: config.audioSpeed,
-        audioLanguage: config.audioLanguage,
-        audioDialect: config.audioDialect,
-        audioInstructions: config.audioInstructions,
-        workflowId: workflow.workflowId,
-        webappId: workflow.webappId,
-        workflowJson: workflow.workflowJson,
-        workflowFields: workflow.workflowFields,
-        runningHubUseWallet: false,
-        runningHubWalletApiKey: "",
-        runningHubUploadApiKey: runningHubActive ? config.runningHub.uploadApiKey || "" : "",
-        capabilityConfig: modelCapabilityConfigFor(config, requestConfig.model),
-        systemPrompt: config.systemPrompt,
-    };
-}
-
-function workflowPublicExecution(workflow: GenerationWorkflowExecution) {
-    return {
-        provider: workflow.provider,
-        kind: workflow.kind,
-        interfaceType: workflow.interfaceType,
-        name: workflow.name,
-        ...(workflow.workflowId ? { workflowId: workflow.workflowId } : {}),
-        ...(workflow.webappId ? { webappId: workflow.webappId } : {}),
     };
 }
 

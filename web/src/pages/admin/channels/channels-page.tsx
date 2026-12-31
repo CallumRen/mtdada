@@ -7,8 +7,6 @@ import { AdminSearchInput } from "../components/admin-search-input";
 
 import { ChannelHeadersEditor, validateChannelHeaders } from "@/components/channel-headers-editor";
 import { refreshSystemChannels } from "@/lib/user-session";
-import { AGENT_CHANNELS_CHANGED } from "@/lib/agent-page-context";
-import { agentCommandRef } from "@/lib/agent-page-controls";
 import { createAdminChannel, deleteAdminChannel, duplicateAdminChannel, exportAdminChannels, importAdminChannels, listAdminChannels, updateAdminChannel, type SystemChannelExport } from "@/services/api/auth";
 import { type ChannelHeader, type ModelChannel } from "@/stores/use-config-store";
 import { useAdminContext } from "../admin-context";
@@ -20,7 +18,6 @@ import { formatRate, healthTone, useChannelModelHealth } from "../components/cha
 import { AllChannelModelsPanel } from "./all-channel-models-panel";
 import { ChannelOrderDialog } from "../components/channel-order-dialog";
 import { channelCategories, normalizeChannelCategory, openChannelWorkspace, selectChannelWorkspace } from "./channel-workspace-state";
-import { ProviderCatalogWizard } from "./provider-catalog-wizard";
 import "./channels-page.css";
 import { Select } from "@/components/ui/base/select";
 import { listAdminChannelWebsites, deleteAdminChannelWebsite, type ChannelWebsite } from "@/services/api/channel-websites";
@@ -29,7 +26,6 @@ import { CreationModelCatalogDialog } from "./creation-model-catalog-dialog";
 import { useChannelKeySort } from "./use-channel-key-sort";
 
 type ChannelFormValues = {
-    apiFormat?: ModelChannel["apiFormat"];
     mediaTransport?: ModelChannel["mediaTransport"];
     name: string;
     baseUrl: string;
@@ -45,7 +41,7 @@ type ChannelFormValues = {
 export function adminChannelSavePayload(values: ChannelFormValues) {
     return {
         name: values.name.trim(),
-        apiFormat: values.apiFormat,
+        apiFormat: "openai" as const,
         mediaTransport: values.mediaTransport || {},
         baseUrl: values.baseUrl.trim(),
         apiKey: values.apiKey?.trim() || "",
@@ -85,11 +81,10 @@ export default function ChannelsPage() {
     const [editingChannel, setEditingChannel] = useState<ModelChannel | null>(null);
     const [saving, setSaving] = useState(false);
     const [duplicatingChannelId, setDuplicatingChannelId] = useState<string | null>(null);
-    const [wizardOpen, setWizardOpen] = useState(false);
     const [creationCatalogOpen, setCreationCatalogOpen] = useState(false);
     useEffect(() => {
         if (searchParams.get("setup") !== "new") return;
-        setWizardOpen(true);
+        setWebsiteDialog("new");
         setSearchParams(
             (current) => {
                 const next = new URLSearchParams(current);
@@ -169,13 +164,7 @@ export default function ChannelsPage() {
 
     useEffect(() => {
         void reload();
-        const changed = () => {
-            void reload();
-            void syncChannels().catch((cause) => message.error(cause instanceof Error ? cause.message : "渠道状态刷新失败"));
-        };
-        window.addEventListener(AGENT_CHANNELS_CHANGED, changed);
         return () => {
-            window.removeEventListener(AGENT_CHANNELS_CHANGED, changed);
             requestSequence.current += 1;
         };
     }, []);
@@ -206,7 +195,6 @@ export default function ChannelsPage() {
             channel
                 ? {
                       name: channel.name,
-                      apiFormat: channel.apiFormat,
                       mediaTransport: channel.mediaTransport || {},
                       baseUrl: channel.baseUrl,
                       apiKey: "",
@@ -220,7 +208,6 @@ export default function ChannelsPage() {
                 : {
                       name: "",
                       baseUrl: website?.baseUrl || "",
-                      apiFormat: website?.apiFormat || "openai",
                       apiKey: "",
                       secretKey: "",
                       headers: website?.headers || [],
@@ -418,7 +405,7 @@ export default function ChannelsPage() {
                     label: "删除",
                     icon: <Trash2 className="size-3.5" />,
                     danger: true,
-                    confirm: { title: "删除这个系统渠道？", description: "删除后渠道及所属模型将不再显示，API Key 会被清除，历史账单和调用记录继续保留。该操作不能在页面恢复。", okText: "确认删除" },
+                    confirm: { title: "删除这个系统渠道？", description: "删除后渠道及所属模型将不再显示，API Key 会被清除，历史调用记录继续保留。该操作不能在页面恢复。", okText: "确认删除" },
                     onClick: () => removeChannel(channel),
                 },
             ]}
@@ -448,11 +435,8 @@ export default function ChannelsPage() {
                                 <h2 className="font-semibold">API 网站</h2>
                                 <span className="admin-channel-count">{visibleWebsites.length}</span>
                             </div>
-                            <Button ref={agentCommandRef("websiteForm")} block type="primary" icon={<Plus className="size-4" />} onClick={() => setWebsiteDialog("new")}>
+                            <Button block type="primary" icon={<Plus className="size-4" />} onClick={() => setWebsiteDialog("new")}>
                                 新增网站
-                            </Button>
-                            <Button ref={agentCommandRef("channelWizard")} block onClick={() => setWizardOpen(true)}>
-                                从服务商目录接入
                             </Button>
                             <div className="flex gap-2">
                                 <input
@@ -710,16 +694,7 @@ export default function ChannelsPage() {
                     <Form.Item name="baseUrl" label="Base URL" rules={[{ required: true, message: "请填写 Base URL" }]}>
                         <Input disabled={Boolean(addingToWebsite)} placeholder="填写云端渠道 Base URL" />
                     </Form.Item>
-                    {editingChannel?.websiteId && <p className="mb-4 text-xs text-foreground/55">修改地址、目录格式、代理或公共请求头会将当前 Key 分组移到独立网站。批量修改请使用“编辑网站”。</p>}
-                    <Form.Item name="apiFormat" label="模型目录格式">
-                        <Select
-                            disabled={Boolean(addingToWebsite)}
-                            options={[
-                                { value: "openai", label: "OpenAI /models" },
-                                { value: "gemini", label: "Gemini models" },
-                            ]}
-                        />
-                    </Form.Item>
+                    {editingChannel?.websiteId && <p className="mb-4 text-xs text-foreground/55">修改地址、代理或公共请求头会将当前 Key 分组移到独立网站。批量修改请使用“编辑网站”。</p>}
                     <Form.Item
                         name="apiKey"
                         label={editingChannel ? `API Key / Access Key（${configuredSecretText}）` : "API Key / Access Key"}
@@ -775,20 +750,6 @@ export default function ChannelsPage() {
                     }}
                 />
             )}
-            <ProviderCatalogWizard
-                open={wizardOpen}
-                onClose={() => setWizardOpen(false)}
-                onCustom={() => {
-                    setWizardOpen(false);
-                    openDrawer();
-                }}
-                onInstalled={async (channel) => {
-                    setWizardOpen(false);
-                    updateUrl({ channel: channel.id, website: channel.websiteId || "", filter: "", status: "all", category: "all" }, true);
-                    await syncChannels();
-                    await reload();
-                }}
-            />
         </AdminPageFrame>
     );
 }

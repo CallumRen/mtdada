@@ -5,10 +5,10 @@ import type { ModelProtocolDefinition } from "../src/lib/model-protocols";
 import { initialChannelModelValues, validateChannelModelPrices } from "../src/pages/admin/components/channel-model-editor-form";
 import { defaultPriceTier, priceTierAmountsComplete, priceTierPayloadFromForm, priceTierToForm } from "../src/pages/admin/components/channel-model-price-tier-form";
 import { applyCapabilityTemplate, buildPricingTemplate, capabilityTemplateReason, priceSelectorIssues, pricingDimensions } from "../src/pages/admin/components/channel-model-templates";
-import type { ChannelModelPriceTier } from "../src/services/api/wallet";
+import type { ChannelModelPriceTier } from "../src/services/api/channel-models";
 
 const protocols: ModelProtocolDefinition[] = await Promise.all(
-    ["openai-images", "google-gemini-image"].map(async (name) => {
+    ["openai-images", "volcengine-ark-seedream"].map(async (name) => {
         const manifest = await Bun.file(new URL(`../../plugin-packages/${name}/manifest.json`, import.meta.url)).json();
         const provider = manifest.contributes.providers[0];
         return { value: provider.id, label: provider.label, capability: "image", imageParameters: provider.imageParameters, create: "POST /test", contentType: "application/json", media: "image" };
@@ -53,20 +53,20 @@ test("内置模板无需来源插件或指定型号，应用保留目标协议�
     const values = { ...draft(), protocol: "another-image", providerModelKey: "other-model" };
     expect(capabilityTemplateReason("gpt-image-openai-v1", values)).toBe("");
     expect(() => applyCapabilityTemplate("gpt-image-openai-v1", { ...values, capability: "video" })).toThrow("图片能力");
-    const nano = applyCapabilityTemplate("nano-banana-gemini-v1", values);
-    expect(nano.protocol).toBe("another-image");
-    expect(nano.providerModelKey).toBe("other-model");
+    const applied = applyCapabilityTemplate("gpt-image-openai-v1", values);
+    expect(applied.protocol).toBe("another-image");
+    expect(applied.providerModelKey).toBe("other-model");
     // 固定版本模板独立于当前安装插件的参数范围。
-    expect(nano.capabilityConfig?.image?.parameters?.find((field) => field.name === "imageResolution")?.values).toEqual(["auto", "1k", "2k", "4k"]);
+    expect(applied.capabilityConfig?.image?.parameters?.find((field) => field.name === "imageResolution")?.values).toEqual(["auto", "1k", "2k", "4k"]);
 });
 
 test("能力模板留下不兼容价格条件并阻止保存，不会变成通配收费", () => {
     const values = draft();
-    values.providerModelKey = "gemini-3-pro-image-preview";
-    values.priceTiers = [{ ...defaultPriceTier("advanced"), imageSelector: { quality: "high" }, unitPrice: 10 }];
-    const next = applyCapabilityTemplate("nano-banana-gemini-v1", values);
-    expect(next.priceTiers[0].imageSelector).toEqual({ quality: "high" });
-    expect(priceSelectorIssues(next)[0]).toContain("quality=high");
+    values.providerModelKey = "gpt-image-2.6";
+    values.priceTiers = [{ ...defaultPriceTier("advanced"), imageSelector: { imageResolution: "8k" }, unitPrice: 10 }];
+    const next = applyCapabilityTemplate("gpt-image-openai-v1", values);
+    expect(next.priceTiers[0].imageSelector).toEqual({ imageResolution: "8k" });
+    expect(priceSelectorIssues(next)[0]).toContain("imageResolution=8k");
     expect(() => validateChannelModelPrices(next)).toThrow("不受当前参数支持");
 });
 
@@ -129,7 +129,7 @@ test("限制组合数量，重复选择器和同优先级冲突在保存前报�
     expect(() => buildPricingTemplate("specification", ["size"], values)).toThrow("最多允许 48");
     const tiers = [
         { ...defaultPriceTier("advanced"), size: "1:1" },
-        { ...defaultPriceTier("advanced"), quality: "high" },
+        { ...defaultPriceTier("advanced"), imageResolution: "8k" },
     ];
     expect(priceSelectorIssues({ ...values, priceTiers: tiers }).join()).toContain("同优先级重叠");
     expect(() => validateChannelModelPrices({ ...values, priceTiers: [tiers[0], tiers[0]] })).toThrow("重复");

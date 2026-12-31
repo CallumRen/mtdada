@@ -13,7 +13,7 @@ import (
 	"mtdada/backend/internal/platform"
 )
 
-const newAPIChannel2TaskSyncMaxAge = 5 * time.Minute
+const providerTaskSyncMaxAge = 5 * time.Minute
 
 // taskWorkerCoordinator 收敛任务领取、租约维护和执行结果落库，避免 Service 同时承担 worker 生命周期与业务命令。
 type taskWorkerCoordinator struct {
@@ -52,7 +52,6 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 	s.startMtdadaMutationReceiptCleanup(ctx)
 	s.startSiteTrafficCleanup(ctx)
 	s.startProviderCancellationReconciliation(ctx)
-	s.startBillingReviewAudit(ctx)
 	s.runWorkerLoop(func(ctx context.Context) {
 		slots := make(chan struct{}, maxChannelConcurrencyLimit)
 		dispatch := func() {
@@ -94,7 +93,6 @@ func (w *taskWorkerCoordinator) start(ctx context.Context) {
 					if err := w.processClaimedTask(task, globalSlot); err != nil {
 						_ = s.log(task.UserID, task.ID, "error", "后台任务处理失败", err.Error())
 					}
-					s.wakeDramaAfterTask(task.ID, task.InputJSON)
 				})
 				if !started {
 					<-slots
@@ -183,14 +181,6 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return terminal.handleAlreadyCancelled(*latest)
 	}
 
-	// 时间线转写由本地 whisper.cpp 执行，不经计费与模型渠道路由，
-	// 在进入通用生成流程前按类型分叉到独立执行器。
-	if task.Type == model.TaskTypeTimelineTranscription {
-		return w.processTimelineTranscription(task, ctx)
-	}
-	if task.Type == model.TaskTypeTimelineRender {
-		return w.processTimelineRender(task, ctx)
-	}
 	if task.MediaRecoveryJSON != "" {
 		result, recoveryErr := s.resumeTaskMedia(ctx, task)
 		return s.finishTaskMediaRecovery(task, result, recoveryErr)
@@ -207,12 +197,7 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return err
 	}
 	if task.ProviderRequestID == "" && task.PollStage != "accepted" && task.PollStage != "poll" {
-		if teamID, ok := model.TeamIDFromContentKey(task.UserID); ok {
-			if err := s.authorizeQueuedTeamTask(task, teamID); err != nil {
-				return terminal.markPreparationFailure(task, "团队授权不可用", err, task.Attempts > 1, "团队授权已失效")
-			}
-		}
-		if featureErr := s.requireTaskGenerationFeatures(task.UserID, task.ProjectID, task.Type, task.Operation, task.WorkbenchKind, admissionInput); featureErr != nil {
+		if featureErr := s.requireTaskGenerationFeatures(task.Type, task.WorkbenchKind, admissionInput); featureErr != nil {
 			attempts, readErr := s.repo.RouteAttempts(task.ID, task.RouteRun)
 			if readErr != nil {
 				return readErr
@@ -251,7 +236,6 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return terminal.markPreparationFailure(task, "渠道不可用", errors.Join(err, readErr), uncertain, "自定义渠道已关闭，上游请求未发出")
 	}
 
-	s.markAgentMemoryCompactRunning(*task)
 	// 回查已提交的上游任务：领取时保留了上一轮的上游阶段与进度，这里不重置为“作品创作中”。
 	resumedStage, resumedProgress := "", task.Progress
 	if task.ProviderRequestID != "" {
@@ -306,9 +290,6 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 	if err == nil {
 		result, err = s.persistGeneratedMediaResult(task.UserID, result)
 	}
-	if err == nil {
-		_, err = s.finalizeCharacterTurnaroundTask(*task, result)
-	}
 	if err != nil {
 		channelSlotFailedBeforeRequest := false
 		if code, _ := ChannelSlotFailureDetails(err); code != "" {
@@ -360,19 +341,12 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 			} else {
 				err = fmt.Errorf("上游已受理，但宿主无法继续回查，请在原渠道核对任务 %s；请勿重复提交。", detachedErr.TaskID)
 			}
-		} else if isVideoTaskType(task.Type) && newAPIChannel2TaskSyncExpired(*task, err, time.Now()) {
+		} else if isVideoTaskType(task.Type) && providerTaskSyncExpired(*task, err, time.Now()) {
 			err = errors.New("上游任务长时间未同步，已停止自动查询，请确认渠道任务状态后重试。")
 		}
 		if errors.Is(err, context.DeadlineExceeded) || deadlineExpired {
-			// 画布 Agent 的单步超时是可恢复事件（运行期会关思考重试同一步），
-			// 因此必须与"任务执行超时"区分开，否则只能整轮判死。
-			if cloudAgentModelOperation(task) {
-				err = agentModelFailure(agentModelFailureStepTimeout, errors.New(cloudAgentStepTimeoutError+"，已中止这一步"))
-			} else {
-				err = errors.New(taskTimeoutMessage(task.Type))
-			}
+			err = errors.New(taskTimeoutMessage(task.Type))
 		}
-		s.noteAgentMemoryCompactTask(*task, nil, err)
 		return terminal.handleExecutionFailure(task, err, providerSucceeded, channelSlotFailedBeforeRequest)
 	}
 	latest, err := s.repo.Task(task.ID)
@@ -380,27 +354,22 @@ func (w *taskWorkerCoordinator) processClaimedTask(task *model.Task, globalSlot 
 		return err
 	}
 	if latest.Status == model.TaskStatusCancelled {
-		s.noteAgentMemoryCompactTask(*task, nil, errors.New("压缩任务已取消"))
 		return terminal.handleCancelledResult(*latest)
 	}
 	resultJSON, err := json.Marshal(result)
 	if err != nil {
-		s.noteAgentMemoryCompactTask(*task, nil, err)
 		_, terminalErr := terminal.handleResultPersistenceFailure(task, fmt.Errorf("序列化任务结果失败：%w", err))
 		return terminalErr
 	}
 	opsJSON, err := json.Marshal(mtdadaOps)
 	if err != nil {
-		s.noteAgentMemoryCompactTask(*task, nil, err)
 		_, terminalErr := terminal.handleResultPersistenceFailure(task, fmt.Errorf("序列化画布操作失败：%w", err))
 		return terminalErr
 	}
 	if err := s.saveTaskCompletionWithinStorageQuota(task, resultJSON, opsJSON, len(mtdadaOps) > 0); err != nil {
-		s.noteAgentMemoryCompactTask(*task, nil, err)
 		_, terminalErr := terminal.handleResultPersistenceFailure(task, err)
 		return terminalErr
 	}
-	s.noteAgentMemoryCompactTask(*task, result, nil)
 	return terminal.handleSuccess(task)
 }
 
@@ -428,15 +397,7 @@ func taskLeaseRenewContext(parent context.Context) (context.Context, context.Can
 	return context.WithTimeout(context.WithoutCancel(parent), 5*time.Second)
 }
 
-// taskExecutionTimeout 解析一次任务的执行墙钟：画布 Agent 的单步调用可以配秒级超时
-// （AgentStepTimeoutSeconds），没配时沿用文本任务超时。秒级粒度是必要的——一轮里每一步
-// 都是分钟级的调用，分钟粒度改不动"某一步卡住"的体验。
-// 超时会记录单步超时原因，运行期据此关思考重试同一步，
-// 而不是把整轮判死（见 cloud_agent_step_timeout.go）。
 func taskExecutionTimeout(task *model.Task, policy RuntimeTaskPolicy) time.Duration {
-	if task != nil && cloudAgentModelOperation(task) && policy.AgentStepTimeoutSeconds > 0 {
-		return time.Duration(policy.AgentStepTimeoutSeconds) * time.Second
-	}
 	if task == nil {
 		return time.Duration(policy.DefaultTimeoutMinutes) * time.Minute
 	}
@@ -453,12 +414,6 @@ func taskExecutionTimeoutWithPolicy(taskType string, policy RuntimeTaskPolicy) t
 		return time.Duration(policy.AudioTimeoutMinutes) * time.Minute
 	case strings.HasPrefix(taskType, "mtdada_text"):
 		return time.Duration(policy.TextTimeoutMinutes) * time.Minute
-	case taskType == model.TaskTypeTimelineTranscription:
-		// 本地转写受媒体时长影响，给出独立宽松超时。
-		return 20 * time.Minute
-	case taskType == model.TaskTypeTimelineRender:
-		// 渲染是整条时间线的重编码，耗时随长度线性增长。
-		return 60 * time.Minute
 	default:
 		return time.Duration(policy.DefaultTimeoutMinutes) * time.Minute
 	}
@@ -476,7 +431,7 @@ func (s *Service) shouldDeferProviderTask(task model.Task, decryptedInput string
 		deferSignal = strings.TrimSpace(pendingErr.TaskID) == providerRequestID
 		detachedPending = pendingErr.Detached
 		if deferSignal && isVideoTaskType(task.Type) && !detachedPending {
-			deferSignal = !newAPIChannel2TaskSyncExpired(task, err, time.Now())
+			deferSignal = !providerTaskSyncExpired(task, err, time.Now())
 		}
 	}
 	if !deferSignal {
@@ -500,13 +455,13 @@ func (s *Service) shouldDeferProviderTask(task model.Task, decryptedInput string
 	}
 	if isVideoTaskType(task.Type) || input.Mode == "video" {
 		// 总等待时长与分离式回查共用上限，上游丢单时不会无限回查。
-		canResume := installed && adapter.Metadata().Execution == "declarative" && adapter.Metadata().Poll != "" || !resolved.pinned && resolved.InterfaceType == string(model.ChannelInterfaceNewAPIChannel2)
+		canResume := installed && adapter.Metadata().Execution == "declarative" && adapter.Metadata().Poll != ""
 		return canResume && !providerTaskWaitExpired(task, time.Now())
 	}
 	if input.Mode != "image" && !strings.HasPrefix(task.Type, "mtdada_image") {
 		return false
 	}
-	return installed && adapter.Metadata().Poll != "" || !resolved.pinned && (isVolcengineJiMengProtocol(resolved.InterfaceType) || isRunningHubInterface(resolved.InterfaceType))
+	return installed && adapter.Metadata().Poll != "" || !resolved.pinned && isVolcengineJiMengProtocol(resolved.InterfaceType)
 }
 
 func providerTaskWaitExpired(task model.Task, now time.Time) bool {
@@ -522,7 +477,7 @@ func (s *Service) shouldDeferVideoProviderTask(task model.Task, decryptedInput s
 	return s.shouldDeferProviderTask(task, decryptedInput, err)
 }
 
-func newAPIChannel2TaskSyncExpired(task model.Task, err error, now time.Time) bool {
+func providerTaskSyncExpired(task model.Task, err error, now time.Time) bool {
 	var pendingErr providerStatePendingError
 	if !errors.As(err, &pendingErr) || strings.TrimSpace(pendingErr.TaskID) == "" || strings.TrimSpace(pendingErr.TaskID) != strings.TrimSpace(task.ProviderRequestID) {
 		return false
@@ -530,7 +485,7 @@ func newAPIChannel2TaskSyncExpired(task model.Task, err error, now time.Time) bo
 	if task.StartedAt == nil {
 		return true
 	}
-	return !now.Before(task.StartedAt.Add(newAPIChannel2TaskSyncMaxAge))
+	return !now.Before(task.StartedAt.Add(providerTaskSyncMaxAge))
 }
 
 func taskTimeoutMessage(taskType string) string {

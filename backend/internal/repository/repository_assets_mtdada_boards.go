@@ -6,6 +6,7 @@ package repository
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -62,7 +63,7 @@ func (r *Repository) FindExpiredArchivedAssets(cutoff time.Time, limit int) ([]m
 	if limit <= 0 {
 		limit = 100
 	}
-	err := r.db.Where("status = ? AND updated_at <= ? AND user_id NOT LIKE ?", model.AssetVersionStatusArchived, cutoff, model.TeamContentKey("%")).
+	err := r.db.Where("status = ? AND updated_at <= ? AND user_id NOT LIKE ?", model.AssetVersionStatusArchived, cutoff, "t:%").
 		Order("updated_at asc, id asc").
 		Limit(limit).
 		Find(&assets).Error
@@ -179,15 +180,6 @@ func (r *Repository) DeleteMtdadaProject(userID string, id string) error {
 		if err != nil {
 			return err
 		}
-		// Admission locks this same mtdada before reserving a root task. Include
-		// text_replay carriers, approval waits and terminal runs still cleaning up.
-		activity, err := repo.MtdadaAgentActivity(userID, id)
-		if err != nil {
-			return err
-		}
-		if activity != nil {
-			return &MtdadaAgentBusyError{Activity: *activity}
-		}
 		if err := New(tx).checkMtdadaEditLeases(before, nil); err != nil {
 			return err
 		}
@@ -203,12 +195,7 @@ func (r *Repository) DeleteMtdadaProject(userID string, id string) error {
 		if err := tx.Where("user_id = ? AND project_id = ?", userID, id).Delete(&model.MtdadaShare{}).Error; err != nil {
 			return err
 		}
-		if err := tx.Where("mtdada_id = ?", id).Delete(&model.MtdadaUnitLink{}).Error; err != nil {
-			return err
-		}
-		// Agent 根任务的画布 ID 是冻结请求身份的一部分；保留它才能查询历史、
-		// 核对原幂等请求和在其他画布续轮。已删除的实体不能由该 ID 重新创建。
-		if err := tx.Model(&model.Task{}).Where("user_id = ? AND project_id = ? AND operation <> ?", userID, id, "cloud_agent").Update("project_id", "").Error; err != nil {
+		if err := tx.Model(&model.Task{}).Where("user_id = ? AND project_id = ?", userID, id).Update("project_id", "").Error; err != nil {
 			return err
 		}
 		if err := tx.Delete(&model.MtdadaProject{}, "id = ? AND user_id = ?", id, userID).Error; err != nil {
@@ -217,4 +204,32 @@ func (r *Repository) DeleteMtdadaProject(userID string, id string) error {
 		repo.mtdadaChanged(userID, id)
 		return nil
 	})
+}
+
+func (r *Repository) UserMtdadaProjectsPage(userID string, page int, pageSize int, projectID string, search string, sort string) ([]model.MtdadaProject, int64, error) {
+	var projects []model.MtdadaProject
+	var total int64
+	query := r.db.Model(&model.MtdadaProject{}).Where("user_id = ?", userID)
+	if projectID == "independent" {
+		query = query.Where("project_id = '' OR project_id IS NULL")
+	} else if projectID != "" && projectID != "all" {
+		query = query.Where("project_id = ?", projectID)
+	}
+	if search = strings.TrimSpace(search); search != "" {
+		query = query.Where("LOWER(title) LIKE ?", "%"+strings.ToLower(search)+"%")
+	}
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	order := "updated_at desc, id asc"
+	if sort == "name" {
+		order = "title asc, id asc"
+	} else if sort == "nodes" {
+		order = "COALESCE(json_array_length(payload_json, '$.nodes'), 0) desc, id asc"
+		if r.db.Dialector.Name() == "postgres" {
+			order = "COALESCE(jsonb_array_length(payload_json::jsonb->'nodes'), 0) desc, id asc"
+		}
+	}
+	err := query.Order(order).Offset((page - 1) * pageSize).Limit(pageSize).Find(&projects).Error
+	return projects, total, err
 }

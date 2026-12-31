@@ -20,15 +20,11 @@ const siteTrafficRetentionDays = 365
 var siteTrafficLocation = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 var siteTrafficPages = map[string]struct{}{
-	"inspirations": {}, "create": {}, "mtdada_list": {}, "mtdada": {},
-	"assets": {}, "history": {}, "ecommerce": {}, "ecommerce_pipeline": {}, "drama": {},
-	"skills": {}, "referral": {}, "tools_image": {}, "tools_video": {},
+	"create": {}, "mtdada_list": {}, "mtdada": {}, "assets": {}, "history": {}, "tools_image": {}, "tools_video": {},
 }
 
 var siteTrafficActions = map[string]struct{}{
-	"open_create": {}, "new_mtdada": {}, "open_ecommerce": {},
-	"creation_submit_text": {}, "creation_submit_image": {},
-	"creation_submit_video": {}, "creation_submit_agent": {},
+	"open_create": {}, "new_mtdada": {}, "creation_submit_text": {}, "creation_submit_image": {}, "creation_submit_video": {},
 }
 
 type SiteTrafficEventRequest struct {

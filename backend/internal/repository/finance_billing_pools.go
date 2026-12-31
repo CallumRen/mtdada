@@ -82,41 +82,13 @@ func (e *InsufficientPoolCreditsError) Unwrap() error {
 	return ErrInsufficientCredits
 }
 
-func (e *InsufficientPoolCreditsError) Error() string {
-	switch e.Capability {
-	case model.RedeemCapabilityImage:
-		return "可用通用积分及图片专享积分不足，请先充值（仅限视频卡密的积分不能用于图片）"
-	case model.RedeemCapabilityVideo:
-		if e.ImageAvailable > 0 {
-			return "视频消耗仅支持通用积分或视频专享积分，您账号中的「仅限图片」卡密积分不可用于视频生成，请先充值"
-		}
-		return "可用通用积分及视频专享积分不足，请先充值"
-	default:
-		return "可用通用积分不足（仅限图片或仅限视频的卡密积分不可用于该能力），请先充值"
-	}
-}
-
-func isAgentBillingScene(scene string) bool {
-	switch strings.TrimSpace(scene) {
-	case "cloud_agent", "cloud_agent_step", "cloud_agent_context_compaction":
-		return true
-	default:
-		return false
-	}
-}
+func (e *InsufficientPoolCreditsError) Error() string { return "可用额度不足" }
 
 func billingPoolOrder(order model.BillingOrder) []creditPool {
-	if order.TeamID != "" {
-		return []creditPool{poolGeneral}
-	}
-	// Agent 对话步骤不受专用卡密限制：优先用通用积分，不足时允许由图片/视频专享积分补充推理步骤消耗。
-	if isAgentBillingScene(order.Scene) {
-		return []creditPool{poolGeneral, poolImage, poolVideo}
-	}
 	switch strings.ToLower(strings.TrimSpace(order.Capability)) {
-	case model.RedeemCapabilityImage:
+	case "image":
 		return []creditPool{poolImage, poolGeneral}
-	case model.RedeemCapabilityVideo:
+	case "video":
 		return []creditPool{poolVideo, poolGeneral}
 	default:
 		return []creditPool{poolGeneral}
@@ -234,7 +206,7 @@ func reserveAccountForOrder(tx *gorm.DB, order *model.BillingOrder) (model.Credi
 	alloc, rem := allocateFromPools(account, billingPoolOrder(*order), order.AmountMicrocredits)
 	if rem > 0 {
 		totalAllPools := max(account.AvailableMicrocredits, int64(0)) + max(account.ImageAvailableMicrocredits, int64(0)) + max(account.VideoAvailableMicrocredits, int64(0))
-		if order.TeamID == "" && totalAllPools >= order.AmountMicrocredits && (account.ImageAvailableMicrocredits > 0 || account.VideoAvailableMicrocredits > 0) {
+		if totalAllPools >= order.AmountMicrocredits && (account.ImageAvailableMicrocredits > 0 || account.VideoAvailableMicrocredits > 0) {
 			return account, poolAllocation{}, &InsufficientPoolCreditsError{
 				Capability:       strings.ToLower(strings.TrimSpace(order.Capability)),
 				GeneralAvailable: account.AvailableMicrocredits,

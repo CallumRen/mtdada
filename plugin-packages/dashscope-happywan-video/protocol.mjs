@@ -33,12 +33,12 @@ export function dashscopeHappywanVideoSpec({ ref, omit, coalesce, map, filter, e
   const checked = (assert, message) => ({ assert, message: `HappyWan · ${message}` });
 
   return {
-    id, providerId: id, version: "1.0.0",
+    id, providerId: id, version: "1.0.1",
     name: "DashScope HappyWan Video", vendor: "Alibaba Cloud", capability: "video",
     baseUrl: "", auth: bearer, requiresPublicMediaUrls: true,
     description: "通过阿里云百炼 HappyWan 全能参考视频接口生成视频。渠道 Base URL 必须是模型所在地域的业务空间专属 Endpoint。",
     readmeIntro: "在渠道里选择「DashScope HappyWan Video」，Base URL 填写 `https://{WorkspaceId}.{region}.maas.aliyuncs.com`，API Key、模型和地域必须一致。按账号开放情况填写上游模型 ID（`happywan`、`happywan-prime` 或 `happywan-prime-us`），再配置时长、分辨率、画幅和价格。",
-    videoReferences: { layout: "input-media", token: "参考图{n}", dramaTailFrame: "reference-image" },
+    videoReferences: { layout: "input-media", token: "参考图{n}" },
     params: [
       ["model", "string", true, "model", "上游模型 ID，支持 happywan、happywan-prime 或 happywan-prime-us。"],
       ["prompt", "string", false, "input.prompt", "视频提示词，最多 25000 字符；与素材至少提供一项。"],

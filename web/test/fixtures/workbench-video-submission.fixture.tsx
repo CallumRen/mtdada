@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mock } from "bun:test";
 import { Window } from "happy-dom";
 import type { AiConfig } from "../../src/stores/use-config-store";
-import type { ModelQuoteRequest } from "../../src/services/api/logical-models";
 const dom = new Window({ url: "http://localhost/" });
 for (const [key, value] of Object.entries({
     window: dom,
@@ -41,15 +40,6 @@ mock.module("@/services/api/workbench", () => ({
         throw new Error("transport boundary reached");
     },
 }));
-const quoteApi = await import("../../src/services/api/logical-models");
-const quotes: ModelQuoteRequest[] = [];
-mock.module("@/services/api/logical-models", () => ({
-    ...quoteApi,
-    quoteModel: async (input: ModelQuoteRequest) => {
-        quotes.push(input);
-        return { quote: { amountMicrocredits: 0 } };
-    },
-}));
 const composer = await import("../../src/pages/workbench/workbench-composer");
 let submit: undefined | (() => void);
 let setPrompt: undefined | ((value: string) => void);
@@ -67,13 +57,11 @@ mock.module("@/components/mtdada/mtdada-resource-mention-textarea", () => ({
     },
 }));
 const { useCreationPreferencesStore } = await import("../../src/stores/use-creation-preferences-store");
-const { useUserStore } = await import("../../src/stores/use-user-store");
 const { defaultModelCapabilityConfig } = await import("../../src/lib/model-capabilities");
 const { WorkbenchPage } = await import("../../src/pages/workbench/image-workbench-page");
-useUserStore.setState({ features: { ...useUserStore.getState().features, creditsEnabled: true } });
 try {
     for (const supportedAudio of [false, true]) {
-        const protocol = "newapi-channel-2";
+        const protocol = "dashscope-kling-video";
         const capability = defaultModelCapabilityConfig(protocol);
         capability.video!.duration = { selection: "enum", values: [5, 10], default: 5 };
         capability.video!.ratios = ["16:9"];
@@ -123,12 +111,6 @@ try {
             assert.equal(request.parameters.resolution, expected.resolution);
             assert.equal(request.parameters.generateAudio, supportedAudio ? true : undefined);
             assert.equal(request.parameters.watermark, undefined);
-            const quote = quotes.at(-1)!;
-            assert.ok(quote);
-            assert.equal(quote.intent.options.videoSeconds, expected.seconds);
-            assert.equal(quote.intent.options.size, expected.ratio);
-            assert.equal(quote.intent.options.vquality, expected.resolution);
-            assert.equal(quote.intent.options.videoGenerateAudio, supportedAudio ? true : undefined);
         } finally {
             await act(async () => root.unmount());
             host.remove();

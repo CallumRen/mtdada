@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: 马蹄哒哒 (mtdada)
-  version: 1.9.2-lite.1
+  version: 1.9.2-lite.3
   description: 内部版主要接口。路径前缀为 /api。业务 JSON 返回 code、data、msg，code 为 0 表示成功。
 servers:
 - url: /api
@@ -1219,336 +1219,6 @@ paths:
           $ref: '#/components/responses/Error'
         '403':
           $ref: '#/components/responses/Error'
-  /admin/settings/appearance/live2d:
-    post:
-      tags:
-      - admin
-      summary: 导入管理员 Live2D 模型草稿（不自动启用）
-      description: ZIP 最大 128 MiB，最多 256 条目；解压累计 384 MiB，单文件最大 128 MiB。只接受一个 Version 3 model3.json 及 ZIP 内 MOC3、PNG、JSON 引用。启用通过
-        PATCH /admin/settings/appearance 的 mtdada 配置完成。
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required:
-              - file
-              properties:
-                file:
-                  type: string
-                  format: binary
-      responses:
-        '200':
-          description: 成功信封 data.model 包含 resourceId 和服务端确认的 entry
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  code:
-                    type: integer
-                    enum:
-                    - 0
-                  msg:
-                    type: string
-                  data:
-                    type: object
-                    properties:
-                      model:
-                        type: object
-                        required:
-                        - resourceId
-                        - entry
-                        properties:
-                          resourceId:
-                            type: string
-                          entry:
-                            type: string
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '429':
-          $ref: '#/components/responses/Error'
-  /admin/settings/appearance/live2d/{id}/{file}:
-    get:
-      tags:
-      - admin
-      summary: 读取模型草稿文件（管理员所有者或当前配置引用）
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - in: path
-        name: file
-        required: true
-        description: ZIP 内相对路径，可包含多级目录
-        schema:
-          type: string
-      responses:
-        '200':
-          description: JSON、PNG 或 MOC3 文件，非 JSON 信封
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-  /public/appearance/live2d/{id}/{file}:
-    get:
-      tags:
-      - meta
-      security: []
-      summary: 读取当前启用的 Live2D 模型文件
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - in: path
-        name: file
-        required: true
-        description: ZIP 内相对路径，可包含多级目录
-        schema:
-          type: string
-      responses:
-        '200':
-          description: JSON、PNG 或 MOC3 文件，非 JSON 信封；停用后拒绝公开读取
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-  /admin/settings/appearance/avatar-bundles:
-    post:
-      tags:
-      - admin
-      summary: 导入 Agent 状态动画 ZIP 草稿（不自动启用）
-      description: ZIP 最大 128 MiB，解压累计最大 384 MiB、最多 128 个条目；根目录须包含 version 1 的 avatar.json 和其引用的 MP4。上传后需通过 PATCH /admin/settings/appearance
-        配置 avatarBundleResourceId 与 avatarClipStates 才会公开播放。
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required:
-              - file
-              properties:
-                file:
-                  type: string
-                  format: binary
-      responses:
-        '200':
-          description: 成功信封 data.bundle 包含 resourceId 和已校验 manifest
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  code:
-                    type: integer
-                    enum:
-                    - 0
-                  msg:
-                    type: string
-                  data:
-                    type: object
-                    properties:
-                      bundle:
-                        type: object
-                        required:
-                        - resourceId
-                        - manifest
-                        properties:
-                          resourceId:
-                            type: string
-                          manifest:
-                            type: object
-                            required:
-                            - version
-                            - width
-                            - height
-                            - clips
-                            properties:
-                              version:
-                                type: integer
-                                enum:
-                                - 1
-                              width:
-                                type: integer
-                                minimum: 1
-                                maximum: 4096
-                              height:
-                                type: integer
-                                minimum: 1
-                                maximum: 4096
-                              clips:
-                                type: object
-                                additionalProperties:
-                                  type: string
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '429':
-          $ref: '#/components/responses/Error'
-  /admin/settings/appearance/avatar/{id}/{file}:
-    get:
-      tags:
-      - admin
-      summary: 预览动画包文件（上传者或当前配置引用的管理员）
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - in: path
-        name: file
-        required: true
-        description: avatar.json 或 manifest 引用的 MP4 文件名
-        schema:
-          type: string
-      responses:
-        '200':
-          description: JSON 或 MP4 原始内容，支持 MP4 Range 请求
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-  /public/appearance/avatar/{id}/{file}:
-    get:
-      tags:
-      - meta
-      security: []
-      summary: 读取当前启用的 Agent 动画包文件
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - in: path
-        name: file
-        required: true
-        description: avatar.json 或 manifest 引用的 MP4 文件名
-        schema:
-          type: string
-      responses:
-        '200':
-          description: JSON 或 MP4 原始内容，支持 Range；停用后拒绝公开读取
-        '400':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-  /appearance/avatar-bundles:
-    post:
-      tags:
-      - resources
-      summary: 上传个人助手状态动画包
-      description: 活跃登录账号可上传，复用管理员动画 ZIP 格式、128 MiB 上限、账号频率及配额校验，不更新全站外观。
-      requestBody:
-        $ref: '#/paths/~1admin~1settings~1appearance~1avatar-bundles/post/requestBody'
-      responses:
-        '200':
-          $ref: '#/paths/~1admin~1settings~1appearance~1avatar-bundles/post/responses/200'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '429':
-          $ref: '#/components/responses/Error'
-  /appearance/live2d:
-    post:
-      tags:
-      - resources
-      summary: 上传个人助手 Live2D 模型
-      description: 活跃登录账号可上传，复用管理员 Cubism ZIP 格式、128 MiB 上限、账号频率及配额校验，不更新全站外观。
-      requestBody:
-        $ref: '#/paths/~1admin~1settings~1appearance~1live2d/post/requestBody'
-      responses:
-        '200':
-          $ref: '#/paths/~1admin~1settings~1appearance~1live2d/post/responses/200'
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '429':
-          $ref: '#/components/responses/Error'
-  /appearance/avatar/{id}/{file}:
-    get:
-      tags:
-      - resources
-      summary: 读取本人上传的助手动画文件
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - in: path
-        name: file
-        required: true
-        description: avatar.json 或根目录 MP4 文件名
-        schema:
-          type: string
-      responses:
-        '200':
-          description: JSON 或 MP4 原始内容，仅本人可读，Cache-Control 为 private no-store
-        '206':
-          description: MP4 字节范围，包含 Content-Range
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-  /appearance/live2d/{id}/{file}:
-    get:
-      tags:
-      - resources
-      summary: 读取本人上传的 Live2D 文件
-      parameters:
-      - in: path
-        name: id
-        required: true
-        schema:
-          type: string
-      - in: path
-        name: file
-        required: true
-        description: ZIP 内规范相对路径，可包含多级目录
-        schema:
-          type: string
-      responses:
-        '200':
-          description: JSON、PNG 或 MOC3 原始内容，仅本人可读，禁止共享缓存
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
   /tools:
     get:
       tags:
@@ -1793,7 +1463,7 @@ paths:
       summary: 按当前参数预估系统渠道模型费用
       description: '需要登录会话 Cookie。仅接受启用的系统渠道和模型，采用服务端能力默认值及价格档选择规则。
 
-        不创建任务或账单、不冻结或扣除积分，也不调用模型供应商。
+        不创建任务，也不调用模型供应商。
 
         '
       requestBody:
@@ -1830,7 +1500,7 @@ paths:
       summary: 按当前参数预估前台模型费用
       description: '需要登录会话 Cookie。请求正文直接为创作意图，不使用 intent 外层包装。
 
-        服务端按前台模型能力、默认参数、供应线路和价格策略报价，不创建任务、账单或积分冻结。
+        服务端根据模型能力、默认参数、供应线路和价格策略估算成本。
 
         '
       parameters:
@@ -1901,12 +1571,11 @@ paths:
     get:
       tags:
       - mtdada
-      summary: 读取当前用户画布版本、输入租约及 Agent 占用状态
-      description: 需要登录并拥有画布。仅返回 revision、服务端时间、有效租约和 Agent 控制字段，不返回 token、完整画布或 Agent 对话正文；WebSocket 通知后校验状态，连接正常且无活动 Agent 时每三十秒补偿读取，断线或活动
-        Agent 期间恢复前台两秒、后台十五秒非重叠查询。版本变化后再读取正文。
+      summary: 读取当前用户画布版本和编辑租约
+      description: 需要登录并拥有画布。版本变化后再读取画布正文。
       responses:
         '200':
-          description: 信封 data 含 revision、serverTime、leases 和可空的 agent；每项租约含 nodeId、sessionId、expiresAt，agent 只含 runId、status、cleanupPending
+          description: data 含 revision、serverTime、leases。每项租约含 nodeId、sessionId、expiresAt。
         '401':
           description: 未登录
         '404':
@@ -2082,7 +1751,7 @@ paths:
       summary: 登录用户读取功能开放状态
       responses:
         '200':
-          description: data.features 包括布尔值 teamsEnabled（默认 false）、localBridgeEnabled（默认 false）和 creditsEnabled
+          description: data.features 包括布尔值 taskCenterEnabled、frontendModelsEnabled、imageWorkbenchEnabled、videoWorkbenchEnabled
   /admin/settings/features:
     get:
       tags:
@@ -2102,51 +1771,19 @@ paths:
             schema:
               type: object
               properties:
-                teamsEnabled:
+                taskCenterEnabled:
                   type: boolean
-                  default: false
-                localBridgeEnabled:
+                frontendModelsEnabled:
                   type: boolean
-                  default: false
-                creditsEnabled:
+                imageWorkbenchEnabled:
                   type: boolean
-                welcomeEnabled:
+                videoWorkbenchEnabled:
                   type: boolean
-                homeHallMode:
-                  type: string
-                  enum:
-                  - inspirations
-                  - discover
-                  - both
-                  default: inspirations
       responses:
         '200':
-          description: data.features 为保存后的完整设置，homeHallMode 为 inspirations、discover 或 both
+          description: data.features 为保存后的完整设置
         '403':
           $ref: '#/components/responses/Error'
-  /public/home-hall:
-    get:
-      tags:
-      - meta
-      security: []
-      summary: 匿名读取首页灵感大厅与发现广场展示模式
-      responses:
-        '200':
-          description: data={homeHallMode,inspirationSourcesVisible}；homeHallMode 为 inspirations、discover 或 both；Cache-Control
-            为 no-store
-        '500':
-          $ref: '#/components/responses/Error'
-  /public/welcome:
-    get:
-      tags:
-      - meta
-      security: []
-      summary: 读取欢迎页开放状态
-      responses:
-        '200':
-          description: 信封 data 仅包含 welcomeEnabled 布尔值，默认 true；Cache-Control 为 no-store
-        '500':
-          description: 配置读取失败
   /openapi.yaml:
     get:
       tags:
@@ -2322,7 +1959,7 @@ paths:
       tags:
       - admin
       summary: 同 Key 统一批量修改模型配置
-      description: '仅管理员可用，请求上限 2 MiB、1–100 个模型。按三项版本校验后，将协议、能力模板、积分模板和稀疏修改合并为最终状态再完整校验。
+      description: '仅管理员可用，请求上限 2 MiB、1–100 个模型。按三项版本校验后，将协议、能力模板、价格模板和稀疏修改合并为最终状态再完整校验。
 
         任一模型失效、归属不符、版本过期或配置不兼容均整批拒绝；模型、价格档、显式协议记忆与审计同事务提交。
 
@@ -2398,11 +2035,11 @@ paths:
       summary: 批量保存系统渠道模型最终销售价
       description: '仅管理员可用。接收浏览器计算或手工修改后的最终售价及原始价格版本，不在服务端重算。
 
-        前端按成本/(1−利润率)计算，支持0–6位积分小数四舍五入及重新计算。
+        前端按成本/(1−利润率)计算，支持0–6位小数四舍五入及重新计算。
 
         必须提交所选模型全部已启用规格，不改变成本、规格启停或模型启停。
 
-        当前计费方式的价格字段必须完整且不能多余，价格为非负整数微积分，null无效。
+        当前计费方式的价格字段必须完整且不能多余，价格为非负整数（百万分之一单位），null无效。
 
         缺少成本/售价配置、重复或失效 ID、越权、超限价格、过期版本或并发版本冲突均整批拒绝。
 
@@ -2904,7 +2541,7 @@ paths:
       tags:
       - auth
       summary: 当前登录会话
-      description: 登录时 data 包含 user、runtimeLimits、drawingEngine、features 和 referralAvailable（是否显示推广中心入口）。
+      description: 登录时 data 包含 user、runtimeLimits、drawingEngine 和 features。
       responses:
         '200':
           $ref: '#/components/responses/Envelope'
@@ -3005,8 +2642,6 @@ paths:
                   type: string
                 acceptedTerms:
                   type: boolean
-                referralCode:
-                  type: string
                 turnstileToken:
                   type: string
                   description: 当前服务为 Turnstile 时必需的一次性令牌
@@ -3395,8 +3030,6 @@ paths:
                   type: string
                 smsCode:
                   type: string
-                referralCode:
-                  type: string
                 turnstileToken:
                   type: string
                   description: 当前服务为 Turnstile 时必需的一次性令牌
@@ -3539,7 +3172,6 @@ paths:
                     - copy
                     - download
                     - browser-process
-                    - ecommerce-export
                     default: display
                   variant:
                     type: string
@@ -3603,10 +3235,10 @@ paths:
       tags:
       - workbench
       security: []
-      summary: 素材解析开关、首页入口、实际单价与可见平台
+      summary: 素材解析开关、首页入口与可见平台
       responses:
         '200':
-          description: data 包含 enabled、home、priceMicrocredits、platforms，不返回连接配置。Cache-Control 为 no-store
+          description: data 包含 enabled、home、platforms，不返回连接配置。Cache-Control 为 no-store
         '500':
           $ref: '#/components/responses/Error'
   /workbench/media-parse:
@@ -3623,7 +3255,6 @@ paths:
               required:
               - text
               - submission
-              - priceMicrocredits
               properties:
                 text:
                   type: string
@@ -3633,29 +3264,22 @@ paths:
                   type: string
                   pattern: ^[a-zA-Z0-9_-]{16,64}$
                   description: 每次用户主动提交生成的新标识
-                priceMicrocredits:
-                  type: integer
-                  format: int64
-                  minimum: 0
-                  description: 用户确认的单价
       responses:
         '200':
-          description: data 含 platform、title、description、author、authorId、items、可选 subtitles、preview 和 chargedMicrocredits。items
+          description: data 含 platform、title、description、author、authorId、items、可选 subtitles 和 preview。items
             包含 kind、url、可选 liveUrl。直链仅返回给当前请求。
         '400':
           $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
-        '402':
-          description: 通用积分不足
         '403':
           description: 工具或平台未开放
         '409':
-          description: 单价变更或请求标识已受理
+          description: 请求标识已受理
         '429':
           description: 超过使用限制
         '502':
-          description: 解析失败，未扣积分
+          description: 解析失败
         '503':
           $ref: '#/components/responses/Error'
   /admin/workbench/media-parse:
@@ -3666,14 +3290,14 @@ paths:
       summary: 管理员读取素材解析配置和全部平台
       responses:
         '200':
-          description: data 包含 settings、platforms、hasKey、creditsEnabled，不回传密钥
+          description: data 包含 settings、platforms、hasKey，不回传密钥
         '403':
           $ref: '#/components/responses/Error'
     put:
       tags:
       - workbench
       - admin
-      summary: 完整保存服务地址、单价、限额、平台和密钥
+      summary: 完整保存服务地址、限额、平台和密钥
       requestBody:
         required: true
         content:
@@ -3756,7 +3380,7 @@ paths:
           - failed
       responses:
         '200':
-          description: data 包含 today、succeeded、credits、total、items，每页 20 条
+          description: data 包含 today、succeeded、total、items，每页 20 条
         '403':
           $ref: '#/components/responses/Error'
   /workbench/tools:
@@ -3817,7 +3441,7 @@ paths:
       tags:
       - workbench
       summary: 创建工作台生成任务
-      description: 仅接受模型选择意图、资源 ID、提示词和允许的生成参数；toolId 可选，服务端校验开关、所选工具、资源、模型能力和账单，不接受客户端 providerConfig、密钥或上游 URL。
+      description: 仅接受模型选择意图、资源 ID、提示词和允许的生成参数；toolId 可选，服务端校验开关、所选工具、资源、模型能力，不接受客户端 providerConfig、密钥或上游 URL。
       requestBody:
         required: true
         content:
@@ -3835,9 +3459,6 @@ paths:
                   enum:
                   - image
                   - video
-                ecommerceProjectId:
-                  type: string
-                  description: 电商工作台提交时关联当前用户的电商项目；服务端校验归属，并对新生成应用电商总开关，图片还需生图开关，视频还需电商视频与原视频开关。
                 toolId:
                   type: string
                 presetId:
@@ -3856,7 +3477,7 @@ paths:
                 batch:
                   type: object
                   additionalProperties: false
-                  description: 同一次提交拆出的多个任务共用一个批次 ID，只用于列表分组展示；每个任务仍各自准入和计费。列表项通过 clientContext.batchId/batchIndex/batchCount 返回。
+                  description: 同一次提交拆出的多个任务共用一个批次 ID，只用于列表分组展示；每个任务单独校验。列表项通过 clientContext.batchId/batchIndex/batchCount 返回。
                   required:
                   - id
                   - index
@@ -3999,7 +3620,7 @@ paths:
     post:
       tags:
       - tasks
-      summary: 按原任务 ID 重试作品保存，不重新生成或创建计费订单
+      summary: 按原任务 ID 重试作品保存，不重新生成
       description: 仅当前用户有恢复记录的保存失败任务可重入队；已在队列或运行中时幂等返回。每任务最多手动恢复三次，间隔至少一分钟。已取消、已退款或归属项目不可用时拒绝。
       parameters:
       - in: path
@@ -4048,7 +3669,7 @@ paths:
       tags:
       - assets
       summary: 批量彻底删除当前用户素材
-      description: 顶层 JSON 数组，整批属于当前空间。个人空间保留现有强制删除语义；团队空间仅所有者可清理已归档、未被使用的素材。有引用不删除整批。
+      description: 顶层 JSON 数组，批量删除当前用户的素材。
       requestBody:
         required: true
         content:
@@ -4101,7 +3722,7 @@ paths:
       tags:
       - assets
       summary: 彻底删除当前用户素材
-      description: 个人空间执行强制删除。团队空间需要所有者权限，已归档且没有引用才可清理。
+      description: 删除当前用户的素材。
       responses:
         '200':
           $ref: '#/components/responses/Envelope'
@@ -4212,6 +3833,43 @@ paths:
           description: 预期账号与登录账号不符
         '500':
           description: 持久化失败，客户端保留本机数据并可重试
+  /admin/sms/providers:
+    get:
+      tags: [admin]
+      summary: 读取短信服务商开关
+      responses:
+        '200':
+          description: data 包含 aliyun、tencent 两个布尔值
+        '403':
+          $ref: '#/components/responses/Error'
+  /admin/sms/providers/{provider}:
+    put:
+      tags: [admin]
+      summary: 设置短信服务商开关
+      parameters:
+      - in: path
+        name: provider
+        required: true
+        schema:
+          type: string
+          enum: [aliyun, tencent]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled]
+              properties:
+                enabled:
+                  type: boolean
+      responses:
+        '200':
+          description: data.enabled 返回保存后的开关状态
+        '400':
+          $ref: '#/components/responses/Error'
+        '403':
+          $ref: '#/components/responses/Error'
   /admin/request-protocols:
     get:
       tags:
@@ -4237,53 +3895,6 @@ paths:
                           type: array
                           items:
                             $ref: '#/components/schemas/RequestProtocolView'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-    post:
-      tags:
-      - admin
-      summary: 校验并发布声明式请求协议新版本
-      description: '仅管理员可用。复用统一声明式插件包（.mtdada-plugin）发行模型：保持稳定 pluginId/providerId，递增 SemVer 主版本号并通过原生 requestReleases 归档旧版本，不覆盖历史包或影响已入队任务。
-
-        expectedSha256 为乐观并发校验字段（新建留空，升级传当前发行包摘要），冲突返回 409。
-
-        '
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PublishRequestProtocolRequest'
-      responses:
-        '200':
-          description: 成功信封 data.protocol 为新发布的 RequestProtocolView
-        '400':
-          $ref: '#/components/responses/Error'
-        '401':
-          $ref: '#/components/responses/Error'
-        '403':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
-  /admin/request-protocols/check:
-    post:
-      tags:
-      - admin
-      summary: 离线校验声明式请求协议映射与示例响应解析
-      description: 仅管理员可用。使用生产声明式适配器构造创建/查询/下载请求并解析示例响应，不访问真实供应商、不读取渠道密钥、不创建任务。
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RequestProtocolCheck'
-      responses:
-        '200':
-          description: 成功信封 data 为 RequestProtocolCheckResult
-        '400':
-          $ref: '#/components/responses/Error'
         '401':
           $ref: '#/components/responses/Error'
         '403':
@@ -4875,7 +4486,6 @@ components:
           type: string
           enum:
           - openai
-          - gemini
           default: openai
         proxyUrl:
           type: string
@@ -5114,11 +4724,9 @@ components:
             - not_found
             - conflict
             - project_name_conflict
-            - skill_version_conflict
             - failed_precondition
             - quota_exceeded
             - storage_capacity_exceeded
-            - agent_history_capacity_exceeded
             - storage_read_only
             - rate_limited
             - unavailable
@@ -5137,20 +4745,29 @@ components:
       required:
       - type
       properties:
-        idempotencyKey:
-          type: string
-          description: 团队提交必须提供的单次操作标识
-        maxChargeMicrocredits:
-          type: integer
-          format: int64
-          minimum: 0
-          description: 团队提交时确认的报价上限
         projectId:
           type: string
         type:
           type: string
         operation:
           type: string
+        prompt:
+          type: string
+        provider:
+          type: string
+        model:
+          type: string
+        logicalModelId:
+          type: string
+        input:
+          type: object
+          description: 按任务模式传入参数。服务端校验模型、渠道、协议和生成参数。
+          properties:
+            mode:
+              type: string
+            textOptions:
+              $ref: '#/components/schemas/MtdadaTextOptions'
+          additionalProperties: true
     CreationHistoryDetail:
       type: object
       properties:
@@ -5245,57 +4862,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/RequestProtocolRelease'
-    PublishRequestProtocolRequest:
-      type: object
-      required:
-      - id
-      - check
-      properties:
-        id:
-          type: string
-          pattern: ^[a-z][a-z0-9-]{0,39}$
-        expectedSha256:
-          type: string
-          description: 当前发行包的 SHA-256；首次发布留空，更新时用于乐观锁校验
-        check:
-          $ref: '#/components/schemas/RequestProtocolCheck'
-        prompt:
-          type: string
-        provider:
-          type: string
-        model:
-          type: string
-        logicalModelId:
-          type: string
-        input:
-          type: object
-          description: 按任务模式传入参数；模型、渠道、协议与计价由服务端重新校验。电商文本阶段的思考意图由后台阶段配置覆盖。
-          properties:
-            mode:
-              type: string
-            textOptions:
-              $ref: '#/components/schemas/MtdadaTextOptions'
-          additionalProperties: true
-    RequestProtocolCheck:
-      type: object
-      required:
-      - manifest
-      - request
-      - phase
-      properties:
-        manifest:
-          type: object
-        request:
-          type: object
-        response:
-          type: object
-        phase:
-          type: string
-          enum:
-          - create
-          - poll
-        taskId:
-          type: string
     ModelQuoteEnvelope:
       allOf:
       - $ref: '#/components/schemas/Envelope'
@@ -5474,10 +5040,10 @@ components:
           type: integer
           format: int64
           minimum: 0
-          description: 预估预留微积分，1000000 微积分等于 1 积分；明确配置的免费价格返回 0
+          description: 以百万分之一为单位的预估费用，免费模型返回 0
         estimated:
           type: boolean
-          description: Token 和图片用量计费为 true。图片用量报价金额为预留上限，按实际输入与逐张输出像素结算并退回差额；Token 模式沿用实际用量结算策略
+          description: Token 和图片用量计价时为 true，实际用量以生成结果为准
         imageUsage:
           type: object
           required:

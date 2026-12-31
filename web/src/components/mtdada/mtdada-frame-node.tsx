@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
-import { agentNodeEntranceDelay } from "@/lib/mtdada/agent-mtdada-entrance";
 import { ChevronDown, ChevronRight, Video } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -153,15 +152,12 @@ export const MtdadaFrameNode = React.memo(function MtdadaFrameNode({
     const active = isSelected || isDropTarget;
     const linkedFolder = Boolean(data.metadata?.folder?.assetFolderId);
     const fullDetail = renderLOD === "full" || hovered || editing;
-    const [entranceDelay] = useState(() => agentNodeEntranceDelay(data.id));
-    // Agent 搭看板时按幕给背板着色；只认语义色名，具体颜色由主题样式决定。
     const frameColor = data.metadata?.frame?.color;
 
     return (
         <div
             data-node-id={data.id}
             data-node-lod={fullDetail ? "full" : renderLOD}
-            data-agent-enter={entranceDelay === null ? undefined : "true"}
             data-frame-color={frameColor || undefined}
             role={folder && collapsed ? "group" : undefined}
             tabIndex={folder && collapsed ? 0 : undefined}
@@ -173,7 +169,6 @@ export const MtdadaFrameNode = React.memo(function MtdadaFrameNode({
                     width: data.width,
                     height: data.height,
                     contain: "layout style",
-                    ...(entranceDelay === null ? {} : { "--agent-enter-delay": `${entranceDelay}ms` }),
                 } as CSSProperties
             }
             onMouseDown={(event) => onMouseDown(event, data.id)}

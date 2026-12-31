@@ -1,4 +1,3 @@
-import type { AiTextMessage } from "@/services/api/image";
 import { imageReferenceLabel } from "@/lib/image-reference-prompt";
 import { seedanceReferenceLabel } from "@/lib/seedance-video";
 import type { ReferenceImage } from "@/types/image";
@@ -14,7 +13,6 @@ import { resolveMtdadaDrawingReference } from "@/lib/mtdada/mtdada-drawing-refer
 import { compileCharacterReferencePrompt, normalizeCharacterImageMentions } from "@/lib/mtdada/mtdada-character-reference";
 import { createMtdadaReferenceLabeler } from "@/lib/mtdada/mtdada-reference-slots";
 import { nodeReferenceImage } from "@/lib/mtdada/mtdada-project-generation";
-import { isMtdadaWorkflowProvider } from "@/lib/mtdada/mtdada-workflow";
 import { mtdadaVideoFrameIssue, mtdadaVideoReferenceMode, videoMediaMentionIssue } from "@/lib/mtdada/mtdada-video-reference-mode";
 import { nodeGenerationPrompt } from "@/lib/mtdada/generation-contract";
 import type { ModelReferenceLimits } from "@/lib/model-selection";
@@ -113,7 +111,6 @@ function buildRawNodeGenerationContext(nodeId: string, nodes: MtdadaNodeData[], 
     const storyboardInputs = getConnectedStoryboardRows(nodeId, nodes, connections);
     assertResolvableGenerationMentions(prompt, mentionInputs);
     const hasExplicitResourceMention = hasResolvableGenerationMention(prompt, mentionInputs);
-    const isWorkflowSource = sourceNode?.type === MtdadaNodeType.Config && isMtdadaWorkflowProvider(sourceNode.metadata);
     const hasConnectedMedia = connectedInputs.some((input) => input.type === "image" || input.type === "video" || input.type === "audio" || input.type === "character");
     const videoMode = mtdadaVideoReferenceMode(sourceNode, hasConnectedMedia);
     const frameIds = [sourceNode?.metadata?.videoStartFrameNodeId, sourceNode?.metadata?.videoEndFrameNodeId].filter((id): id is string => Boolean(id));
@@ -127,8 +124,8 @@ function buildRawNodeGenerationContext(nodeId: string, nodes: MtdadaNodeData[], 
     const onlyMediaIds = videoMode === "frames" ? frameIds : videoMode === "text" && sourceNode?.metadata?.videoReferenceMode === "text" ? [] : undefined;
     // 豆包音频按连线决定纯文本、参考音频或参考图片，不能因为提示词里没有逐个 @ 就丢掉已连接素材。
     const includeConnectedAudioMedia = Boolean(sourceNode && getNodeGenerationMode(sourceNode) === "audio");
-    if (onlyMediaIds || (promptOnly && hasConnectedMedia) || (sourceNode ? Boolean(nodeGenerationPrompt(sourceNode).trim()) && (sourceNode.type === MtdadaNodeType.Config || isWorkflowSource) : false) || hasExplicitResourceMention) {
-        const includeConnectedMedia = isWorkflowSource || includeConnectedAudioMedia || (promptOnly && hasConnectedMedia);
+    if (onlyMediaIds || (promptOnly && hasConnectedMedia) || (sourceNode ? Boolean(nodeGenerationPrompt(sourceNode).trim()) && (sourceNode.type === MtdadaNodeType.Config) : false) || hasExplicitResourceMention) {
+        const includeConnectedMedia = includeConnectedAudioMedia || (promptOnly && hasConnectedMedia);
         const autoMediaIds = onlyMediaIds ?? (includeConnectedMedia ? connectedInputs.filter((input) => input.type !== "text").map((input) => input.nodeId) : videoMode ? [] : frameIds);
         return buildComposerGenerationContext(mentionInputs, prompt, autoMediaIds, onlyMediaIds);
     }
@@ -494,23 +491,9 @@ function getConnectedStoryboardRows(nodeId: string, nodes: MtdadaNodeData[], con
     });
 }
 
-export function buildNodeResponseMessages(context: NodeGenerationContext): AiTextMessage[] {
-    if (!context.referenceImages.length) {
-        return [{ role: "user", content: context.prompt }];
-    }
-
-    return [
-        {
-            role: "user",
-            content: [{ type: "text" as const, text: context.prompt }, ...context.referenceImages.map((image) => ({ type: "image_url" as const, image_url: { url: image.dataUrl } }))],
-        },
-    ];
-}
-
 export async function hydrateNodeGenerationContext(
     context: NodeGenerationContext,
     projectId: string,
-    domainProjectId?: string,
     mode?: MtdadaGenerationMode,
     includeCharacterVoiceSamples = false,
     includeCharacterPrompt = true,

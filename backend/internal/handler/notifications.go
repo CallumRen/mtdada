@@ -120,6 +120,29 @@ func registerNotificationRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, result)
 	})
+	admin.GET("/sms/providers", func(c *gin.Context) {
+		result, err := svc.AdminSMSProviders(actor(c))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, result)
+	})
+	admin.PUT("/sms/providers/:provider", func(c *gin.Context) {
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1024)
+		var req struct {
+			Enabled *bool `json:"enabled" binding:"required"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			fail(c, 400, err)
+			return
+		}
+		if err := svc.SetSMSProviderEnabled(actor(c), c.Param("provider"), *req.Enabled); err != nil {
+			failService(c, err)
+			return
+		}
+		ok(c, gin.H{"enabled": *req.Enabled})
+	})
 	admin.GET("/sms/channels", func(c *gin.Context) {
 		result, err := svc.AdminSMSChannels(actor(c))
 		if err != nil {

@@ -12,7 +12,7 @@ import { SiteComplianceFooter } from "@/components/layout/site-compliance-footer
 import { FullScreenLoader } from "@/components/ui/aceternity/full-screen-loader";
 import { useAuthLoginMode } from "@/hooks/use-auth-entry";
 import { aceternityMotion } from "@/lib/aceternity-motion";
-import { authDialogLanding, authViewFromPath, rememberReferralCode, safeAuthNext } from "@/lib/auth-entry";
+import { authDialogLanding, authViewFromPath, safeAuthNext } from "@/lib/auth-entry";
 import { useAuthDialogStore } from "@/stores/use-auth-dialog-store";
 import { brandStudioLabel, useAppearanceStore } from "@/stores/use-appearance-store";
 import { useThemeStore } from "@/stores/use-theme-store";
@@ -20,7 +20,7 @@ import { useUserStore } from "@/stores/use-user-store";
 
 /**
  * /login、/register、/forgot-password 的路由外壳。后台选择弹窗模式时，
- * 直达这些地址（推广链接、Linux.do 回跳、书签）会改为在页面上打开登录弹窗。
+ * 直达这些地址（Linux.do 回跳、书签）会改为在页面上打开登录弹窗。
  */
 export function AuthScene() {
     const mode = useAuthLoginMode();
@@ -42,7 +42,6 @@ function AuthDialogRedirect() {
     useEffect(() => {
         if (handled.current || signedIn) return;
         handled.current = true;
-        rememberReferralCode(params.get("ref"));
         const oauthError = params.get("oauth_error");
         if (oauthError) message.error(oauthError);
         useAuthDialogStore.getState().openDialog(authViewFromPath(location.pathname) ?? "login", next);

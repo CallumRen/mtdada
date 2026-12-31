@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { moduleGroupSource } from "./helpers/module-group-source";
 
@@ -7,7 +7,6 @@ function source(path: string) {
     return readFileSync(resolve(import.meta.dir, path), "utf8");
 }
 
-const agentComposerInstalled = existsSync(resolve(import.meta.dir, "../src/components/mtdada/mtdada-cloud-agent-chat-ui.tsx"));
 
 describe("mtdada resource mention editor", () => {
     test("refreshes async reference previews even when prompt text has not changed", () => {
@@ -69,7 +68,7 @@ describe("mtdada resource mention editor", () => {
         expect(panel).toContain("animate-spin motion-reduce:animate-none");
         expect(panel).not.toContain("isRunning ? theme.accent.danger");
         expect(configComposer).toContain("MtdadaResourceMentionTextarea");
-        expect(configComposer).toContain("composerReferences(inputs, skillReferences)");
+        expect(configComposer).toContain("composerReferences(inputs)");
         expect(configComposer).not.toContain("contentEditable");
         expect(project).not.toContain("removeMtdadaResourceMention");
     });
@@ -98,63 +97,5 @@ describe("mtdada resource mention editor", () => {
         expect(component).toContain("textareaCaretRect(anchor, cursorOffset)");
         expect(component).toContain('transform: position.showAbove ? "translateY(-100%)" : undefined');
         expect(component).toContain('window.addEventListener("scroll", updatePosition, true)');
-    });
-
-    test("renders skill references as descriptive workflow rows", () => {
-        const component = moduleGroupSource("components/mtdada/mtdada-resource-mention-textarea.tsx");
-        const css = source("../src/styles/globals.css");
-
-        expect(component).toContain('reference.kind === "skill" ? "is-skill" : ""');
-        expect(component).toContain("reference.skill?.description");
-        expect(component).toContain("reference.skill?.fileCount");
-        expect(component).toContain("<Workflow aria-hidden />");
-        expect(css).toContain(".mtdada-resource-mention-item.is-skill");
-        expect(css).toContain(".mtdada-resource-mention-meta");
-    });
-
-    test.skipIf(!agentComposerInstalled)("agent composer attachments stay large, previewable, and mentionable", () => {
-        const component = moduleGroupSource("components/mtdada/mtdada-cloud-agent-chat-ui.tsx") + source("../src/components/mtdada/mtdada-cloud-agent-composer.tsx");
-        // 卡片尺寸在 CSS 里：80px 缩略图，移除按钮叠在右上角，失败原因和重试写在卡片下方。
-        expect(component).toContain('className={`agent-attachment${failed ? " is-failed" : ""}`}');
-        expect(source("../src/components/mtdada/mtdada-cloud-agent.css")).toMatch(/\.agent-attachment-thumb \{[^}]*width: 80px;[^}]*height: 80px;/);
-        expect(component).toContain('className="agent-attachment-remove"');
-        expect(component).toContain("insertAttachmentMention");
-        expect(component).toContain("@[attachment:");
-        expect(component).toContain("AgentImagePreview");
-        expect(component).toContain("composerReferences");
-        expect(component).toContain("点击放大预览");
-    });
-
-    test.skipIf(!agentComposerInstalled)("agent composer renders slash skill references as stable skill chips and consumes the typed slash query", () => {
-        const component = moduleGroupSource("components/mtdada/mtdada-cloud-agent-chat-ui.tsx") + source("../src/components/mtdada/mtdada-cloud-agent-composer.tsx");
-
-        expect(component).toContain("const token = `@[skill:${skill.skillId}] `");
-        expect(component).toContain("slash.start + 1 + slash.query.length");
-        expect(component).toContain("buildSkillMentionReferences(availableSlashSkills)");
-        expect(component).toContain("[/、]([^\\s/、]*)$");
-        // 保留主分支已恢复的固定 Skills 提示，不能因合并旧分支退回失效的外观配置断言。
-        expect(source("../src/lib/mtdada/agent-appearance.ts")).toContain("用 / 或 、 引用 Skills");
-        // 输入框占位文字同样提示「/ 或 、」，中文输入法下打出的「、」也能唤起技能。
-        expect(moduleGroupSource("components/mtdada/mtdada-cloud-agent-panel.tsx") + source("../src/components/mtdada/mtdada-cloud-agent-panel-parts.tsx")).toContain("/ 或 、 引用技能");
-    });
-
-    test.skipIf(!agentComposerInstalled)("skill chips use one colored icon instead of exposing the serialized token", () => {
-        const component = moduleGroupSource("components/mtdada/mtdada-resource-mention-textarea.tsx");
-        const chat = moduleGroupSource("components/mtdada/mtdada-cloud-agent-chat-ui.tsx") + source("../src/components/mtdada/mtdada-cloud-agent-composer.tsx");
-        const css = source("../src/components/mtdada/mtdada-cloud-agent.css");
-
-        expect(component).toContain('const isDecorated = reference.kind === "skill" || reference.kind === "tool"');
-        expect(component).toContain('chip.className = `mtdada-resource-inline-mention ${isDecorated ? `is-${reference.kind}` : ""}`');
-        expect(component).toMatch(/if \(reference.kind === "skill"\)\s*\{\s*prefix.innerHTML = inlineIconSvg\(Blocks\)/);
-        expect(component).toContain('prefix.textContent = "@"');
-        expect(component).toContain("if (!isDecorated) chip.appendChild(createInlinePreview(reference));");
-        expect(component).toContain('chip.style.setProperty("--mtdada-skill-mention-color", skillMentionColor(reference))');
-        expect(chat).toContain('sendOnEnter={canSubmit ? "both" : false}');
-        expect(chat).toContain("agent-composer-resize-handle");
-        expect(chat).toContain("Enter 或 ⌘/Ctrl+Enter 发送");
-        // 运行中主按钮是「排队」：Enter 排队，⌘/Ctrl+Enter 直接插话。
-        expect(chat).toContain("`排队：本轮结束后依次发送 · Enter；${modifierEnter} 直接插话`");
-        expect(css).toContain(".agent-composer-prompt-scroll");
-        expect(css).not.toContain(".agent-tool-row:hover");
     });
 });

@@ -41,17 +41,13 @@ type Repository struct {
 }
 
 type UserStorageUsage struct {
-	AssetCount      int64 `json:"assetCount"`
-	AssetBytes      int64 `json:"assetBytes"`
-	MtdadaCount     int64 `json:"mtdadaCount"`
-	MtdadaBytes     int64 `json:"mtdadaBytes"`
-	TaskCount       int64 `json:"taskCount"`
-	TaskBytes       int64 `json:"taskBytes"`
-	APICallCount    int64 `json:"apiCallCount"`
-	AgentBytes      int64 `json:"agentBytes"`
-	AgentLimitBytes int64 `json:"agentLimitBytes"`
-	MCPBytes        int64 `json:"mcpBytes"`
-	MCPLimitBytes   int64 `json:"mcpLimitBytes"`
+	AssetCount   int64 `json:"assetCount"`
+	AssetBytes   int64 `json:"assetBytes"`
+	MtdadaCount  int64 `json:"mtdadaCount"`
+	MtdadaBytes  int64 `json:"mtdadaBytes"`
+	TaskCount    int64 `json:"taskCount"`
+	TaskBytes    int64 `json:"taskBytes"`
+	APICallCount int64 `json:"apiCallCount"`
 }
 
 func New(db *gorm.DB) *Repository {
@@ -117,20 +113,9 @@ func (r *Repository) UserStorageUsage(userID string) (UserStorageUsage, error) {
 		query = strings.ReplaceAll(query, ", '') AS BLOB))", ", ''))")
 	}
 	err := r.db.Raw(query, userID, userID, userID, userID, userID, userID, userID, userID, userID, userID, userID).Scan(&usage).Error
-	if err != nil {
-		return usage, err
-	}
-	usage.MCPLimitBytes = MCPStorageLimitBytes
-	if usage.AgentBytes, err = r.AgentStoredBytes(userID); err != nil {
-		return usage, err
-	}
-	usage.MCPBytes, err = r.MCPStoredBytes(userID)
 	return usage, err
 }
 
-// UserTaskStorageUsage reads only task-related counts and bytes used by task
-// creation and completion quotas. Keeping assets, mtdadaBoards, agent/MCP blobs
-// out of this hot path avoids scanning unrelated tables on every Agent step.
 func (r *Repository) UserTaskStorageUsage(userID string) (UserStorageUsage, error) {
 	var usage UserStorageUsage
 	query := `

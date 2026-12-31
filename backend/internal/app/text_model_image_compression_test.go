@@ -148,7 +148,7 @@ func textModelTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err := db.AutoMigrate(&model.Resource{}, &model.SystemSetting{}, &model.MtdadaProject{}); err != nil {
 		t.Fatal(err)
 	}
-	return &Service{repo: repository.New(db), dataDir: t.TempDir(), disablePiRuntime: true}, db
+	return &Service{repo: repository.New(db), dataDir: t.TempDir()}, db
 }
 
 func textModelTestResource(t *testing.T, s *Service, db *gorm.DB, id string, data []byte) {
@@ -213,9 +213,7 @@ func TestHydrateGenerationMediaRejectsUnreachableImageWithOriginalMessage(t *tes
 	textModelTestResource(t, s, db, "ref-tight", original)
 	// 0.5 KB 的上限连最小缩略图都装不下，压缩必然够不到。
 	limits := TextReferenceConfig{MaxImages: 2, MaxImageBytes: 512}
-	inspection := cloudAgentImageInspection{Receipt: map[string]any{"nodeId": "cat", "bytes": len(original)}, ImageURL: "resource:ref-tight", Purpose: "看画面"}
-	canonical := canonicalAgentRequest{Messages: []map[string]any{{"role": "user", "content": cloudAgentImageContentParts(inspection)}}}
-	input := mtdadaGenerationInput{Mode: "text", Prompt: "描述图片", ReferenceImages: []providerMedia{{StorageKey: "resource:ref-tight", MimeType: "image/png"}}, AgentRequests: &agentToolRequests{Canonical: &canonical}, Config: providerConfig{Model: "text-test", InterfaceType: string(model.ChannelInterfaceChatCompletion), APIKey: "test-only", CapabilityConfig: &ModelCapabilityConfig{Text: &TextCapabilityConfig{References: limits}}}}
+	input := mtdadaGenerationInput{Mode: "text", Metadata: map[string]any{"edit": "layer-planning"}, Prompt: "描述图片", ReferenceImages: []providerMedia{{StorageKey: "resource:ref-tight", MimeType: "image/png"}}, Config: providerConfig{Model: "text-test", InterfaceType: string(model.ChannelInterfaceChatCompletion), APIKey: "test-only", CapabilityConfig: &ModelCapabilityConfig{Text: &TextCapabilityConfig{References: limits}}}}
 	err := s.hydrateGenerationMedia("user", &input, providerMediaHydrationPolicy{})
 	if err == nil || err.Error() != "参考图片文件超过当前模型大小限制" {
 		t.Fatalf("an unreachable image must keep the original rejection: %v", err)
@@ -261,34 +259,5 @@ func TestHydrateGenerationMediaUnlimitedModelKeepsLargeImage(t *testing.T) {
 	}
 	if media.DataURL != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(original) {
 		t.Fatal("an unlimited model must receive the original bytes")
-	}
-}
-
-func TestEcommerceVisionImagesFollowRecognitionModelLimit(t *testing.T) {
-	original := textModelTestNoisyPNG(t, 1400, 1000, false)
-	dataURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(original)
-	provider := providerConfig{CapabilityConfig: &ModelCapabilityConfig{Text: &TextCapabilityConfig{References: TextReferenceConfig{MaxImageBytes: 800 * 1024}}}}
-	cfg := ecommerceProviderConfig{TextProvider: &provider}
-
-	prepared := ecommerceVisionImages(cfg, []string{dataURL})
-	if len(prepared) != 1 || !strings.HasPrefix(prepared[0], "data:image/jpeg;base64,") {
-		t.Fatalf("vision copy was not compressed: %q", prepared[0][:min(len(prepared[0]), 48)])
-	}
-	decoded, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(prepared[0], "data:image/jpeg;base64,"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if int64(len(decoded)) > 800*1024 {
-		t.Fatalf("vision copy is %d bytes", len(decoded))
-	}
-
-	// 同一条链路：上限放得比图大时不压缩，字节原样。
-	roomy := providerConfig{CapabilityConfig: &ModelCapabilityConfig{Text: &TextCapabilityConfig{References: TextReferenceConfig{MaxImageBytes: 30 << 20}}}}
-	if got := ecommerceVisionImages(ecommerceProviderConfig{TextProvider: &roomy}, []string{dataURL}); got[0] != dataURL {
-		t.Fatal("an image inside the recognition model limit must be forwarded byte for byte")
-	}
-	// 没有模型能力配置（旧的内置文本渠道）时不压缩，保持既有行为。
-	if got := ecommerceVisionImages(ecommerceProviderConfig{}, []string{dataURL}); got[0] != dataURL {
-		t.Fatal("a provider without a capability profile must keep the original data URL")
 	}
 }

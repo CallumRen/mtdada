@@ -1,29 +1,24 @@
 package app
 
 import (
-	"archive/zip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
-	"mtdada/backend/internal/payment"
 	"mtdada/backend/internal/protocol"
 )
 
 const (
-	protocolPluginMaxBytes  = protocol.PluginManifestMaxBytes
-	paymentRuntimeReadyFile = ".ready"
+	protocolPluginMaxBytes = protocol.PluginManifestMaxBytes
 )
 
 // PluginView is the backend representation consumed by the single frontend
@@ -77,13 +72,12 @@ type pluginRecord struct {
 }
 
 type pluginRuntime struct {
-	mu              sync.RWMutex
-	mutationMu      sync.Mutex
-	registryPath    string
-	packageDir      string
-	plugins         map[string]pluginRecord
-	registry        *protocol.Registry
-	paymentRegistry *payment.Registry
+	mu           sync.RWMutex
+	mutationMu   sync.Mutex
+	registryPath string
+	packageDir   string
+	plugins      map[string]pluginRecord
+	registry     *protocol.Registry
 }
 
 type pluginRegistryRecord struct {
@@ -96,7 +90,6 @@ type pluginRegistryRecord struct {
 	InstalledAt   time.Time               `json:"installedAt"`
 	UpdatedAt     time.Time               `json:"updatedAt"`
 	History       []requestPackageVersion `json:"requestReleases,omitempty"`
-	Withdrawn     bool                    `json:"withdrawn,omitempty"`
 }
 
 type requestPackageVersion struct {
@@ -170,7 +163,9 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 	}
 	byID := make(map[string]pluginRegistryRecord, len(stored))
 	for _, record := range stored {
-		byID[record.ID] = record
+		if isBuiltInPluginSource(record.Source) {
+			byID[record.ID] = record
+		}
 	}
 	officialDir, err := officialPluginPackageDir()
 	if err != nil {
@@ -185,6 +180,10 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 		if entry.IsDir() || !strings.HasSuffix(strings.ToLower(entry.Name()), ".mtdada-plugin") {
 			continue
 		}
+		id := strings.TrimSuffix(entry.Name(), ".mtdada-plugin")
+		if protocolUpstreamKind(id, PluginOriginOfficial) != upstreamOfficial {
+			continue
+		}
 		official, err := inspectOfficialPluginPackage(filepath.Join(officialDir, entry.Name()))
 		if err != nil {
 			return fmt.Errorf("校验官方插件包 %s：%w", entry.Name(), err)
@@ -193,12 +192,12 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 		if strings.HasPrefix(strings.TrimSpace(pkg.Manifest.Runtime.Backend), "host:") {
 			return fmt.Errorf("官方插件 %q 不能依赖 host 执行器", pkg.Manifest.Metadata.ID)
 		}
-		if len(pkg.Manifest.Contributes.PaymentProviders) == 0 {
-			if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
-				return fmt.Errorf("加载官方插件 %q：%w", pkg.Manifest.Metadata.ID, err)
-			}
+		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
+			return fmt.Errorf("加载官方插件 %q：%w", pkg.Manifest.Metadata.ID, err)
 		}
-		id := pkg.Manifest.Metadata.ID
+		if id != pkg.Manifest.Metadata.ID {
+			return fmt.Errorf("插件文件名与清单不符 %s", entry.Name())
+		}
 		if _, duplicate := builtInIDs[id]; duplicate {
 			return fmt.Errorf("官方插件 ID %q 重复", id)
 		}
@@ -220,7 +219,6 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 		if err != nil {
 			return err
 		}
-		record.Withdrawn = false
 		packageName := hash + ".mtdada-plugin"
 		if err := cachePluginPackage(filepath.Join(c.packageDir, packageName), official); err != nil {
 			return fmt.Errorf("缓存官方插件 %q：%w", id, err)
@@ -230,70 +228,13 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 			record.InstalledAt = now
 		}
 		source := PluginOriginOfficial
-		if _, systemPayment := systemPaymentPolicies[id]; systemPayment {
-			source = PluginOriginSystem
-		}
 		record.ID, record.Raw, record.Source, record.FileName = id, manifestData, source, entry.Name()
 		record.PackagePath, record.PackageSHA256, record.UpdatedAt = packageName, hash, now
 		byID[id] = record
 	}
-	bundledManifests := bundledWorkflowPluginManifests()
-	bundledManifests = append(bundledManifests, bundledSMSPluginManifests()...)
-	for _, bundled := range bundledManifests {
-		builtInIDs[bundled.Metadata.ID] = struct{}{}
-		if existing, exists := byID[bundled.Metadata.ID]; exists && existing.PackagePath != "" && isSystemPaymentPluginID(bundled.Metadata.ID) {
-			// An official package is the executable source of truth. The bundled
-			// manifest remains only as a fallback when the package is unavailable.
-			continue
-		}
-		data, err := json.Marshal(bundled)
-		if err != nil {
-			return fmt.Errorf("encode built-in plugin %s: %w", bundled.Metadata.ID, err)
-		}
-		record := byID[bundled.Metadata.ID]
-		if len(record.Raw) > 0 {
-			var installed protocol.Manifest
-			if err := json.Unmarshal(record.Raw, &installed); err != nil {
-				return fmt.Errorf("decode built-in plugin %s: %w", bundled.Metadata.ID, err)
-			}
-			bundled.Metadata.Enabled = installed.Metadata.Enabled
-			data, err = json.Marshal(bundled)
-			if err != nil {
-				return fmt.Errorf("encode built-in plugin %s: %w", bundled.Metadata.ID, err)
-			}
-		}
-		now := time.Now().UTC()
-		if record.InstalledAt.IsZero() {
-			record.InstalledAt = now
-		}
-		source := PluginOriginOfficial
-		if _, systemPayment := systemPaymentPolicies[bundled.Metadata.ID]; systemPayment {
-			source = PluginOriginSystem
-		}
-		if isSystemSMSPluginID(bundled.Metadata.ID) {
-			source = PluginOriginSystem
-		}
-		record.UpdatedAt = now
-		record.ID, record.Raw, record.Source, record.PackagePath = bundled.Metadata.ID, data, source, ""
-		byID[bundled.Metadata.ID] = record
-	}
 	result := make([]pluginRegistryRecord, 0, len(byID))
-	for _, record := range byID {
-		if isBuiltInPluginSource(record.Source) {
-			if _, exists := builtInIDs[record.ID]; !exists {
-				// Built-in records are reconciled from repository packages and host
-				// manifests on every startup, so removed plugins cannot survive stale.
-				var manifest protocol.Manifest
-				if err := json.Unmarshal(record.Raw, &manifest); err != nil {
-					return err
-				}
-				if record.PackageSHA256 == "" || len(manifest.Contributes.Providers) == 0 {
-					continue
-				}
-				record.Withdrawn = true
-			}
-		}
-		result = append(result, record)
+	for id := range builtInIDs {
+		result = append(result, byID[id])
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
 	return c.writeRegistry(result)
@@ -313,8 +254,6 @@ type officialPluginPackageMetadata struct {
 	manifest string
 }
 
-// 重复构造 Service 仍复用包校验结果；每个路径只保留最新的小型元数据，
-// 不为测试提速在生产中常驻所有平台的支付 ZIP。锁也避免并发冷启动重复读入大包。
 var officialPluginPackageCache = struct {
 	sync.Mutex
 	entries map[string]officialPluginPackageMetadata
@@ -370,14 +309,9 @@ func sameOfficialPluginFile(left, right os.FileInfo) bool {
 	return left != nil && right != nil && os.SameFile(left, right) && left.Size() == right.Size() && left.ModTime().Equal(right.ModTime())
 }
 
-func isSystemPaymentPluginID(id string) bool {
-	_, ok := systemPaymentPolicies[strings.TrimSpace(id)]
-	return ok
-}
-
 func isBuiltInPluginSource(source string) bool {
 	switch strings.TrimSpace(source) {
-	case "bundled", PluginOriginOfficial, PluginOriginSystem:
+	case "bundled", PluginOriginOfficial:
 		return true
 	default:
 		return false
@@ -427,6 +361,9 @@ func (c *pluginRuntime) reload() error {
 		return err
 	}
 	for _, storedRecord := range stored {
+		if protocolUpstreamKind(storedRecord.ID, storedRecord.Source) != upstreamOfficial {
+			continue
+		}
 		data := storedRecord.Raw
 		if len(data) > protocolPluginMaxBytes {
 			return fmt.Errorf("plugin %s exceeds %d bytes", storedRecord.ID, protocolPluginMaxBytes)
@@ -436,7 +373,7 @@ func (c *pluginRuntime) reload() error {
 			return fmt.Errorf("decode plugin %s: %w", storedRecord.ID, err)
 		}
 		metadata := manifest.Metadata
-		if strings.TrimSpace(metadata.ID) == "" {
+		if strings.TrimSpace(metadata.ID) == "" || metadata.ID != storedRecord.ID {
 			return fmt.Errorf("plugin %s has no metadata id", storedRecord.ID)
 		}
 		if _, exists := plugins[metadata.ID]; exists {
@@ -464,53 +401,14 @@ func (c *pluginRuntime) reload() error {
 				if err != nil {
 					return err
 				}
-				if err := registry.RegisterRelease(metadata.ID, release.Version, release.SHA256, release == current, metadata.Enabled && !storedRecord.Withdrawn, adapters, verified.Contributes.Workflows); err != nil {
+				if err := registry.RegisterRelease(metadata.ID, release.Version, release.SHA256, release == current, metadata.Enabled, adapters, verified.Contributes.Workflows); err != nil {
 					return err
 				}
 			}
 		}
-		if !storedRecord.Withdrawn {
-			plugins[metadata.ID] = pluginRecord{Raw: data, Metadata: metadata, Source: storedRecord.Source, FileName: storedRecord.FileName, PackagePath: storedRecord.PackagePath, PackageSHA256: packageSHA256, SHA256: packageSHA256, InstalledAt: storedRecord.InstalledAt, UpdatedAt: storedRecord.UpdatedAt, Status: "invalid", History: storedRecord.History}
-		}
+		plugins[metadata.ID] = pluginRecord{Raw: data, Metadata: metadata, Source: storedRecord.Source, FileName: storedRecord.FileName, PackagePath: storedRecord.PackagePath, PackageSHA256: packageSHA256, SHA256: packageSHA256, InstalledAt: storedRecord.InstalledAt, UpdatedAt: storedRecord.UpdatedAt, Status: "invalid", History: storedRecord.History}
 	}
 	for id, record := range plugins {
-		var manifest protocol.Manifest
-		if err := json.Unmarshal(record.Raw, &manifest); err != nil {
-			record.Error = err.Error()
-			plugins[id] = record
-			continue
-		}
-		if len(manifest.Contributes.PaymentProviders) > 0 && record.Source == PluginOriginUploaded {
-			backend := strings.TrimSpace(manifest.Runtime.Backend)
-			if strings.HasPrefix(backend, "host:") {
-				record.Metadata.Enabled = false
-				record.Status = "invalid"
-				record.Error = "首期支付插件只能使用系统宿主适配器"
-				plugins[id] = record
-				continue
-			}
-			if backend != "rpc" && backend != "wasm" {
-				record.Metadata.Enabled = false
-				record.Status = "invalid"
-				record.Error = "上传支付插件必须声明 rpc 或 wasm 后端"
-				plugins[id] = record
-				continue
-			}
-		}
-		if len(manifest.Contributes.SMSProviders) > 0 && (record.Source == PluginOriginUploaded || !isSystemSMSPluginID(id)) {
-			record.Metadata.Enabled, record.Status, record.Error = false, "invalid", "短信插件仅支持系统宿主适配器"
-			plugins[id] = record
-			continue
-		}
-		if (len(manifest.Contributes.PaymentProviders) > 0 || len(manifest.Contributes.SMSProviders) > 0) && len(manifest.Contributes.Providers) == 0 {
-			if record.Metadata.Enabled {
-				record.Status = "enabled"
-			} else {
-				record.Status = "disabled"
-			}
-			plugins[id] = record
-			continue
-		}
 		adapters, loadErr := protocol.LoadInstalledProviders(record.Raw, nil)
 		if loadErr != nil {
 			record.Metadata.Enabled = false
@@ -546,250 +444,7 @@ func (c *pluginRuntime) reload() error {
 	}
 	c.plugins = plugins
 	c.registry = registry
-	// Payment adapters are loaded exclusively from validated plugin packages.
-	// An empty registry is intentional when the official package is unavailable;
-	// payment writes must fail closed instead of silently using host code.
-	basePayment, registryErr := payment.NewRegistry()
-	if registryErr != nil {
-		return registryErr
-	}
-	dynamicPayments := make([]payment.Provider, 0)
-	for id, record := range plugins {
-		if (record.Source != PluginOriginUploaded && record.Source != PluginOriginOfficial && record.Source != PluginOriginSystem) || !record.Metadata.Enabled || record.Status != "enabled" {
-			continue
-		}
-		var manifest protocol.Manifest
-		if err := json.Unmarshal(record.Raw, &manifest); err != nil || len(manifest.Contributes.PaymentProviders) == 0 {
-			continue
-		}
-		if strings.TrimSpace(manifest.Runtime.Backend) != "rpc" {
-			record.Status = "invalid"
-			record.Error = "wasm 支付运行时尚未启用"
-			plugins[id] = record
-			continue
-		}
-		packageData, readErr := os.ReadFile(filepath.Join(c.packageDir, filepath.Base(record.PackagePath)))
-		if readErr != nil {
-			record.Status = "invalid"
-			record.Error = "支付插件包文件不存在"
-			plugins[id] = record
-			continue
-		}
-		packageSHA256 := pluginHash(packageData)
-		if expected := strings.TrimSpace(record.PackageSHA256); expected != "" && !strings.EqualFold(expected, packageSHA256) {
-			record.Status = "invalid"
-			record.Error = "支付插件包完整性校验失败"
-			plugins[id] = record
-			continue
-		}
-		record.PackageSHA256 = packageSHA256
-		record.SHA256 = packageSHA256
-		plugins[id] = record
-		runtimeDir, materializeErr := materializePaymentBackendFromPackage(c.packageDir, packageSHA256, manifest.Runtime.BackendEntry, packageData)
-		if materializeErr != nil {
-			record.Status = "invalid"
-			record.Error = materializeErr.Error()
-			plugins[id] = record
-			continue
-		}
-		for _, contribution := range manifest.Contributes.PaymentProviders {
-			provider, providerErr := payment.NewRPCProvider(payment.DescriptorFromManifest(manifest, contribution), runtimeDir, manifest.Runtime.BackendEntry)
-			if providerErr != nil {
-				record.Status = "invalid"
-				record.Error = providerErr.Error()
-				continue
-			}
-			dynamicPayments = append(dynamicPayments, provider)
-		}
-	}
-	dynamicIDs := make(map[string]struct{}, len(dynamicPayments))
-	for _, provider := range dynamicPayments {
-		dynamicIDs[provider.Descriptor().ID] = struct{}{}
-	}
-	baseProviders := make([]payment.Provider, 0)
-	for _, provider := range basePayment.Providers() {
-		if _, replaced := dynamicIDs[provider.Descriptor().ID]; !replaced {
-			baseProviders = append(baseProviders, provider)
-		}
-	}
-	providers := append(baseProviders, dynamicPayments...)
-	c.paymentRegistry, err = payment.NewRegistry(providers...)
-	if err != nil {
-		return err
-	}
-	c.plugins = plugins
 	return nil
-}
-
-// materializePaymentBackendFromPackage 先按摘要检查运行目录是否已就绪，只有需要落盘时
-// 才完整解析插件包。摘要已由调用方对原始字节校验，就绪标记与摘要一一对应，
-// 因此跳过解析不会放过被篡改的包。
-func materializePaymentBackendFromPackage(packageDir, hash, backendEntry string, packageData []byte) (string, error) {
-	digest := strings.ToLower(strings.TrimSpace(hash))
-	root := filepath.Join(packageDir, "runtime", digest)
-	if len(digest) == sha256.Size*2 && paymentRuntimeReady(root, digest, strings.TrimSpace(backendEntry)) {
-		return root, nil
-	}
-	if len(digest) == sha256.Size*2 && linkReadyPaymentRuntime(packageDir, digest, strings.TrimSpace(backendEntry)) {
-		return root, nil
-	}
-	defer func() { rememberPaymentRuntime(digest, root, strings.TrimSpace(backendEntry)) }()
-	// 只解压本机平台能执行的文件：官方包内含 7 个平台的可执行文件，
-	// 其余平台的产物永远不会被 ResolveRPCBackendPath 选中，解压只是浪费 IO。
-	entry := strings.TrimSpace(backendEntry)
-	hostCandidates := make(map[string]struct{})
-	for _, candidate := range protocol.PaymentRPCBackendCandidates(entry, runtime.GOOS, runtime.GOARCH) {
-		hostCandidates[candidate] = struct{}{}
-	}
-	pkg, err := protocol.ParsePluginPackageFiles(packageData, func(name string) bool {
-		if !strings.HasPrefix(name, "backend/") {
-			return false
-		}
-		if _, host := hostCandidates[name]; host {
-			return true
-		}
-		return !protocol.IsPaymentRPCBackendArtifact(entry, name)
-	})
-	if err != nil {
-		return "", err
-	}
-	return materializePaymentBackend(packageDir, hash, pkg)
-}
-
-// readyPaymentRuntimes 记录本进程内已就绪的支付插件运行目录（摘要 -> 目录）。
-// 同一摘要的运行目录内容完全相同，新的数据目录可以直接硬链接复用，
-// 避免每次重新解压约 6MB 的可执行文件。生产环境只有一个数据目录，这里不会命中。
-var readyPaymentRuntimes sync.Map // digest -> root
-
-func rememberPaymentRuntime(digest, root, backendEntry string) {
-	if paymentRuntimeReady(root, digest, backendEntry) {
-		readyPaymentRuntimes.Store(digest, root)
-	}
-}
-
-// linkReadyPaymentRuntime 把本进程已就绪的同摘要运行目录硬链接到 packageDir。
-// 源目录必须仍然通过就绪校验；任何一步失败都返回 false，由调用方走完整解压。
-func linkReadyPaymentRuntime(packageDir, digest, backendEntry string) bool {
-	cached, ok := readyPaymentRuntimes.Load(digest)
-	if !ok {
-		return false
-	}
-	source := cached.(string)
-	root := filepath.Join(packageDir, "runtime", digest)
-	if source == root || !paymentRuntimeReady(source, digest, backendEntry) {
-		return false
-	}
-	runtimeRoot := filepath.Join(packageDir, "runtime")
-	if err := os.MkdirAll(runtimeRoot, 0o700); err != nil {
-		return false
-	}
-	temporaryRoot, err := os.MkdirTemp(runtimeRoot, ".payment-runtime-")
-	if err != nil {
-		return false
-	}
-	defer os.RemoveAll(temporaryRoot)
-	linkErr := filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(temporaryRoot, rel)
-		if entry.IsDir() {
-			return os.MkdirAll(target, 0o700)
-		}
-		if !entry.Type().IsRegular() {
-			return fmt.Errorf("unexpected runtime entry %q", rel)
-		}
-		return os.Link(path, target)
-	})
-	if linkErr != nil || os.Rename(temporaryRoot, root) != nil {
-		return false
-	}
-	return paymentRuntimeReady(root, digest, backendEntry)
-}
-
-func materializePaymentBackend(packageDir, hash string, pkg protocol.PluginPackage) (string, error) {
-	digest := strings.ToLower(strings.TrimSpace(hash))
-	if len(digest) != sha256.Size*2 {
-		return "", errors.New("支付插件包摘要无效")
-	}
-	if _, err := hex.DecodeString(digest); err != nil {
-		return "", errors.New("支付插件包摘要无效")
-	}
-
-	runtimeRoot := filepath.Join(packageDir, "runtime")
-	root := filepath.Join(runtimeRoot, digest)
-	backendEntry := strings.TrimSpace(pkg.Manifest.Runtime.BackendEntry)
-	if paymentRuntimeReady(root, digest, backendEntry) {
-		return root, nil
-	}
-	if err := os.MkdirAll(runtimeRoot, 0o700); err != nil {
-		return "", fmt.Errorf("创建支付插件运行目录失败：%w", err)
-	}
-	temporaryRoot, err := os.MkdirTemp(runtimeRoot, ".payment-runtime-")
-	if err != nil {
-		return "", fmt.Errorf("创建支付插件临时运行目录失败：%w", err)
-	}
-	defer os.RemoveAll(temporaryRoot)
-
-	for name, content := range pkg.Files {
-		// content 为 nil 表示该条目按需未解压（见 ParsePluginPackageFiles），不能写成空文件。
-		if content == nil || !strings.HasPrefix(name, "backend/") || strings.HasSuffix(name, "/") {
-			continue
-		}
-		target := filepath.Join(temporaryRoot, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return "", err
-		}
-		if err := os.WriteFile(target, content, 0o700); err != nil {
-			return "", fmt.Errorf("写入支付插件运行文件失败：%w", err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(temporaryRoot, paymentRuntimeReadyFile), []byte(digest+"\n"), 0o600); err != nil {
-		return "", fmt.Errorf("写入支付插件运行状态失败：%w", err)
-	}
-	if err := os.Rename(temporaryRoot, root); err != nil {
-		if paymentRuntimeReady(root, digest, backendEntry) {
-			return root, nil
-		}
-		// Digest directories are immutable once ready. An unmarked directory can
-		// only be residue from an interrupted extraction and is safe to replace.
-		if removeErr := os.RemoveAll(root); removeErr != nil {
-			return "", fmt.Errorf("清理未完成的支付插件运行目录失败：%w", removeErr)
-		}
-		if renameErr := os.Rename(temporaryRoot, root); renameErr != nil {
-			return "", fmt.Errorf("发布支付插件运行目录失败：%w", renameErr)
-		}
-	}
-	return root, nil
-}
-
-func paymentRuntimeReady(root, digest, backendEntry string) bool {
-	ready, err := os.ReadFile(filepath.Join(root, paymentRuntimeReadyFile))
-	if err != nil || strings.TrimSpace(string(ready)) != digest {
-		return false
-	}
-	return protocol.HasAnyPaymentRPCBackend(backendEntry, paymentRuntimeBackendFiles(root))
-}
-
-func paymentRuntimeBackendFiles(root string) map[string][]byte {
-	files := map[string][]byte{}
-	backendRoot := filepath.Join(root, "backend")
-	_ = filepath.WalkDir(backendRoot, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil || entry.IsDir() {
-			return err
-		}
-		rel, relErr := filepath.Rel(root, path)
-		if relErr != nil {
-			return nil
-		}
-		files[filepath.ToSlash(rel)] = []byte{1}
-		return nil
-	})
-	return files
 }
 
 func (c *pluginRuntime) list() []PluginView {
@@ -838,152 +493,6 @@ func (c *pluginRuntime) verifiedRequestManifest(id string, release requestPackag
 	}
 	pkg.Manifest.Metadata.Enabled = enabled
 	return &pkg.Manifest, nil
-}
-
-func (c *pluginRuntime) paymentRegistrySnapshot() *payment.Registry {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-	return c.paymentRegistry
-}
-
-type pluginInstallResult struct {
-	PluginView
-	changed bool
-}
-
-func (c *pluginRuntime) install(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
-	c.mutationMu.Lock()
-	defer c.mutationMu.Unlock()
-	return c.installLocked(data, fileName, checks...)
-}
-
-func (c *pluginRuntime) installLocked(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
-	if len(data) == 0 {
-		return pluginInstallResult{}, BadAuthRequest("上传的插件包为空，请选择完整的 .mtdada-plugin 文件。")
-	}
-	if len(data) > protocol.PluginPackageMaxBytes {
-		return pluginInstallResult{}, BadAuthRequest("上传的插件包超过大小限制。")
-	}
-	pkg, err := protocol.ParsePluginPackage(data)
-	if err != nil {
-		if errors.Is(err, zip.ErrFormat) || errors.Is(err, zip.ErrChecksum) || errors.Is(err, zip.ErrAlgorithm) {
-			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "无法读取插件 ZIP 包，请重新选择完整的 .mtdada-plugin 文件。", err)
-		}
-		return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件包校验失败，请检查根目录的 manifest.json 和所需文件。若使用 videoReferences，请确认当前马蹄哒哒后端支持该参考图布局。", err)
-	}
-	manifest := pkg.Manifest
-	if strings.HasPrefix(strings.TrimSpace(manifest.Runtime.Backend), "host:") {
-		return pluginInstallResult{}, BadAuthRequest("上传插件不能使用宿主内置执行器")
-	}
-	if len(manifest.Contributes.PaymentProviders) == 0 {
-		if _, err := protocol.LoadInstalledProviders(pkg.ManifestRaw, nil); err != nil {
-			return pluginInstallResult{}, WrapAppError(CodeInvalidArgument, "插件声明的请求协议无法加载，请检查 manifest.json 与后端版本。", err)
-		}
-	}
-	c.mu.RLock()
-	existing, exists := c.plugins[manifest.Metadata.ID]
-	c.mu.RUnlock()
-	hash := pluginHash(data)
-	if exists && len(manifest.Contributes.Providers) != 0 && existing.Metadata.Version == manifest.Metadata.Version {
-		if existing.PackageSHA256 != hash {
-			return pluginInstallResult{}, NewAppError(CodeConflict, "该版本的请求插件已安装，但包摘要不同。请发布新版本。")
-		}
-		return pluginInstallResult{PluginView: existing.view()}, nil
-	}
-	if exists {
-		if err := checkBuiltInPluginReplacement(existing.Source, existing.Raw, manifest); err != nil {
-			return pluginInstallResult{}, err
-		}
-	}
-	for _, check := range checks {
-		if err := check(manifest); err != nil {
-			return pluginInstallResult{}, err
-		}
-	}
-	manifest.Metadata.Enabled = !exists || existing.Metadata.Enabled
-	manifestData, err := json.Marshal(manifest)
-	if err != nil {
-		return pluginInstallResult{}, err
-	}
-	packageName := filepath.Base(strings.TrimSpace(fileName))
-	if packageName == "." || packageName == "" || packageName == string(filepath.Separator) {
-		packageName = manifest.Metadata.ID + ".mtdada-plugin"
-	}
-	packagePath := filepath.Join(c.packageDir, hash+".mtdada-plugin")
-	stored, err := c.readRegistry()
-	if err != nil {
-		return pluginInstallResult{}, err
-	}
-	previousStored := append([]pluginRegistryRecord(nil), stored...)
-	now := time.Now().UTC()
-	newRecord := pluginRegistryRecord{ID: manifest.Metadata.ID, Raw: manifestData, Source: "uploaded", FileName: packageName, PackagePath: filepath.Base(packagePath), PackageSHA256: hash, InstalledAt: now, UpdatedAt: now}
-	replaced := false
-	for index, old := range stored {
-		if old.ID != newRecord.ID {
-			continue
-		}
-		if err := checkBuiltInPluginReplacement(old.Source, old.Raw, manifest); err != nil {
-			return pluginInstallResult{}, err
-		}
-		if !old.Withdrawn && exists {
-			for _, release := range existing.History {
-				if release.Version == manifest.Metadata.Version && release.SHA256 == hash {
-					return pluginInstallResult{PluginView: existing.view()}, nil
-				}
-			}
-		}
-		newRecord.History, err = retainRequestPackage(old, manifest, hash)
-		if err != nil {
-			return pluginInstallResult{}, err
-		}
-		newRecord.InstalledAt = old.InstalledAt
-		stored[index], replaced = newRecord, true
-		break
-	}
-	if !replaced {
-		stored = append(stored, newRecord)
-	}
-	if err := writePluginFile(packagePath, data); err != nil {
-		return pluginInstallResult{}, fmt.Errorf("保存插件包失败：%w", err)
-	}
-	if err := c.writeRegistry(stored); err != nil {
-		return pluginInstallResult{}, fmt.Errorf("保存插件失败：%w", err)
-	}
-	if err := c.reload(); err != nil {
-		_ = c.writeRegistry(previousStored)
-		_ = c.reload()
-		return pluginInstallResult{}, err
-	}
-	if len(newRecord.History) == 0 && exists && existing.PackagePath != "" && existing.PackagePath != filepath.Base(packagePath) {
-		_ = os.Remove(filepath.Join(c.packageDir, filepath.Base(existing.PackagePath)))
-	}
-	for _, item := range c.list() {
-		if item.Manifest.ID == manifest.Metadata.ID {
-			return pluginInstallResult{PluginView: item, changed: true}, nil
-		}
-	}
-	return pluginInstallResult{}, errors.New("插件保存后未加载")
-}
-
-func isPaymentPluginManifest(manifest protocol.Manifest) bool {
-	backend := strings.TrimSpace(manifest.Runtime.Backend)
-	return len(manifest.Contributes.PaymentProviders) > 0 && (backend == "rpc" || backend == "wasm")
-}
-
-func checkBuiltInPluginReplacement(source string, previousRaw []byte, next protocol.Manifest) error {
-	if !isBuiltInPluginSource(source) {
-		return nil
-	}
-	if isPaymentPluginManifest(next) {
-		var previous protocol.Manifest
-		if err := json.Unmarshal(previousRaw, &previous); err != nil {
-			return err
-		}
-		if len(previous.Contributes.PaymentProviders) > 0 {
-			return nil
-		}
-	}
-	return NewAppError(CodeConflict, "内置插件不能通过上传覆盖，请随马蹄哒哒版本更新。")
 }
 
 func (c *pluginRuntime) setEnabled(id string, enabled bool) (PluginView, error) {
@@ -1058,50 +567,6 @@ func pluginManifestView(raw []byte, metadata protocol.Metadata, source string) P
 	}
 }
 
-func (c *pluginRuntime) uninstall(id string) error {
-	c.mutationMu.Lock()
-	defer c.mutationMu.Unlock()
-	c.mu.RLock()
-	record, ok := c.plugins[strings.TrimSpace(id)]
-	c.mu.RUnlock()
-	if !ok {
-		return fmt.Errorf("插件 %q 不存在", id)
-	}
-	if isBuiltInPluginSource(record.Source) {
-		return fmt.Errorf("内置插件 %q 不能卸载，可停用该插件", id)
-	}
-	stored, err := c.readRegistry()
-	if err != nil {
-		return err
-	}
-	filtered := stored[:0]
-	retained := false
-	for _, item := range stored {
-		if item.ID == record.Metadata.ID {
-			var manifest protocol.Manifest
-			if err := json.Unmarshal(item.Raw, &manifest); err != nil {
-				return err
-			}
-			if len(manifest.Contributes.Providers) > 0 && item.PackagePath != "" {
-				item.Withdrawn, retained = true, true
-				filtered = append(filtered, item)
-			}
-		} else {
-			filtered = append(filtered, item)
-		}
-	}
-	if err := c.writeRegistry(filtered); err != nil {
-		return err
-	}
-	if err := c.reload(); err != nil {
-		return err
-	}
-	if !retained && record.PackagePath != "" {
-		_ = os.Remove(filepath.Join(c.packageDir, filepath.Base(record.PackagePath)))
-	}
-	return nil
-}
-
 func (c *pluginRuntime) readRegistry() ([]pluginRegistryRecord, error) {
 	data, err := os.ReadFile(c.registryPath)
 	if errors.Is(err, os.ErrNotExist) {
@@ -1128,10 +593,8 @@ func (c *pluginRuntime) writeRegistry(records []pluginRegistryRecord) error {
 	return writePluginFile(c.registryPath, data)
 }
 
-// 官方包随镜像不可变发布。已存在的摘要文件和同文件系统硬链接继续复用，
-// 跨文件系统则流式复制并校验摘要后原子发布，不需要把整包再次读入内存。
 func cachePluginPackage(path string, official officialPluginPackage) error {
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() == official.source.Size() {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() == official.source.Size() && !os.SameFile(info, official.source) {
 		return nil
 	}
 	source, err := os.Open(official.path)
@@ -1145,16 +608,6 @@ func cachePluginPackage(path string, official officialPluginPackage) error {
 	}
 	if !sameOfficialPluginFile(official.source, info) {
 		return errors.New("官方插件包在缓存落盘前发生变化")
-	}
-	if os.Link(official.path, path) == nil {
-		linked, err := os.Stat(path)
-		if err == nil && sameOfficialPluginFile(official.source, linked) {
-			return nil
-		}
-		if removeErr := os.Remove(path); removeErr != nil {
-			return fmt.Errorf("清理变化的官方插件包缓存失败：%w", removeErr)
-		}
-		return errors.New("官方插件包在缓存链接期间发生变化")
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".plugin-*.tmp")
 	if err != nil {
@@ -1206,10 +659,6 @@ func writePluginFile(path string, data []byte) error {
 		return err
 	}
 	return os.Rename(temporaryPath, path)
-}
-
-func pluginSource(metadata protocol.Metadata) string {
-	return "uploaded"
 }
 
 func pluginHash(data []byte) string {

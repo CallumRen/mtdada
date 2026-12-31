@@ -1,10 +1,5 @@
 package app
 
-import "errors"
-
-// modelCapabilityArgumentError preserves the machine-readable field that caused
-// a capability rejection while keeping the normal 400 AppError projection for
-// non-Agent task callers.
 type modelCapabilityArgumentError struct {
 	*AppError
 	Field         string
@@ -53,27 +48,4 @@ func modelCapabilityMismatchError(match CapabilityMatch) error {
 		break
 	}
 	return NewModelError(ErrCodeModelCapabilityNotSupported, "所选模型不支持当前请求").WithDetails(details)
-}
-
-func cloudAgentMediaCapabilityArgumentError(err error) error {
-	if err == nil {
-		return nil
-	}
-	var argumentErr *modelCapabilityArgumentError
-	if errors.As(err, &argumentErr) && argumentErr != nil && argumentErr.Field != "" {
-		return cloudAgentFieldErrorWithAllowed(argumentErr.Field, argumentErr.Issue, argumentErr.Error(), argumentErr.AllowedValues)
-	}
-	var modelErr *ModelError
-	if errors.As(err, &modelErr) && modelErr != nil {
-		field, _ := modelErr.Details["field"].(string)
-		issue, _ := modelErr.Details["issue"].(string)
-		if field != "" && issue != "" {
-			message, _ := modelErr.Details["message"].(string)
-			if message == "" {
-				message = modelErr.Error()
-			}
-			return cloudAgentFieldErrorWithAllowed(field, issue, message+"；请按本回合 model_list 返回的能力参数修正后重试", modelErr.Details["allowedValues"])
-		}
-	}
-	return nil
 }

@@ -66,30 +66,6 @@ export type RequestProtocol = {
     releases: RequestProtocolRelease[];
 };
 
-export type RequestProtocolCheck = {
-    manifest: RequestProtocolManifest;
-    request: Record<string, unknown>;
-    response: unknown;
-    phase: "create" | "poll";
-    taskId: string;
-};
-
-export type RequestProtocolCheckResult = {
-    create: RequestProtocolOperation;
-    poll?: RequestProtocolOperation;
-    download?: RequestProtocolOperation;
-    parsed?: unknown;
-    warnings: string[];
-};
-
 export async function listRequestProtocols() {
     return (await http.get<{ protocols: RequestProtocol[] }>("/admin/request-protocols")).protocols;
-}
-
-export function checkRequestProtocol(input: RequestProtocolCheck) {
-    return http.post<RequestProtocolCheckResult>("/admin/request-protocols/check", input);
-}
-
-export async function publishRequestProtocol(id: string, expectedSha256: string, check: RequestProtocolCheck) {
-    return (await http.post<{ protocol: RequestProtocol }>("/admin/request-protocols", { id, expectedSha256, check })).protocol;
 }

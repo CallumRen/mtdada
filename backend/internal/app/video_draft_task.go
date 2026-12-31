@@ -21,7 +21,7 @@ func (s *Service) prepareVideoDraftTask(userID string, req *CreateTaskRequest, i
 		return nil, nil
 	}
 	projectID := strings.TrimSpace(req.ProjectID)
-	if req.Type != "mtdada_video" || input["mode"] != "video" || projectID == "" || creating && sourceID != "" || taskInputUsesWorkflowProvider(input) {
+	if req.Type != "mtdada_video" || input["mode"] != "video" || projectID == "" || creating && sourceID != "" {
 		return nil, BadAuthRequest("视频样片请求无效")
 	}
 	if creating {

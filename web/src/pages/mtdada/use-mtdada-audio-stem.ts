@@ -17,13 +17,11 @@ export function audioStemSourceKey(node: MtdadaNodeData) {
 
 export function useMtdadaAudioStem({
     projectId,
-    domainProjectId,
     nodesRef,
     setNodes,
     setConnections,
 }: {
     projectId: string;
-    domainProjectId?: string;
     nodesRef: { current: MtdadaNodeData[] };
     setNodes: Dispatch<SetStateAction<MtdadaNodeData[]>>;
     setConnections: Dispatch<SetStateAction<MtdadaConnection[]>>;
@@ -151,7 +149,7 @@ export function useMtdadaAudioStem({
                 setConnections((current) => [...current, { id: nanoid(), fromNodeId: source.id, toNodeId: result.id }]);
                 createdIds.push(result.id);
                 try {
-                    const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: result, source: "mtdada-manual", signal: controller.signal });
+                    const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: result, source: "mtdada-manual", signal: controller.signal });
                     check();
                     assetWarning ||= asset.syncPending;
                     setNodes((current) => current.map((node) => (node.id === result.id ? { ...node, metadata: { ...node.metadata, assetId: asset.assetId } } : node)));

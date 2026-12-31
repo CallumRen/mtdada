@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { CONTENT_MODERATION_MESSAGE, generationErrorMessage, generationFailureMetadata } from "../src/lib/generation-error";
 import { STORAGE_LIMIT_REASONS } from "../src/lib/workspace-storage";
 
-test("Agent history quota explains recovery without offering file storage", () => {
-    const reason = "agent_history_capacity_exceeded";
+test("quota and storage limits offer separate recovery options", () => {
+    const reason = "quota_exceeded";
     expect(generationErrorMessage({ reason })).toContain("管理员");
     expect(generationErrorMessage({ reason })).not.toMatch(/充值|购买|素材/);
     expect(STORAGE_LIMIT_REASONS.has(reason)).toBe(false);

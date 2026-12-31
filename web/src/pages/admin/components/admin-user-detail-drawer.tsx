@@ -215,7 +215,6 @@ function quotaUsageItems(detail: AdminUserDetail) {
     const bytes = (value: number) => (value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(2)} GB` : `${(value / 1024 ** 2).toFixed(1)} MB`);
     const number = (value: number) => new Intl.NumberFormat("zh-CN").format(value);
     return [
-        // 有效容量包含已购扩容；旧响应缺少 storageCapacity 时退回全局基础容量。
         {
             label: detail.storageCapacity?.readOnly ? "资源与附件（只读）" : detail.storageCapacity?.overLimit ? "资源与附件（超额宽限期）" : "资源与附件",
             value: detail.storedFileBytes,

@@ -6,7 +6,7 @@ import { applyGeneratedMediaResultMetadata, videoMetadata } from "@/lib/mtdada/m
 import { commitProducedModel, producedModelCandidateForGeneration, producedModelLabel, submittedProducedModel } from "@/lib/mtdada/produced-model";
 import { searchMtdadaNodes } from "@/lib/mtdada/mtdada-node-search";
 import { reconcileImageBatchRoot } from "@/lib/mtdada/mtdada-image-batch-retry";
-import { effectiveConfigForCustomChannels, type AiConfig } from "@/stores/use-config-store";
+import type { AiConfig } from "@/stores/use-config-store";
 import { MtdadaNodeType, type MtdadaNodeData } from "@/types/mtdada";
 
 const config = {
@@ -17,13 +17,6 @@ const config = {
             scope: "system",
             models: ["gpt-image-1"],
             modelCosts: [{ model: "gpt-image-1", displayName: "图像 Pro", logicalModelId: "logical-image" }],
-        },
-        {
-            id: "user-1",
-            name: "我的渠道",
-            scope: "user",
-            models: ["flux-dev"],
-            modelCosts: [{ model: "flux-dev" }],
         },
     ],
 } as AiConfig;
@@ -44,8 +37,8 @@ describe("produced model", () => {
     test("freezes the submitted model instead of the dropdown selection", () => {
         const next = applyGeneratedMediaResultMetadata(
             node({
-                model: "user-1::changed-later",
-                producedModel: "user-1::old",
+                model: "system-1::changed-later",
+                producedModel: "system-1::old",
                 producedModelCandidate: "system-1::gpt-image-1",
                 content: "https://example.test/old.mp4",
             }),
@@ -63,21 +56,19 @@ describe("produced model", () => {
 
         expect(next.producedModel).toBe("system-1::gpt-image-1");
         expect(next.producedModelCandidate).toBeUndefined();
-        expect(next.model).toBe("user-1::changed-later");
+        expect(next.model).toBe("system-1::changed-later");
     });
 
     test("uses the task model when the node never recorded a candidate", () => {
-        const next = commitProducedModel({ model: "user-1::draft" }, "logical-image");
+        const next = commitProducedModel({ model: "system-1::draft" }, "logical-image");
         expect(next.producedModel).toBe("logical-image");
-        expect(next.model).toBe("user-1::draft");
+        expect(next.model).toBe("system-1::draft");
     });
 
-    test("workflow success records the submitted workflow name instead of the unused catalog model", () => {
-        expect(producedModelCandidateForGeneration({ model: "system-1::gpt-image-1", taskWorkflowProvider: "runninghub" })).toBeUndefined();
-        expect(submittedProducedModel("RunningHub · 分镜")).toBe("RunningHub · 分镜");
-        const next = commitProducedModel({ producedModel: "system-1::gpt-image-1", producedModelCandidate: undefined }, "RunningHub · 分镜");
-        expect(next.producedModel).toBe("RunningHub · 分镜");
-        expect(producedModelLabel(config, next.producedModel)).toBe("RunningHub · 分镜");
+    test("trims the submitted model and clears stale labels when the model is missing", () => {
+        expect(producedModelCandidateForGeneration({ model: " system-1::gpt-image-1 " })).toBe("system-1::gpt-image-1");
+        expect(submittedProducedModel(" ")).toBeUndefined();
+        expect(commitProducedModel({ producedModel: "old" }).producedModel).toBeUndefined();
     });
 
     test("batch root projects the primary result model and clears it when no result remains", () => {
@@ -89,13 +80,12 @@ describe("produced model", () => {
     });
 
     test("resolves a display name and otherwise shows the model id", () => {
-        const resolved = effectiveConfigForCustomChannels(config, true);
-        expect(producedModelLabel(resolved, "system-1::gpt-image-1")).toBe("图像 Pro");
-        expect(producedModelLabel(resolved, "user-1::flux-dev")).toBe("flux-dev");
-        expect(producedModelLabel(resolved, "logical-image")).toBe("图像 Pro");
-        expect(producedModelLabel(resolved, "deleted::gpt-image-1")).toBe("gpt-image-1");
-        expect(producedModelLabel(resolved, "missing-model")).toBe("missing-model");
-        expect(producedModelLabel(resolved, "system-1::gpt-image-1")).not.toBe("系统模型");
+        expect(producedModelLabel(config, "system-1::gpt-image-1")).toBe("图像 Pro");
+        expect(producedModelLabel(config, "system-1::gpt-image-1-mini")).toBe("gpt-image-1-mini");
+        expect(producedModelLabel(config, "logical-image")).toBe("图像 Pro");
+        expect(producedModelLabel(config, "deleted::gpt-image-1")).toBe("gpt-image-1");
+        expect(producedModelLabel(config, "missing-model")).toBe("missing-model");
+        expect(producedModelLabel(config, "system-1::gpt-image-1")).not.toBe("系统模型");
     });
 
     test("search matches the produced model label and the selected model", () => {
@@ -122,7 +112,7 @@ describe("produced model badge", () => {
                     metadata: {
                         content: "https://example.test/media",
                         storageKey: "resource:1",
-                        producedModel: "user-1::flux-dev",
+                        producedModel: "system-1::gpt-image-1-mini",
                         naturalWidth: 1280,
                         naturalHeight: 720,
                         bytes: 2048,
@@ -148,15 +138,15 @@ describe("produced model badge", () => {
     }
 
     test("shows the model at the lower left only while media info is enabled", () => {
-        expect(renderMedia(MtdadaNodeType.Image, false)).not.toContain("flux-dev");
+        expect(renderMedia(MtdadaNodeType.Image, false)).not.toContain("gpt-image-1-mini");
         const image = renderMedia(MtdadaNodeType.Image, true);
-        expect(image).toContain("flux-dev");
+        expect(image).toContain("gpt-image-1-mini");
         expect(image).toContain("1280 x 720");
         const video = renderMedia(MtdadaNodeType.Video, true, true);
         expect(video).toContain("bottom-16");
-        expect(video).toContain("flux-dev");
+        expect(video).toContain("gpt-image-1-mini");
         expect(video).not.toContain("1280 x 720");
-        expect(renderMedia(MtdadaNodeType.Audio, true)).toContain("flux-dev");
-        expect(renderMedia(MtdadaNodeType.Image, true, false, "compact")).not.toContain("flux-dev");
+        expect(renderMedia(MtdadaNodeType.Audio, true)).toContain("gpt-image-1-mini");
+        expect(renderMedia(MtdadaNodeType.Image, true, false, "compact")).not.toContain("gpt-image-1-mini");
     });
 });

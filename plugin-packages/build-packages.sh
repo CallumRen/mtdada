@@ -10,11 +10,11 @@ package_plugin() {
   rm -f "$temporary_file"
   (
     cd "$package_dir"
-    if [ "$package_id" = kling-v4-official ] || [ "$package_id" = manchuang-seedance ] || [ "$package_id" = naonao ] || [ "$package_id" = video-order-v1 ]; then
+    if [ "$package_id" = kling-v4-official ]; then
       stage=$(mktemp -d)
       trap 'rm -rf "$stage"' EXIT
       cp -R manifest.json README.md docs "$stage/"
-      if [ "$package_id" = kling-v4-official ]; then cp LICENSE "$stage/"; fi
+      cp LICENSE "$stage/"
       cd "$stage"
       export TZ=UTC
       find . -type f -exec chmod 644 {} + -exec touch -t 200001010000 {} +
@@ -25,7 +25,7 @@ package_plugin() {
 }
 
 if [ "${1:-}" = "--protocol" ] && [ "$#" -eq 2 ]; then
-  case "$2" in ''|*[!a-z0-9-]*|official-payment-*) exit 2 ;; esac
+  case "$2" in ''|*[!a-z0-9-]*) exit 2 ;; esac
   [ -f "$root_dir/$2/manifest.json" ]
   node "$root_dir/embed-documentation.mjs" "$2"
   package_plugin "$2"

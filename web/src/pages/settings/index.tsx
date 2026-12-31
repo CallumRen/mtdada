@@ -6,17 +6,12 @@ import { useNavigate, useSearchParams } from "react-router";
 import { useTranslation } from "react-i18next";
 
 import { UserOSSSettingsForm } from "@/components/layout/user-oss-settings-form";
-import { secretKeyProtocolIds, useUserProtocolCatalog } from "@/hooks/use-user-protocol-catalog";
 import { refreshSystemChannels } from "@/lib/user-session";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { ChannelSettingsPane, channelValidationError, focusInvalidChannelField, isChannelReady } from "./channel-settings-pane";
 import { ModelDefaultGrid } from "./model-default-grid";
 import { PromptPreferencesPane } from "./prompt-preferences-pane";
 import DiagnosticsPanel from "./diagnostics-panel";
-const RunningHubSettingsPane = lazy(() => import("./runninghub-settings-pane").then((module) => ({ default: module.RunningHubSettingsPane })));
-import { RUNNINGHUB_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
-import { usePluginStore } from "@/stores/use-plugin-store";
 import { ProfilePane } from "./profile-pane";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
@@ -25,7 +20,7 @@ import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/
 import { getUserOSSSetting, type UserOSSSetting } from "@/services/api/resources";
 import "./settings-page.css";
 
-type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
+type ConfigSectionKey = "profile" | "models" | "preferences" | "prompts" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
 type ConfigSectionGroup = "general" | "creation" | "integrations" | "support";
 
 const configSectionGroups: ConfigSectionGroup[] = ["general", "creation", "integrations", "support"];
@@ -39,8 +34,6 @@ const configSections: Array<{ key: ConfigSectionKey; group: ConfigSectionGroup; 
     { key: "preferences", group: "general", icon: <SlidersHorizontal className="size-4" /> },
     { key: "models", group: "creation", icon: <Boxes className="size-4" /> },
     { key: "prompts", group: "creation", icon: <MessageSquareText className="size-4" /> },
-    { key: "channels", group: "integrations", icon: <RadioTower className="size-4" /> },
-    { key: "runninghub", group: "integrations", icon: <Workflow className="size-4" /> },
     { key: "storage", group: "integrations", icon: <Cloud className="size-4" /> },
     { key: "ark-assets", group: "integrations", icon: <ShieldCheck className="size-4" /> },
     { key: "feedbacks", group: "support", icon: <Inbox className="size-4" /> },
@@ -54,18 +47,11 @@ export default function SettingsPage() {
     const queryClient = useQueryClient();
     const [searchParams, setSearchParams] = useSearchParams();
     const requestedSection = searchParams.get("section");
-    const customChannelsEnabled = useUserStore((state) => state.features.customChannelsEnabled);
-    const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
-    const runningHubPluginEnabled = runtimeStatuses[RUNNINGHUB_PLUGIN_ID] === "enabled";
     const navigationRef = useRef<HTMLElement>(null);
-    const config = useConfigStore((state) => state.config);
     const effectiveConfig = useEffectiveConfig();
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const shouldPromptContinue = searchParams.get("continue") === "1";
     const userId = useUserStore((state) => state.user?.id);
-    const userChannels = config.channels.filter((channel) => channel.scope !== "system");
-    const protocolCatalog = useUserProtocolCatalog(customChannelsEnabled);
-    const secretKeyProtocols = useMemo(() => secretKeyProtocolIds(protocolCatalog), [protocolCatalog]);
     const userOSSQueryKey = ["user-oss-setting", userId] as const;
     const userOSSQuery = useQuery({
         queryKey: userOSSQueryKey,
@@ -83,14 +69,13 @@ export default function SettingsPage() {
     const arkAssetsVisible = arkOverviewQuery.data ? arkOverviewQuery.data.enabled : requestedSection === "ark-assets";
     const visibleConfigSections = useMemo(
         () =>
-            (customChannelsEnabled ? configSections : configSections.filter((section) => section.key !== "channels"))
-                .filter((section) => section.key !== "runninghub" || runningHubPluginEnabled)
+            configSections
                 .filter((section) => section.key !== "ark-assets" || arkAssetsVisible)
                 .filter((section) => section.key !== "storage" || storageVisible),
-        [arkAssetsVisible, customChannelsEnabled, runningHubPluginEnabled, storageVisible],
+        [arkAssetsVisible, storageVisible],
     );
 
-    const fallbackSection = requestedSection === "channels" && !customChannelsEnabled ? "models" : "profile";
+    const fallbackSection = "profile";
     const activeTab = visibleConfigSections.find((section) => section.key === requestedSection)?.key ?? fallbackSection;
 
     useEffect(() => {
@@ -130,7 +115,6 @@ export default function SettingsPage() {
     }, [message, t, userId]);
 
     const selectSection = (section: ConfigSectionKey) => {
-        if (section === "runninghub" && !runningHubPluginEnabled) return;
         const next = new URLSearchParams(searchParams);
         next.set("section", section);
         setSearchParams(next, { replace: true });
@@ -144,17 +128,9 @@ export default function SettingsPage() {
     };
 
     const finishConfig = () => {
-        const invalidChannel = customChannelsEnabled ? userChannels.find((channel) => channelValidationError(channel, secretKeyProtocols)) : undefined;
-        if (invalidChannel) {
-            selectSection("channels");
-            message.warning(t("account.settings.channelError", { name: invalidChannel.name || t("account.settings.channels.unnamed"), error: channelValidationError(invalidChannel, secretKeyProtocols) }));
-            focusInvalidChannelField(invalidChannel, secretKeyProtocols);
-            return;
-        }
-        const workflowReady = Boolean(runningHubPluginEnabled && config.runningHub.enabled && config.runningHub.workflowId.trim() && config.runningHub.baseUrl.trim() && config.runningHub.apiKey.trim());
-        if (!effectiveConfig.channels.some((channel) => isChannelReady(channel, secretKeyProtocols)) && !workflowReady) {
-            selectSection(customChannelsEnabled ? "channels" : "models");
-            message.error(customChannelsEnabled ? (shouldPromptContinue ? t("account.settings.needChannel") : t("account.settings.noChannel")) : t("account.settings.noSystemModel"));
+        if (!effectiveConfig.channels.some((channel) => channel.models.length)) {
+            selectSection("models");
+            message.error(t("account.settings.noSystemModel"));
             return;
         }
         message.success(t("account.settings.saved"));
@@ -165,11 +141,6 @@ export default function SettingsPage() {
         profile: (
             <SettingsPane>
                 <ProfilePane key={userId} />
-            </SettingsPane>
-        ),
-        channels: (
-            <SettingsPane>
-                <ChannelSettingsPane onOpenModels={() => selectSection("models")} onOpenRunningHub={runningHubPluginEnabled ? () => selectSection("runninghub") : undefined} />
             </SettingsPane>
         ),
         models: (
@@ -185,13 +156,6 @@ export default function SettingsPage() {
                 </div>
             </SettingsPane>
         ),
-        runninghub: runningHubPluginEnabled ? (
-            <SettingsPane>
-                <Suspense fallback={<span role="status">正在加载工作流配置…</span>}>
-                    <RunningHubSettingsPane />
-                </Suspense>
-            </SettingsPane>
-        ) : null,
         preferences: (
             <SettingsPane>
                 <PreferencesPane />

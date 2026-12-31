@@ -78,46 +78,6 @@ func TestMtdadaEditLeaseOwnershipAndExpiry(t *testing.T) {
 	}
 }
 
-func TestMtdadaSyncStatusIncludesAgentControlFieldsOnly(t *testing.T) {
-	svc := newMtdadaOperationTestService(t)
-	for _, record := range []any{
-		&model.MtdadaProject{ID: "mtdada", UserID: "user", Revision: 3},
-		&model.Task{ID: "agent", UserID: "user", ProjectID: "mtdada", Operation: "cloud_agent", Status: model.TaskStatusTextReplay, InputJSON: `{"private":"root body"}`},
-		&model.CloudAgentExecution{ID: "agent", UserID: "user", MtdadaID: "mtdada", Status: "cancelled", CleanupPending: true, StateJSON: `{"private":"transcript"}`},
-	} {
-		if err := svc.repo.Create(record); err != nil {
-			t.Fatal(err)
-		}
-	}
-	status, err := svc.UserMtdadaSyncStatus("user", "mtdada")
-	if err != nil || status.Agent == nil || status.Agent.RunID != "agent" || !status.Agent.CleanupPending || status.Revision != 3 {
-		t.Fatalf("missing cleanup occupancy: %+v %v", status, err)
-	}
-	encoded, err := json.Marshal(status.Agent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]any
-	if err := json.Unmarshal(encoded, &fields); err != nil || len(fields) != 3 {
-		t.Fatalf("unexpected exposed fields: %s %v", encoded, err)
-	}
-	if _, err := svc.UserMtdadaSyncStatus("other-user", "mtdada"); err == nil {
-		t.Fatal("Agent status leaked across users")
-	}
-	execution, err := svc.repo.CloudAgent("user", "agent")
-	if err != nil {
-		t.Fatal(err)
-	}
-	execution.CleanupPending = false
-	if err := svc.repo.Save(execution); err != nil {
-		t.Fatal(err)
-	}
-	status, err = svc.UserMtdadaSyncStatus("user", "mtdada")
-	if err != nil || status.Agent != nil {
-		t.Fatalf("completed cleanup did not clear occupancy: %+v %v", status.Agent, err)
-	}
-}
-
 func TestMtdadaEditLeaseGuardsTextButAllowsResultsAndReceiptReplay(t *testing.T) {
 	svc := newMtdadaOperationTestService(t)
 	if err := svc.repo.Create(&model.MtdadaProject{ID: "mtdada", UserID: "user", PayloadJSON: `{"nodes":[{"id":"node","type":"video","title":"original","position":{"x":0,"y":0},"metadata":{"prompt":"prompt","content":"","generationTaskId":"original-task"}}],"connections":[]}`}); err != nil {

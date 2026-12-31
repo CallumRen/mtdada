@@ -130,7 +130,7 @@ func TestCommonImageMissingDeclarationsUseTargetEncodingAcrossProtocolChanges(t 
 }
 
 func TestCommonImagePixelConfigurationUsesRatioTransportWithoutLosingLimits(t *testing.T) {
-	adapter := imageParameterTestAdapter(t, "google-gemini-image", "gemini-image")
+	adapter := imageParameterTestAdapter(t, "minimax-h3-image", "minimax-h3-image")
 	registry, err := protocol.NewRegistry(adapter)
 	if err != nil {
 		t.Fatal(err)
@@ -144,14 +144,14 @@ func TestCommonImagePixelConfigurationUsesRatioTransportWithoutLosingLimits(t *t
 		{Name: "count", Type: "integer", Max: &maximum, Default: 1},
 	}
 	profile.Image.MaxOutputs = 4
-	resolved, err := NormalizeModelCapabilityConfigForModel("image", "gemini-image", "fixture", profile, registry)
+	resolved, err := NormalizeModelCapabilityConfigForModel("image", "minimax-h3-image", "fixture", profile, registry)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resolved.Image.MaxOutputs != 4 || resolved.Image.Size.Parameter != "size" || !reflect.DeepEqual(resolved.Image.Size.Values, []string{"2752x1536"}) {
 		t.Fatalf("configured limits changed: %#v", resolved.Image)
 	}
-	config := providerConfig{Model: "fixture", InterfaceType: "gemini-image", Size: "2752x1536", ImageResolution: "2k", Count: "1"}
+	config := providerConfig{Model: "MiniMax-H3-Image", InterfaceType: "minimax-h3-image", Size: "2752x1536", ImageResolution: "2k", Count: "1"}
 	if err := applyImageParameterValues(&config, resolved.Image); err != nil {
 		t.Fatal(err)
 	}
@@ -160,8 +160,7 @@ func TestCommonImagePixelConfigurationUsesRatioTransportWithoutLosingLimits(t *t
 		t.Fatal(err)
 	}
 	body := spec.Body.(map[string]any)
-	image := body["generationConfig"].(map[string]any)["imageConfig"].(map[string]any)
-	if image["aspectRatio"] != "16:9" || image["imageSize"] != "2K" {
+	if body["aspect_ratio"] != "16:9" || body["area"] != "2K" {
 		t.Fatalf("ratio transport: %#v", body)
 	}
 }

@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 
 import { assetPickerItemsToInsertPayloads } from "@/components/mtdada/asset-picker-modal";
 import { filterPickerItems, officialAssetMediaKind, pickerItemMediaKind, type AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
-import type { ImageAsset, TextAsset } from "@/stores/use-asset-store";
+import type { AudioAsset, ImageAsset, TextAsset, VideoAsset } from "@/stores/use-asset-store";
 
 const timestamp = "2026-08-28T00:00:00.000Z";
 
@@ -34,7 +34,7 @@ describe("素材选择降级筛选", () => {
 });
 
 describe("mtdada asset picker", () => {
-    test("maps multiple local and external selections in the requested order", () => {
+    test("maps personal video, image and text selections in the requested order", () => {
         const image: ImageAsset = {
             id: "image-1",
             kind: "image",
@@ -55,24 +55,24 @@ describe("mtdada asset picker", () => {
             updatedAt: timestamp,
             data: { content: "夜色渐深。" },
         };
+        const video: VideoAsset = {
+            id: "video-1",
+            kind: "video",
+            title: "场景视频",
+            coverUrl: "",
+            tags: [],
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            data: { url: "https://cdn.example.com/video.mp4", storageKey: "resource:video-1", width: 1920, height: 1080, durationMs: 3000, hasAudio: true, bytes: 2048, mimeType: "video/mp4" },
+        };
         const items: AssetLibraryPickerItem[] = [
             { id: image.id, title: image.title, category: "environment", kindLabel: "图片", asset: image },
             { id: text.id, title: text.title, category: "other", kindLabel: "文本", asset: text },
-            {
-                id: "external-video",
-                title: "外部视频",
-                category: "external:eagle",
-                kindLabel: "视频",
-                external: {
-                    sourceId: "eagle",
-                    sourceName: "Eagle",
-                    item: { id: "video-1", title: "外部视频", kind: "video", fileUrl: "http://127.0.0.1/video.mp4", width: 1920, height: 1080, bytes: 2048, mimeType: "video/mp4" },
-                },
-            },
+            { id: video.id, title: video.title, category: "environment", kindLabel: "视频", asset: video },
         ];
 
-        expect(assetPickerItemsToInsertPayloads(["external-video", image.id, text.id], items)).toEqual([
-            { kind: "video", url: "http://127.0.0.1/video.mp4", title: "外部视频", width: 1920, height: 1080, bytes: 2048, mimeType: "video/mp4", assetId: "external:eagle:video-1" },
+        expect(assetPickerItemsToInsertPayloads([video.id, image.id, text.id], items)).toEqual([
+            { kind: "video", url: "https://cdn.example.com/video.mp4", storageKey: "resource:video-1", title: "场景视频", width: 1920, height: 1080, durationMs: 3000, hasAudio: true, bytes: 2048, mimeType: "video/mp4", assetId: "video-1" },
             { kind: "image", dataUrl: "data:image/png;base64,AAAA", storageKey: "resource:image-1", title: "场景图", width: 1280, height: 720, bytes: 1024, mimeType: "image/png", assetId: "image-1" },
             { kind: "text", content: "夜色渐深。", title: "旁白", assetId: "text-1" },
         ]);
@@ -119,13 +119,19 @@ describe("asset picker media kind", () => {
         expect(pickerItemMediaKind({ ...base, asset: image })).toBe("image");
     });
 
-    test("resolves external plugin items and skips records without a media kind", () => {
-        const external: AssetLibraryPickerItem = {
-            ...base,
-            external: { sourceId: "eagle", sourceName: "Eagle", item: { id: "audio-1", title: "外部音频", kind: "audio" } },
+    test("resolves personal audio assets and skips records without a media kind", () => {
+        const audio: AudioAsset = {
+            id: "audio-1",
+            kind: "audio",
+            title: "旁白录音",
+            coverUrl: "",
+            tags: [],
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            data: { url: "https://cdn.example.com/audio.mp3", storageKey: "resource:audio-1", durationMs: 2000, bytes: 1024, mimeType: "audio/mpeg" },
         };
 
-        expect(pickerItemMediaKind(external)).toBe("audio");
+        expect(pickerItemMediaKind({ ...base, asset: audio })).toBe("audio");
         // 角色卡、3D 模型这类条目没有媒体类型，媒体筛选生效时不应被当成图片留在列表里。
         expect(pickerItemMediaKind(base)).toBeUndefined();
     });

@@ -29,7 +29,6 @@ export async function executeTextGeneration({
     applyGenerationTaskResult,
     registerPendingNodeIds,
     taskContext,
-    skillMetadata,
     retryContext,
 }: MtdadaGenerationExecution) {
     const isConfigNode = sourceNode?.type === MtdadaNodeType.Config;
@@ -53,7 +52,7 @@ export async function executeTextGeneration({
             },
             width: textConfig.width,
             height: textConfig.height,
-            metadata: { ...mtdadaGenerationPromptMetadata(prompt, effectivePrompt), status: NODE_STATUS_LOADING, fontSize: 14, ...skillMetadata },
+            metadata: { ...mtdadaGenerationPromptMetadata(prompt, effectivePrompt), status: NODE_STATUS_LOADING, fontSize: 14 },
         }));
         setNodes((current) => [...current.map((node) => (node.id === nodeId && isConfigNode ? { ...node, metadata: { ...node.metadata, ...mtdadaGenerationPromptMetadata(prompt, effectivePrompt), status: NODE_STATUS_LOADING, errorDetails: undefined } } : node)), ...childNodes]);
         setConnections((current) => [...current, ...childIds.map((childId) => ({ id: nanoid(), fromNodeId: nodeId, toNodeId: childId }))]);
@@ -74,7 +73,7 @@ export async function executeTextGeneration({
                     referenceImages: generationContext.referenceImages,
                     referenceVideos: generationContext.referenceVideos,
                     signal: controller.signal,
-                    metadata: { sourceNodeId: nodeId, ...taskContext, resolvedCharacterVersions: generationContext.resolvedCharacterVersions, ...skillMetadata },
+                    metadata: { sourceNodeId: nodeId, ...taskContext, resolvedCharacterVersions: generationContext.resolvedCharacterVersions },
                 },
                 {
                     bindTask: (task) => bindGenerationTask(targetNodeId, task),

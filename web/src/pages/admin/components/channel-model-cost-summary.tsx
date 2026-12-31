@@ -1,5 +1,5 @@
 import { imageQualityLabel } from "@/lib/image-quality";
-import type { ChannelModel, ChannelModelPriceTier } from "@/services/api/wallet";
+import type { ChannelModel, ChannelModelPriceTier } from "@/services/api/channel-models";
 import { priceCurrencyUnit } from "@/services/api/user-groups";
 import { AdminStatusBadge } from "./admin-ui";
 import { formatModelMarkup, formatModelPrice, modelPriceFields } from "./channel-model-pricing";

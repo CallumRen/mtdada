@@ -54,6 +54,9 @@ func WorkspaceHandler(svc *service.Service) gin.HandlerFunc {
 			c.Status(http.StatusNotFound)
 			return
 		}
+		if strings.EqualFold(path.Ext(name), ".svg") {
+			c.Header("Content-Type", "image/svg+xml")
+		}
 		switch {
 		case strings.HasPrefix(name, "assets/"):
 			c.Header("Cache-Control", "public, max-age=31536000, immutable")

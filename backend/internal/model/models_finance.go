@@ -6,8 +6,6 @@ type CreditAccount struct {
 	ID                         string    `json:"id" gorm:"primaryKey;size:80"`
 	Kind                       string    `json:"kind" gorm:"size:24;index"`
 	UserID                     string    `json:"userId,omitempty" gorm:"size:36;uniqueIndex:idx_credit_account_personal_user,where:user_id <> ''"`
-	TeamID                     string    `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID               string    `json:"membershipId,omitempty" gorm:"size:36;index"`
 	AvailableMicrocredits      int64     `json:"availableMicrocredits"`
 	ReservedMicrocredits       int64     `json:"reservedMicrocredits"`
 	ImageAvailableMicrocredits int64     `json:"imageAvailableMicrocredits" gorm:"not null;default:0"`
@@ -22,8 +20,6 @@ type CreditAccount struct {
 type CreditLedgerEntry struct {
 	ID                         string           `json:"id" gorm:"primaryKey;size:36"`
 	AccountID                  string           `json:"accountId" gorm:"size:80;index"`
-	TeamID                     string           `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID               string           `json:"membershipId,omitempty" gorm:"size:36;index"`
 	TransferID                 string           `json:"transferId,omitempty" gorm:"size:36;index"`
 	UserID                     string           `json:"userId" gorm:"size:36;index;index:idx_credit_ledger_user_created,priority:1;index:idx_credit_ledger_user_type,priority:1"`
 	Type                       CreditLedgerType `json:"type" gorm:"size:32;index;index:idx_credit_ledger_user_type,priority:2"`
@@ -33,8 +29,6 @@ type CreditLedgerEntry struct {
 	AvailableAfterMicrocredits int64            `json:"availableAfterMicrocredits"`
 	ReservedAfterMicrocredits  int64            `json:"reservedAfterMicrocredits"`
 	BillingOrderID             string           `json:"billingOrderId,omitempty" gorm:"index;size:36"`
-	PaymentOrderID             string           `json:"paymentOrderId,omitempty" gorm:"index;size:36"`
-	RedeemCodeID               string           `json:"redeemCodeId,omitempty" gorm:"index;size:36"`
 	ActorUserID                string           `json:"actorUserId,omitempty" gorm:"index;size:36"`
 	Model                      string           `json:"model,omitempty" gorm:"size:120;index"`
 	ChannelID                  string           `json:"channelId,omitempty" gorm:"size:36;index"`
@@ -53,8 +47,6 @@ type BillingOrder struct {
 	ID                   string `json:"id" gorm:"primaryKey;size:36"`
 	UserID               string `json:"userId" gorm:"size:36;index;uniqueIndex:idx_billing_user_idempotency,priority:1"`
 	BillingAccountID     string `json:"billingAccountId" gorm:"size:80;index"`
-	TeamID               string `json:"teamId,omitempty" gorm:"size:36;index"`
-	MembershipID         string `json:"membershipId,omitempty" gorm:"size:36;index"`
 	// 仅管理端列表填充，不入库。
 	UserDisplayName string `json:"userDisplayName,omitempty" gorm:"-"`
 	UserAccount     string `json:"userAccount,omitempty" gorm:"-"`
@@ -82,7 +74,7 @@ type BillingOrder struct {
 	AmountMicrocredits         int64  `json:"amountMicrocredits"`
 	ReservedAmountMicrocredits int64  `json:"reservedAmountMicrocredits"`
 	// ChargeLimitSet distinguishes an authorized zero price from an uncapped order.
-	// All Agent prices remain capped across route changes and settlement.
+
 	ChargeLimitSet                   bool  `json:"chargeLimitSet,omitempty" gorm:"not null;default:false"`
 	ChargeLimitMicrocredits          int64 `json:"chargeLimitMicrocredits,omitempty"`
 	UncappedAmountMicrocredits       int64 `json:"uncappedAmountMicrocredits" gorm:"not null;default:0"`
@@ -131,38 +123,6 @@ const (
 	RedeemCapabilityImage = "image"
 	RedeemCapabilityVideo = "video"
 )
-
-type RedeemBatch struct {
-	ID                 string     `json:"id" gorm:"primaryKey;size:36"`
-	AmountMicrocredits int64      `json:"amountMicrocredits"`
-	Count              int        `json:"count"`
-	Note               string     `json:"note" gorm:"size:500"`
-	OnePerUser         bool       `json:"onePerUser" gorm:"not null;default:false"`
-	AllowedCapability  string     `json:"allowedCapability" gorm:"size:24;not null;default:''"`
-	CreatedBy          string     `json:"createdBy" gorm:"index;size:36"`
-	CodesCipher        string     `json:"-" gorm:"type:text"`
-	ExpiresAt          *time.Time `json:"expiresAt" gorm:"index"`
-	CreatedAt          time.Time  `json:"createdAt" gorm:"index"`
-	AvailableCount     int64      `json:"availableCount" gorm:"->;-:migration"`
-	RedeemedCount      int64      `json:"redeemedCount" gorm:"->;-:migration"`
-	DisabledCount      int64      `json:"disabledCount" gorm:"->;-:migration"`
-	ExpiredCount       int64      `json:"expiredCount" gorm:"->;-:migration"`
-}
-
-type RedeemCode struct {
-	ID                 string           `json:"id" gorm:"primaryKey;size:36"`
-	BatchID            string           `json:"batchId" gorm:"index;size:36;index:idx_redeem_codes_batch_status,priority:1;index:idx_redeem_codes_batch_created,priority:1;index:idx_redeem_codes_batch_status_user,priority:1"`
-	CodeHash           string           `json:"-" gorm:"uniqueIndex;size:64"`
-	CodeSuffix         string           `json:"codeSuffix" gorm:"size:4"`
-	AmountMicrocredits int64            `json:"amountMicrocredits"`
-	Status             RedeemCodeStatus `json:"status" gorm:"index;size:24;index:idx_redeem_codes_batch_status,priority:2;index:idx_redeem_codes_batch_status_user,priority:2"`
-	RedeemedBy         string           `json:"redeemedBy,omitempty" gorm:"index;size:36;index:idx_redeem_codes_batch_status_user,priority:3"`
-	RedeemedAt         *time.Time       `json:"redeemedAt"`
-	RedeemedIP         string           `json:"redeemedIp,omitempty" gorm:"size:64"`
-	ExpiresAt          *time.Time       `json:"expiresAt" gorm:"index"`
-	CreatedAt          time.Time        `json:"createdAt" gorm:"index:idx_redeem_codes_batch_created,priority:2"`
-	UpdatedAt          time.Time        `json:"updatedAt"`
-}
 
 type ModelPricing struct {
 	ID                     string    `json:"id" gorm:"primaryKey;size:36"`

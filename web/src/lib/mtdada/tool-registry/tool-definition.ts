@@ -65,7 +65,6 @@ export type ToolbarHandlers = {
     onBatchConnect: () => void;
     onCompareImages?: () => void;
     onCreateImageCollage?: () => void;
-    onSendSelectionToAgent: () => void;
     // 节点悬停工具栏——节点操作（均接收当前节点）
     onNodeInfo: (node: MtdadaNodeData) => void;
     onNodeDelete: (node: MtdadaNodeData) => void;
@@ -104,10 +103,6 @@ export type ToolbarHandlers = {
     onNodeDownloadSubtitles?: (node: MtdadaNodeData) => void;
     /** 打开媒体版本面板；只读分享页不提供。 */
     onNodeVersions?: (node: MtdadaNodeData) => void;
-    /** 采用到短剧（设定参考图或剧情段视频）；只在关联短剧的精修画布上提供。 */
-    onNodeAdoptToDrama?: (node: MtdadaNodeData) => void;
-    /** 短剧侧已有更新的版本时才提供：把节点换成短剧当前的媒体。 */
-    onNodeRefreshFromDrama?: (node: MtdadaNodeData) => void;
     onNodeReversePrompt: (node: MtdadaNodeData) => void;
     onNodeToggleFreeResize: (node: MtdadaNodeData) => void;
     onNodeToggleLocked: (node: MtdadaNodeData) => void;
@@ -148,7 +143,6 @@ export type AddNodeMenuContext = {
     workspaceMode: MtdadaWorkspaceMode;
     isProjectLinked: boolean;
     /** 内置应用插件的启用状态；未声明时视为未提供 gating 信息。 */
-    enabledPluginIds?: ReadonlySet<string>;
     handlers: Pick<
         ToolbarHandlers,
         | "onAddText"

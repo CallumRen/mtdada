@@ -1,4 +1,3 @@
-import { workspaceApiPath } from "@/lib/workspace-routes";
 
 export type PresencePoint = { x: number; y: number };
 export type PresenceNode = PresencePoint & { id: string; width: number; height: number };
@@ -9,7 +8,7 @@ type Listener = (snapshot: MtdadaRealtimeSnapshot, event: MtdadaRealtimeEvent) =
 type Timer = ReturnType<typeof setTimeout>;
 
 export function mtdadaRealtimeURL(apiBase: string, mtdadaId: string, pageURL: string) {
-    const url = new URL(`${apiBase.replace(/\/+$/, "")}${workspaceApiPath(`/mtdada-projects/${encodeURIComponent(mtdadaId)}/realtime`)}`, pageURL);
+    const url = new URL(`${apiBase.replace(/\/+$/, "")}${`/mtdada-projects/${encodeURIComponent(mtdadaId)}/realtime`}`, pageURL);
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     return url.href;
 }

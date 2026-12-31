@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { App, Button, Form, Input } from "antd";
-import { Select } from "@/components/ui/base/select";
 import { ChannelHeadersEditor } from "@/components/channel-headers-editor";
 import { AdminModal } from "../ui/overlays";
 import { saveAdminChannelWebsite, type ChannelWebsite, type ChannelWebsiteInput } from "@/services/api/channel-websites";
@@ -17,7 +16,7 @@ export function ChannelWebsiteDialog({ website, onClose, onSaved }: { website?: 
         const apply = async () => {
             setSaving(true);
             try {
-                const { website: saved } = await saveAdminChannelWebsite(website?.id, { ...values, expectedUpdatedAt: website?.updatedAt });
+                const { website: saved } = await saveAdminChannelWebsite(website?.id, { ...values, apiFormat: "openai", expectedUpdatedAt: website?.updatedAt });
                 await onSaved(saved);
                 onClose();
             } catch (error) {
@@ -57,18 +56,10 @@ export function ChannelWebsiteDialog({ website, onClose, onSaved }: { website?: 
                 <Form.Item name="baseUrl" label="API Base URL" rules={[{ required: true }]} extra="保留实际版本及租户路径，不会按域名合并。">
                     <Input placeholder="https://api.example.com/v1" />
                 </Form.Item>
-                <Form.Item name="apiFormat" label="模型目录格式">
-                    <Select
-                        options={[
-                            { value: "openai", label: "OpenAI /models" },
-                            { value: "gemini", label: "Gemini models" },
-                        ]}
-                    />
-                </Form.Item>
                 <Form.Item name="proxyUrl" label="出站代理" extra="留空跟随系统代理。">
                     <Input placeholder="socks5://127.0.0.1:1080" />
                 </Form.Item>
-                <Form.Item name="headers" label="公共请求头" extra="仅支持 Anthropic-Version、OpenAI-Beta；其他请求头在各 Key 分组内填写。">
+                <Form.Item name="headers" label="公共请求头" extra="仅支持 OpenAI-Beta；其他请求头在各 Key 分组内填写。">
                     <ChannelHeadersEditor />
                 </Form.Item>
             </Form>

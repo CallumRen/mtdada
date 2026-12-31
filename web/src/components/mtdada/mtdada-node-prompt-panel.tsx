@@ -9,23 +9,19 @@ import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 
 import { ModelPicker } from "@/components/model-picker";
-import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
+import { useEffectiveConfig } from "@/stores/use-config-store";
 import { canonicalGenerationMetadata, nodeGenerationPrompt } from "@/lib/mtdada/generation-contract";
 import { PROMPT_EDITOR_VIEWPORT_MARGIN } from "@/lib/mtdada/mtdada-prompt-editor-size";
 import { useMtdadaPromptPreferencesStore } from "@/stores/mtdada/use-mtdada-prompt-preferences-store";
 import { MtdadaPromptFontSizeControl } from "./mtdada-prompt-font-size-control";
-import { CreditSymbol, requestCreditCost } from "@/constant/credits";
 import { mtdadaThemes } from "@/lib/mtdada-theme";
-import { modelQuoteDescription, modelQuoteRequest } from "@/lib/model-pricing";
 import { modelCompatibilityError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
-import { mtdadaVideoFrameIssue, mtdadaVideoOperation, mtdadaVideoReferenceMode, usesProjectedVideoReferences, videoMediaMentionIssue, videoReferenceOperation } from "@/lib/mtdada/mtdada-video-reference-mode";
+import { mtdadaVideoFrameIssue, mtdadaVideoOperation, mtdadaVideoReferenceMode, videoMediaMentionIssue, videoReferenceOperation } from "@/lib/mtdada/mtdada-video-reference-mode";
 import { videoRemakeInputIssue } from "@/lib/mtdada/mtdada-video-regeneration";
-import { useGenerationBatchLimit, batchQuoteTotal } from "@/lib/generation-batch-limit";
-import { getGenerationCount } from "@/lib/mtdada/mtdada-project-generation";
+import { useGenerationBatchLimit } from "@/lib/generation-batch-limit";
 import type { ImageDimensions } from "@/lib/mtdada/mtdada-reference-image-size";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { useActiveTheme } from "@/stores/mtdada/use-mtdada-theme-store";
-import { useUserStore } from "@/stores/use-user-store";
 import { MtdadaCameraControlPopover } from "./mtdada-camera-control-popover";
 import { MtdadaImageSettingsPopover } from "./mtdada-image-settings-popover";
 import { MtdadaAudioSettingsPopover } from "./mtdada-audio-settings-popover";
@@ -44,7 +40,6 @@ import { MtdadaChooseImageStylePicker } from "./mtdada-choose-image-style-picker
 import { MtdadaChooseEffectPicker } from "./mtdada-choose-effect-picker";
 import { MtdadaChooseMotionPicker } from "./mtdada-choose-motion-picker";
 import { MtdadaPortraitTexturePopover } from "./mtdada-portrait-texture-popover";
-import { MtdadaPromptOptimizerDrawer } from "./mtdada-prompt-optimizer-drawer";
 import { MtdadaNodeType, type MtdadaGenerationMode, type MtdadaNodeData, type MtdadaNodeMetadata, type MtdadaVideoReferenceMode, type MtdadaWorkspaceMode } from "@/types/mtdada";
 import {
     applyToolMention,
@@ -56,15 +51,10 @@ import {
     parseToolMentionTokens,
     type MtdadaResourceReference,
 } from "@/lib/mtdada/mtdada-resource-references";
-import { promptOptimizerPlugin, PROMPT_OPTIMIZER_PLUGIN_ID } from "@/lib/plugins/builtin/prompt-optimizer";
-import { createPluginHostContext } from "@/services/plugin-host";
-import { usePluginStore } from "@/stores/use-plugin-store";
 import { useResolvedMtdadaResourceReferences } from "./use-resolved-mtdada-resource-references";
-import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
 import { ConnectedReferenceShelf, ReferenceToolsPopover } from "./mtdada-node-prompt-references";
 import { PromptModalResizeHandle, PromptResizeHandle, clampExpandedModalSize, clampPromptHeight, estimatePromptContentHeight, promptEditorBounds } from "./mtdada-node-prompt-resize";
 import { audioConfigPatch, buildNodeConfig, defaultMode, modeDisplayName, promptPlaceholder, videoConfigPatch } from "./mtdada-node-prompt-config";
-import { workspaceTeamId } from "@/lib/workspace-routes";
 
 export { buildNodeConfig } from "./mtdada-node-prompt-config";
 
@@ -146,11 +136,8 @@ export function MtdadaNodePromptPanel({
     const fontSize = useMtdadaPromptPreferencesStore((state) => state.fontSize);
     const themeName = useActiveTheme();
     const theme = mtdadaThemes[themeName];
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     // 画布节点选几张等于拆几单，上限按账号同时任务数。
     const batchLimit = useGenerationBatchLimit();
-    const promptOptimizerInstallation = usePluginStore((state) => state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID));
-    const promptOptimizerEnabled = usePluginStore((state) => state.pluginStates[PROMPT_OPTIMIZER_PLUGIN_ID]?.effectiveEnabled ?? Boolean(state.installations.find((item) => item.manifest.id === PROMPT_OPTIMIZER_PLUGIN_ID)?.enabled));
     const simpleMode = workspaceMode === "simple";
     const mode = defaultMode(node.type);
     const showPromptTemplates = !simpleMode && mode !== "image";
@@ -179,7 +166,6 @@ export function MtdadaNodePromptPanel({
     const [, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
     const [expandedPromptContentHeight, setExpandedPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, true, fontSize));
     const [manualPromptHeight, setManualPromptHeight] = useState<number | null>(null);
-    const [promptOptimizerOpen, setPromptOptimizerOpen] = useState(false);
     const [autoLinkEnabled, setAutoLinkEnabled] = useState(true);
     const resolvedMentionReferences = useResolvedMtdadaResourceReferences(mentionReferences, { projectId });
     const promptToolReferences = useMemo(() => parseToolMentionTokens(prompt).map(({ toolId, label, type, icon }) => buildToolMentionReference(toolId, label, type, icon)), [prompt]);
@@ -199,7 +185,7 @@ export function MtdadaNodePromptPanel({
     const activeMotionTools = useMemo(() => parseToolMentionTokens(prompt).filter((tool) => tool.type === "motion"), [prompt]);
     const activeMotionTool = activeMotionTools[0];
     const normalizedSavedPrompt = useMemo(() => normalizeMtdadaNodeMentionTokens(savedPrompt, mentionReferences), [mentionReferences, savedPrompt]);
-    const activeReferences = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool" && !item.pendingGeneration);
+    const activeReferences = resolvedMentionReferences.filter((item) => item.active && item.kind !== "tool" && !item.pendingGeneration);
     const assetIds = useMemo(() => (mode === "video" ? mtdadaPromptAssetMentionIds(prompt) : []), [mode, prompt]);
     const assets = useAssetStore((state) => (assetIds.length ? state.assets : undefined));
     const mentionedAssets = useMemo(() => (assets ? buildAssetMentionReferences(assets.filter((asset) => assetIds.includes(asset.id))) : []), [assets, assetIds]);
@@ -264,30 +250,7 @@ export function MtdadaNodePromptPanel({
     };
     const videoProfile = mode === "video" ? modelCapabilityConfigFor(config, config.model).video : undefined;
     const singleFrame = videoProfile?.modeLimits?.image_to_video?.maxImages === 1;
-    const promptOptimizerProvider = useMemo(() => {
-        if (!promptOptimizerEnabled || !promptOptimizerInstallation || !promptOptimizerPlugin.createPromptOptimizer) return null;
-        return promptOptimizerPlugin.createPromptOptimizer(createPluginHostContext(promptOptimizerPlugin, promptOptimizerInstallation, globalConfig));
-    }, [globalConfig, promptOptimizerEnabled, promptOptimizerInstallation]);
-    // 张数是拆单数，上限与执行链路的 getGenerationCount 保持一致。
-    const generationCount = layeredGenerationEnabled ? 1 : getGenerationCount(config.count);
-    const priceChannel = resolveModelChannel(config, config.model);
-    const configuredCredits = requestCreditCost({
-        channelMode: priceChannel.scope === "system" ? "remote" : "local",
-        modelCosts: priceChannel.modelCosts,
-        model: modelOptionName(config.model),
-        count: mode === "image" ? generationCount : 1,
-        seconds: mode === "video" ? config.videoSeconds : 1,
-        capability: mode,
-        config,
-        requirements: resolvedRequirements,
-    });
-    // 服务端按单任务报价，图片按每单 1 张询价，显示时再乘实际单数。
-    const quoteRequirements: ModelRequirements = mode === "image" ? { ...resolvedRequirements, options: { ...resolvedRequirements.options, count: 1 } } : resolvedRequirements;
-    const quoteRequest = modelQuoteRequest(config, config.model, mode, quoteRequirements);
-    const quoteRequestKey = JSON.stringify(quoteRequest || null);
-    const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | null>(null);
-    const credits = routeQuote ? batchQuoteTotal(routeQuote.amountMicrocredits, mode === "image" ? generationCount : 1) : configuredCredits;
-    const activeReferenceCount = resolvedMentionReferences.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool").length;
+    const activeReferenceCount = resolvedMentionReferences.filter((item) => item.active && item.kind !== "tool").length;
     const canPickReferences = Boolean(onAddReference && !node.metadata?.locked);
     const hasShelf = activeReferenceCount > 0 || canPickReferences;
     const monochromeAccent = theme.node.activeStroke;
@@ -323,14 +286,12 @@ export function MtdadaNodePromptPanel({
     const mentionIssue = (videoMode === "text" || videoMode === "frames") && mediaMentions.some((item) => videoMode === "text" || !frameIds.includes(item.nodeId)) ? videoMediaMentionIssue(videoMode) : "";
     const remakeIssue = videoRemakeInputIssue(node.metadata, inputSummary.imageCount + inputSummary.characterCount, inputSummary.videoDurationsMs || [], config);
     const videoIssue = remakeIssue || frameIssue || mentionIssue || (videoMode && config.model ? modelCompatibilityError(config, config.model, resolvedRequirements) : "");
-    const teamGenerationIssue = workspaceTeamId && mode !== "text" ? "团队空间当前仅支持文本生成，图片和视频模型暂不可用" : "";
     // 复刻缺图时让位给可操作的缺图提示与上传按钮，通用 pending 提示不抢占状态行。
     const remakeUploadAvailable = Boolean(onUploadRemakeImage && !inputSummary.imageCount && !inputSummary.characterCount);
     const pendingReferenceIssue = !(remakeIssue && remakeUploadAvailable) && resolvedMentionReferences.some((item) => item.active && item.pendingGeneration) ? "参考素材未生成或生成中，生成完成后可继续" : "";
     const hasDraftReferences = config.videoDraftMode && videoDraftCapabilityFor(config, config.model)?.referenceOnly && activeReferences.some((reference) => reference.kind !== "text");
-    const isSubmitDisabled = Boolean(settingsError || videoIssue || teamGenerationIssue || pendingReferenceIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingMtdadaReference);
+    const isSubmitDisabled = Boolean(settingsError || videoIssue || pendingReferenceIssue || (!prompt.trim() && !hasDraftReferences) || isRunning || pickingMtdadaReference);
     const canExpandPrompt = mode === "image" || mode === "video";
-    const canOptimizePrompt = Boolean(promptOptimizerProvider) && canExpandPrompt;
     const isPortraitTexture = mode === "image" && Boolean(node.metadata?.portraitTexture);
     const autoMentionedPrompt = useMemo(() => autoMentionMtdadaResourceReferences(prompt, resolvedMentionReferences), [prompt, resolvedMentionReferences]);
     const canAutoMention = autoMentionedPrompt !== prompt;
@@ -380,22 +341,6 @@ export function MtdadaNodePromptPanel({
         return () => window.removeEventListener("resize", constrainSize);
     }, [expandedPromptOpen]);
 
-    useEffect(() => {
-        if (!creditsEnabled || !quoteRequest) {
-            setRouteQuote(null);
-            return;
-        }
-        const controller = new AbortController();
-        setRouteQuote(null);
-        quoteModel(quoteRequest, controller.signal)
-            .then(({ quote }) => setRouteQuote(quote))
-            .catch(() => {
-                if (!controller.signal.aborted) setRouteQuote(null);
-            });
-        return () => controller.abort();
-        // quoteRequestKey captures the full normalized request without retriggering on object identity.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [creditsEnabled, quoteRequestKey]);
 
     // 后台关闭当前模型的分层能力后，旧节点配置自动退回普通生成，避免提交时才失败。
     useEffect(() => {
@@ -403,7 +348,6 @@ export function MtdadaNodePromptPanel({
         onConfigChange(node.id, { layeredGeneration: undefined });
     }, [imageLayeringCapability, mode, node.id, node.metadata?.layeredGeneration?.enabled, onConfigChange]);
 
-    const skillReferences = useMemo(() => resolvedMentionReferences.filter((item) => item.kind === "skill"), [resolvedMentionReferences]);
 
     const updatePrompt = (value: string) => {
         if (node.metadata?.locked) return false;
@@ -480,7 +424,7 @@ export function MtdadaNodePromptPanel({
     };
 
     const changeVideoMode = (next: MtdadaVideoReferenceMode) => {
-        if (next === videoMode && !usesProjectedVideoReferences(node)) return;
+        if (next === videoMode) return;
         const operation = videoReferenceOperation(
             next,
             inputReferences.some((item) => item.kind === "image" || item.kind === "video" || item.kind === "character"),
@@ -623,7 +567,6 @@ export function MtdadaNodePromptPanel({
                 {showPromptTemplates ? (
                     <MtdadaPresetPicker
                         mode={mode}
-                        skillReferences={skillReferences}
                         open={expanded ? expandedPresetOpen : presetOpen}
                         onOpenChange={expanded ? setExpandedPresetOpen : setPresetOpen}
                         onSelect={applyPreset}
@@ -631,14 +574,6 @@ export function MtdadaNodePromptPanel({
                         appearance="quiet"
                         shiftIntoViewport={expanded}
                     />
-                ) : null}
-                {canOptimizePrompt ? (
-                    <Tooltip title="用 AI 润色提示词">
-                        <button type="button" className="mtdada-node-composer-header-action is-labeled" onClick={() => setPromptOptimizerOpen(true)} aria-label="润色提示词">
-                            <PenLine />
-                            <span>润色</span>
-                        </button>
-                    </Tooltip>
                 ) : null}
             </div>
             <div className="mtdada-node-composer-window-tools" data-mtdada-no-drag>
@@ -668,28 +603,17 @@ export function MtdadaNodePromptPanel({
                     {settingsError}
                 </span>
             );
-        const showCost = creditsEnabled && credits !== null;
-        const formattedCredits = credits?.toLocaleString("zh-CN", { maximumFractionDigits: 6 });
         const layeredAction = mode === "image" && layeredGenerationEnabled;
-        const actionLabel = isRunning ? (layeredAction ? "分层生成中" : "生成中") : showCost ? `${routeQuote?.estimated ? "预估" : "消耗"} ${formattedCredits} 积分，${layeredAction ? "分层生成" : "生成"}` : layeredAction ? "分层生成" : "生成";
+        const actionLabel = isRunning ? (layeredAction ? "分层生成中" : "生成中") : layeredAction ? "分层生成" : "生成";
         return (
             <div className="mtdada-node-generate">
-                {showCost ? (
-                    <span className="mtdada-node-generate-cost" title={routeQuote ? modelQuoteDescription(routeQuote) : actionLabel}>
-                        <CreditSymbol />
-                        <span>
-                            {routeQuote?.estimated ? "约 " : ""}
-                            {formattedCredits} 积分
-                        </span>
-                    </span>
-                ) : null}
                 <button
                     type="button"
                     className="mtdada-node-generate-button"
                     disabled={isSubmitDisabled}
                     aria-busy={isRunning}
                     aria-label={actionLabel}
-                    title={pickingMtdadaReference ? t("mtdadaB.referencePick.finishToGenerate") : teamGenerationIssue || videoIssue || actionLabel}
+                    title={pickingMtdadaReference ? t("mtdadaB.referencePick.finishToGenerate") : videoIssue || actionLabel}
                     onClick={() => (expanded ? submitExpandedPrompt() : submit())}
                 >
                     {isRunning ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowUp aria-hidden />}
@@ -710,11 +634,6 @@ export function MtdadaNodePromptPanel({
         ) : (
             <div className="mtdada-node-composer-footer">
                 <div className="mtdada-node-composer-model">
-                    {teamGenerationIssue ? (
-                        <span className="truncate px-2 text-xs" style={{ color: theme.node.muted }} title={teamGenerationIssue}>
-                            团队空间仅开放文本模型
-                        </span>
-                    ) : (
                         <ModelPicker
                             className="mtdada-node-composer-model-trigger"
                             fullWidth
@@ -724,8 +643,6 @@ export function MtdadaNodePromptPanel({
                             capability={mode}
                             requirements={resolvedRequirements}
                             onMissingConfig={() => navigateToSettings({ continueCreation: true })}
-                            showSelectedPrice={false}
-                            showOptionPrices={creditsEnabled}
                             variant="creation"
                             showConfiguredModelName
                             fixedPlacement
@@ -742,7 +659,6 @@ export function MtdadaNodePromptPanel({
                                     : undefined
                             }
                         />
-                    )}
                 </div>
                 <div className="mtdada-node-composer-output-tools">
                     {mode === "text" ? (
@@ -967,10 +883,6 @@ export function MtdadaNodePromptPanel({
                     <span role="status" className="mtdada-video-reference-issue">
                         {pendingReferenceIssue}
                     </span>
-                ) : teamGenerationIssue ? (
-                    <span role="status" className="mtdada-video-reference-issue">
-                        {teamGenerationIssue}
-                    </span>
                 ) : videoIssue ? (
                     <span role="status" className="mtdada-video-reference-issue">
                         {videoIssue}
@@ -987,19 +899,6 @@ export function MtdadaNodePromptPanel({
     };
 
     return (
-        <MtdadaPromptOptimizerDrawer
-            open={promptOptimizerOpen}
-            prompt={prompt}
-            generationMode={mode === "image" || mode === "video" ? mode : "image"}
-            targetModel={modelOptionName(config.model) || config.model}
-            targetProtocol={priceChannel.modelCosts?.find((item) => item.model === modelOptionName(config.model))?.protocol || priceChannel.interfaceType}
-            config={globalConfig}
-            optimizerModel={globalConfig.textModel}
-            references={activeReferences}
-            provider={promptOptimizerProvider}
-            onClose={() => setPromptOptimizerOpen(false)}
-            onApply={(nextPrompt) => updatePrompt(nextPrompt)}
-        >
             <div className="mtdada-node-composer" style={composerTokens} onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()}>
                 {renderComposerHeader(false)}
 
@@ -1040,7 +939,6 @@ export function MtdadaNodePromptPanel({
                     </div>
                 </AppModal>
             </div>
-        </MtdadaPromptOptimizerDrawer>
     );
 }
 

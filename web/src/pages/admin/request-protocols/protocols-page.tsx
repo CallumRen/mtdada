@@ -1,19 +1,17 @@
 import { useEffect, useState } from "react";
-import { Alert, App, Button, Input, Select, Tabs } from "antd";
+import { Alert, App, Button, Input, Select } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Copy, History, Link2, PlugZap, Plus, RefreshCw, Search } from "lucide-react";
+import { History, Link2, PlugZap, RefreshCw, Search } from "lucide-react";
 import { useNavigate } from "react-router";
 import { AdminPageFrame } from "../components/admin-shell";
 import { AdminDataTable, AdminEmpty, AdminStatusBadge } from "../components/admin-ui";
 import { AdminModal } from "../ui/overlays";
 import { ProtocolUpstreamTag } from "@/components/protocol-upstream-tag";
-import { protocolUpstreamKind, protocolUpstreamLabels } from "@/lib/plugins/protocol-upstream";
 import { listRequestProtocols, type RequestProtocol, type RequestProtocolRelease } from "@/services/api/request-protocols";
-import { listAdminAllChannelModels, updateAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/wallet";
+import { listAdminAllChannelModels, updateAdminAllChannelModels, type AdminChannelModelListItem } from "@/services/api/channel-models";
 import { assertBatchModelSelectionCurrent } from "../components/channel-model-batch-edit";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { useUserStore } from "@/stores/use-user-store";
-import { ProtocolEditor } from "./protocol-editor";
 import { protocolCapabilities, shortReleaseDigest } from "./protocol-form";
 import "./protocols.css";
 
@@ -27,9 +25,8 @@ export default function RequestProtocolsPage() {
     const [items, setItems] = useState<RequestProtocol[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
-    const [scope, setScope] = useState<"custom" | "templates">("custom");
     const [search, setSearch] = useState("");
-    const [editor, setEditor] = useState<{ item?: RequestProtocol; baseRelease?: RequestProtocolRelease; copy?: boolean }>();
+    const [editor, setEditor] = useState<{ item: RequestProtocol; baseRelease?: RequestProtocolRelease }>();
     const [history, setHistory] = useState<RequestProtocol>();
     const [binding, setBinding] = useState<{ item: RequestProtocol; release: RequestProtocolRelease }>();
     const reload = async () => {
@@ -47,9 +44,7 @@ export default function RequestProtocolsPage() {
     useEffect(() => {
         void reload().catch(() => {});
     }, []);
-    const customItems = items.filter((item) => !item.readOnly);
     const rows = items
-        .filter((item) => item.readOnly === (scope === "templates"))
         .filter((item) => {
             const query = search.trim().toLowerCase();
             const provider = item.manifest.contributes.providers[0];
@@ -73,8 +68,6 @@ export default function RequestProtocolsPage() {
             title: "协议上游",
             key: "upstreamKind",
             width: 105,
-            filters: Object.entries(protocolUpstreamLabels).map(([value, text]) => ({ value, text })),
-            onFilter: (value, item) => protocolUpstreamKind(item.upstreamKind) === value,
             render: (_, item) => <ProtocolUpstreamTag kind={item.upstreamKind} />,
         },
         {
@@ -107,7 +100,7 @@ export default function RequestProtocolsPage() {
                 <div>
                     <div className="flex items-center gap-1.5">
                         <span>v{item.version}</span>
-                        {item.readOnly && <AdminStatusBadge tone="neutral" label={item.source === "uploaded" ? "自定义包" : "内置模板"} />}
+                        <AdminStatusBadge tone="neutral" label="官方协议" />
                     </div>
                     <div className="protocol-hint">{item.releases.length > 1 ? `${item.releases.length} 个归档版` : shortReleaseDigest(item.sha256) || "内置清单"}</div>
                 </div>
@@ -130,10 +123,7 @@ export default function RequestProtocolsPage() {
             render: (_, item) => (
                 <div className="protocol-row-actions">
                     <Button size="small" type="text" onClick={() => setEditor({ item })}>
-                        {item.readOnly ? "查看" : "编辑"}
-                    </Button>
-                    <Button size="small" type="text" icon={<Copy size={14} />} onClick={() => setEditor({ item, copy: true })}>
-                        复制
+                        查看
                     </Button>
                     {item.releases.length > 0 && (
                         <Button size="small" type="text" icon={<History size={14} />} onClick={() => setHistory(item)}>
@@ -150,7 +140,7 @@ export default function RequestProtocolsPage() {
     return (
         <AdminPageFrame
             title="请求协议管理"
-            description="基于声明式 .mtdada-plugin 发行模型在线配置、离线校验、发布归档版本并按插件版本绑定渠道模型。"
+            description="查看官方模型接口与版本，管理渠道模型绑定。"
             actions={
                 <>
                     <Button icon={<PlugZap size={15} />} onClick={() => navigate("/admin/plugins")}>
@@ -159,33 +149,11 @@ export default function RequestProtocolsPage() {
                     <Button icon={<RefreshCw size={15} />} loading={loading} onClick={() => void reload().catch(() => {})}>
                         刷新
                     </Button>
-                    <Button type="primary" icon={<Plus size={15} />} onClick={() => setEditor({})}>
-                        新建协议
-                    </Button>
                 </>
             }
         >
             <div className="request-protocol-page">
-                <div className="protocol-page-summary">
-                    <div>
-                        <strong>{customItems.length}</strong>
-                        <span>自定义协议</span>
-                    </div>
-                    <div>
-                        <strong>{customItems.reduce((total, item) => total + item.releases.length, 0)}</strong>
-                        <span>归档发行版</span>
-                    </div>
-                    <p>先离线校验，再发布标准 .mtdada-plugin 发行版，最后按插件版本摘要绑定模型；历史版本保留，在途任务沿用原摘要。</p>
-                </div>
                 {error && <Alert type="error" showIcon title={error} />}
-                <Tabs
-                    activeKey={scope}
-                    onChange={(key) => setScope(key === "templates" ? "templates" : "custom")}
-                    items={[
-                        { key: "custom", label: "自定义协议" },
-                        { key: "templates", label: "内置与插件模板 · 可复制" },
-                    ]}
-                />
                 <AdminDataTable
                     toolbar={<Input aria-label="搜索请求协议" className="app-list-search" allowClear prefix={<Search size={15} />} placeholder="搜索名称、标识或接口路径" value={search} onChange={(event) => setSearch(event.target.value)} />}
                     table={{
@@ -196,22 +164,12 @@ export default function RequestProtocolsPage() {
                         pagination: { defaultPageSize: 15, showSizeChanger: true },
                         scroll: { x: 1185 },
                     }}
-                    empty={<AdminEmpty title={search ? "没有匹配的请求协议" : "从第一个请求协议开始"} description={search ? "尝试其他名称或路径。" : "新建声明式协议，或从内置模板复制后修改。"} />}
+                    empty={<AdminEmpty title={search ? "没有匹配的请求协议" : "暂无可用协议"} description={search ? "尝试其他名称或路径。" : "请检查插件管理中的官方协议状态。"} />}
                 />
             </div>
-            {editor && (
-                <ProtocolEditor
-                    key={`${editor.item?.id || "new"}:${editor.baseRelease?.sha256 || editor.item?.sha256 || ""}:${Boolean(editor.copy)}`}
-                    item={editor.item}
-                    baseRelease={editor.baseRelease}
-                    copy={editor.copy}
-                    onClose={() => setEditor(undefined)}
-                    onSaved={async () => {
-                        await reload();
-                        setScope("custom");
-                    }}
-                />
-            )}
+            <AdminModal open={Boolean(editor)} title={editor?.item.manifest.name || "协议详情"} footer={<Button onClick={() => setEditor(undefined)}>关闭</Button>} onCancel={() => setEditor(undefined)} width={820}>
+                {editor && <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all">{JSON.stringify(editor.baseRelease?.manifest || editor.item.manifest, null, 2)}</pre>}
+            </AdminModal>
             <AdminModal open={Boolean(history)} title={history ? `插件发行版本 · ${history.manifest.name}` : "插件发行版本"} footer={<Button onClick={() => setHistory(undefined)}>关闭</Button>} onCancel={() => setHistory(undefined)} width={820}>
                 <p className="protocol-hint">同一协议标识支持保留多个已归档的 .mtdada-plugin 发行版；模型可显式绑定或回退到任意版本，在途任务继续按原摘要执行。</p>
                 {history?.releases.map((release) => (
@@ -229,7 +187,7 @@ export default function RequestProtocolsPage() {
                                 setEditor({ item: target, baseRelease: release });
                             }}
                         >
-                            {history.readOnly ? "查看" : "基于此版编辑"}
+                            查看
                         </Button>
                         <Button
                             disabled={!history.enabled}

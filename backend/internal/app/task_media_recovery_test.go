@@ -75,7 +75,7 @@ func TestMediaRecoveryDownloadFailureResumesSameTaskAfterRestart(t *testing.T) {
 		_, _ = w.Write(picture)
 	}))
 	defer server.Close()
-	config := providerConfig{BaseURL: server.URL, APIKey: "channel-key"}
+	config := seedPollingChannel(t, db, "image", "openai-image", "gpt-image-2", server.URL)
 	task := seedMediaTask(t, db, config)
 	task.Prompt = "雨夜车站，主角回头"
 	if err := db.Model(task).Update("prompt", task.Prompt).Error; err != nil {
@@ -319,9 +319,6 @@ func TestMediaRecoveryTerminalStagesLimitsAndPublicList(t *testing.T) {
 			if !strings.Contains(saved.Error, "作品已生成") {
 				t.Fatalf("wrong user message: %s", saved.Error)
 			}
-			if s.dramaTaskMediaRecoveryRetryable(saved) {
-				t.Fatal("drama dispatcher must respect the worker's terminal recovery decision")
-			}
 			listed, err := s.repo.Tasks(task.UserID, 100, "", false)
 			if err != nil {
 				t.Fatal(err)
@@ -340,17 +337,13 @@ func TestMediaRecoveryTerminalStagesLimitsAndPublicList(t *testing.T) {
 }
 
 func TestMediaRecoveryManualGuardsDoNotChangeBilling(t *testing.T) {
-	for _, name := range []string{"refunded", "wrong-owner", "limit", "cooldown", "deleted-project"} {
+	for _, name := range []string{"limit", "cooldown", "deleted-project"} {
 		t.Run(name, func(t *testing.T) {
 			s, db := newMediaRecoveryTestService(t)
 			task := seedMediaTask(t, db, providerConfig{})
 			checkpoint := &mediaCheckpoint{Mode: "image", StartedAt: time.Now(), Items: []mediaCheckpointItem{{Reference: protocol.MediaReference{URL: "https://example.test/result"}}}}
 			order := model.BillingOrder{ID: newID(), TaskID: task.ID, UserID: task.UserID, IdempotencyKey: newID(), Status: model.BillingStatusUncertain, ReservedAmountMicrocredits: 100}
 			switch name {
-			case "refunded":
-				order.Status = model.BillingStatusRefunded
-			case "wrong-owner":
-				order.UserID = "another-user"
 			case "limit":
 				checkpoint.ManualAttempts = 3
 			case "cooldown":
@@ -439,7 +432,8 @@ func TestMediaRecoveryAudioKeepsAllReturnedResults(t *testing.T) {
 	}))
 	defer server.Close()
 	expires := time.Now().Add(time.Hour)
-	input, err := json.Marshal(mtdadaGenerationInput{Mode: "audio", Config: providerConfig{BaseURL: server.URL}, Prompt: "test"})
+	config := seedPollingChannel(t, db, "audio", "openai-audio", "tts-1", server.URL)
+	input, err := json.Marshal(mtdadaGenerationInput{Mode: "audio", Config: config, Prompt: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +442,7 @@ func TestMediaRecoveryAudioKeepsAllReturnedResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.WithValue(withProviderAnalytics(context.Background(), s, *task), mediaExecutionTaskKey{}, *task)
-	result, handled, recoveryErr := recoverProtocolMedia(ctx, providerConfig{BaseURL: server.URL}, "audio", []protocol.MediaReference{
+	result, handled, recoveryErr := recoverProtocolMedia(ctx, config, "audio", []protocol.MediaReference{
 		{URL: server.URL + "/voice.wav", MIMEType: "audio/mpeg"},
 		{URL: server.URL + "/emotion.wav", MIMEType: "audio/mpeg"},
 	})

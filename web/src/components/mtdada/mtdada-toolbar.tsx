@@ -97,7 +97,6 @@ export function MtdadaToolbar({
     onOpenMyAssets: () => void;
     onOpenProjectCharacters: () => void;
     onOpenPoseLibrary?: () => void;
-    /** 紧凑尺寸：短剧精修画布把视野留给节点。 */
     compact?: boolean;
 }) {
     const { t } = useTranslation();
@@ -197,7 +196,6 @@ export function MtdadaToolbar({
         onCreateFrame: () => {},
         onCreateReferenceGroup: () => {},
         onBatchConnect: () => {},
-        onSendSelectionToAgent: () => {},
         onNodeInfo: () => {},
         onNodeDelete: () => {},
         onNodeRetry: () => {},

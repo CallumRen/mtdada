@@ -30,7 +30,6 @@ export function platformIcon(id: string) {
     const extension = id === "tencent-channel" ? "ico" : id === "channels" || id === "wechat" ? "png" : "jpg";
     return `/media-platforms/${id}.${extension}`;
 }
-export const parseCredits = (value: number) => (value / 1000000).toLocaleString("zh-CN", { maximumFractionDigits: 6 });
 export function matchPlatform(p: ParsePlatform, query: string) {
     const terms: Record<string, string> = {
         bilibili: "b站 bilibili",

@@ -8,7 +8,7 @@ describe("model protocol Token billing", () => {
         expect(modelProtocolSupportsTokenBilling("video", "volcengine-ark-video")).toBe(true);
         expect(modelProtocolSupportsTokenBilling("video", "volcengine-ark-agent-plan-video")).toBe(true);
         expect(modelProtocolSupportsTokenBilling("video", "volcengine-jimeng-video")).toBe(true);
-        expect(modelProtocolSupportsTokenBilling("video", "newapi-channel-2")).toBe(true);
+        expect(modelProtocolSupportsTokenBilling("video", "dashscope-kling-video")).toBe(true);
         expect(modelProtocolSupportsTokenBilling("video", "newapi")).toBe(true);
         expect(modelProtocolSupportsTokenBilling("video", "custom-video-protocol")).toBe(true);
         expect(modelProtocolSupportsTokenBilling("video")).toBe(true);

@@ -1,20 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
-import { restoreAgentLauncherPosition } from "../../src/lib/mtdada/agent-launcher-position";
-
-test("default phone mtdada launcher clears bottom tools and preserves dragged positions", () => {
-    for (const viewport of [
-        { width: 320, height: 568 },
-        { width: 390, height: 844 },
-        { width: 568, height: 320 },
-    ]) {
-        const position = restoreAgentLauncherPosition(null, viewport, { width: 133, height: 120 }, true);
-        expect(position.bottom).toBeGreaterThanOrEqual(100);
-        expect(viewport.height - position.bottom - 120).toBeGreaterThanOrEqual(60);
-    }
-    expect(restoreAgentLauncherPosition(JSON.stringify({ right: 40, bottom: 40 }), { width: 390, height: 844 }, { width: 133, height: 120 }, true)).toEqual({ right: 40, bottom: 40 });
-    expect(restoreAgentLauncherPosition(null, { width: 1440, height: 900 }, { width: 133, height: 120 }, true)).toEqual({ right: 20, bottom: 20 });
-});
 
 const dom = new Window({ url: "http://localhost/" });
 const originals = new Map<string, PropertyDescriptor | undefined>();
@@ -25,7 +10,6 @@ for (const [key, value] of Object.entries({ window: dom, document: dom.document,
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { useMediaQuery } = await import("../../src/hooks/use-media-query");
-const { useAgentPanelLayout } = await import("../../src/components/mtdada/use-agent-panel-layout");
 
 afterAll(() => {
     dom.happyDOM.abort();
@@ -69,39 +53,4 @@ test("breakpoint changes update mounted UI and release old subscriptions", async
         await act(() => root.unmount());
     }
     expect(listeners.get("(max-width: 320px)")?.size).toBe(0);
-});
-
-test("compact Agent follows keyboard-sized viewport and restores its full visible height", async () => {
-    Object.defineProperty(dom, "innerWidth", { configurable: true, value: 375 });
-    Object.defineProperty(dom, "innerHeight", { configurable: true, value: 812 });
-    const visual = new EventTarget();
-    const size = { height: 812, offsetTop: 0 };
-    Object.defineProperties(visual, { height: { get: () => size.height }, offsetTop: { get: () => size.offsetTop } });
-    Object.defineProperty(dom, "visualViewport", { configurable: true, value: visual });
-    function Probe() {
-        return <div style={useAgentPanelLayout().style} />;
-    }
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    try {
-        await act(() => root.render(<Probe />));
-        const panel = host.firstElementChild as HTMLElement;
-        expect(panel.style.height).toBe("804px");
-        await act(() => {
-            size.height = 320;
-            size.offsetTop = 24;
-            visual.dispatchEvent(new Event("resize"));
-        });
-        expect(panel.style.height).toBe("312px");
-        expect(panel.style.top).toBe("32px");
-        await act(() => {
-            size.height = 812;
-            size.offsetTop = 0;
-            visual.dispatchEvent(new Event("scroll"));
-        });
-        expect(panel.style.height).toBe("804px");
-        expect(panel.style.top).toBe("8px");
-    } finally {
-        await act(() => root.unmount());
-    }
 });

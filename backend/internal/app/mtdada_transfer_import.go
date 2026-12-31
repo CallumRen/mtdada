@@ -63,9 +63,9 @@ func transferState(record *model.MtdadaTransferImport) (MtdadaTransferImportStat
 	return result, nil
 }
 
-func (s *Service) PrepareMtdadaTransferImport(userID string, req MtdadaTransferImportRequest, teamID ...string) (MtdadaTransferImportStatus, error) {
+func (s *Service) PrepareMtdadaTransferImport(userID string, req MtdadaTransferImportRequest) (MtdadaTransferImportStatus, error) {
 	var result MtdadaTransferImportStatus
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return result, err
 	}
@@ -205,8 +205,8 @@ func (s *Service) PrepareMtdadaTransferImport(userID string, req MtdadaTransferI
 	return transferState(&record)
 }
 
-func (s *Service) MtdadaTransferImportStatus(userID, id string, teamID ...string) (MtdadaTransferImportStatus, error) {
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+func (s *Service) MtdadaTransferImportStatus(userID, id string) (MtdadaTransferImportStatus, error) {
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return MtdadaTransferImportStatus{}, err
 	}
@@ -218,8 +218,8 @@ func (s *Service) MtdadaTransferImportStatus(userID, id string, teamID ...string
 	return transferState(record)
 }
 
-func (s *Service) MtdadaTransferImportList(userID string, teamID ...string) ([]MtdadaTransferImportStatus, error) {
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+func (s *Service) MtdadaTransferImportList(userID string) ([]MtdadaTransferImportStatus, error) {
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return nil, err
 	}
@@ -239,9 +239,9 @@ func (s *Service) MtdadaTransferImportList(userID string, teamID ...string) ([]M
 	return result, nil
 }
 
-func (s *Service) UploadMtdadaTransferFile(userID, id, fileID string, header *multipart.FileHeader, teamID ...string) (MtdadaTransferImportStatus, error) {
+func (s *Service) UploadMtdadaTransferFile(userID, id, fileID string, header *multipart.FileHeader) (MtdadaTransferImportStatus, error) {
 	var result MtdadaTransferImportStatus
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return result, err
 	}
@@ -317,11 +317,11 @@ func (s *Service) UploadMtdadaTransferFile(userID, id, fileID string, header *mu
 	if err != nil {
 		return result, err
 	}
-	return s.MtdadaTransferImportStatus(scope.actorID, id, scope.teamID)
+	return s.MtdadaTransferImportStatus(scope.actorID, id)
 }
 
-func (s *Service) CancelMtdadaTransferImport(userID, id string, teamID ...string) (MtdadaTransferImportStatus, error) {
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+func (s *Service) CancelMtdadaTransferImport(userID, id string) (MtdadaTransferImportStatus, error) {
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return MtdadaTransferImportStatus{}, err
 	}
@@ -354,5 +354,5 @@ func (s *Service) CancelMtdadaTransferImport(userID, id string, teamID ...string
 	if err != nil {
 		return MtdadaTransferImportStatus{}, err
 	}
-	return s.MtdadaTransferImportStatus(scope.actorID, id, scope.teamID)
+	return s.MtdadaTransferImportStatus(scope.actorID, id)
 }

@@ -111,7 +111,7 @@ export function AdminUserEditModal({ user, actorId, groups, onClose, onSaved }: 
                         ]}
                     />
                 </Form.Item>
-                <Form.Item name="status" label="账号状态" extra={editingSelf ? "不能停用当前登录账号。" : "停用后会清除登录态，但保留身份、任务和积分流水。"}>
+                <Form.Item name="status" label="账号状态" extra={editingSelf ? "不能停用当前登录账号。" : "停用后会清除登录态，但保留身份和任务记录。"}>
                     <Select
                         disabled={editingSelf}
                         options={[

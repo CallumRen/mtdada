@@ -586,16 +586,15 @@ func wrapBase64(value string) string {
 
 // 邮件用途，写入 email_logs.purpose。
 const (
-	EmailPurposeRegistration      = "registration"
-	EmailPurposePasswordReset     = "password_reset"
-	EmailPurposeVerification      = "verification"
-	EmailPurposeProfileEmail      = "profile_email"
-	EmailPurposeEmailChanged      = "email_changed"
-	EmailPurposeTest              = "test"
-	EmailPurposeConsumptionReport = "consumption_report"
-	emailLogStatusSent            = "sent"
-	emailLogStatusFailed          = "failed"
-	emailLogStatusSkipped         = "skipped"
+	EmailPurposeRegistration  = "registration"
+	EmailPurposePasswordReset = "password_reset"
+	EmailPurposeVerification  = "verification"
+	EmailPurposeProfileEmail  = "profile_email"
+	EmailPurposeEmailChanged  = "email_changed"
+	EmailPurposeTest          = "test"
+	emailLogStatusSent        = "sent"
+	emailLogStatusFailed      = "failed"
+	emailLogStatusSkipped     = "skipped"
 )
 
 // EmailDelivery 描述一次投递的业务上下文，用于发送记录。
@@ -656,28 +655,6 @@ func truncateRunes(value string, limit int) string {
 		return value
 	}
 	return string(runes[:limit])
-}
-
-// SendSystemEmail 供其他业务域（如消费日报）复用平台 SMTP 配置与发送记录。
-func (s *Service) SendSystemEmail(delivery EmailDelivery) error {
-	_, setting, err := s.readEmailSetting()
-	if err != nil {
-		return err
-	}
-	if !setting.Enabled || setting.Host == "" || setting.Port < 1 || setting.FromEmail == "" {
-		return kernel.Forbidden("邮件服务未启用")
-	}
-	setting = resolveEmailSender(setting, s.host.BrandName())
-	return s.deliverEmail(setting, delivery)
-}
-
-// EmailBrandName 是邮件里显示的品牌名：发件人名称优先，其次是外观设置的品牌名。
-func (s *Service) EmailBrandName() string {
-	_, setting, err := s.readEmailSetting()
-	if err != nil {
-		return s.host.BrandName()
-	}
-	return resolveEmailSender(setting, s.host.BrandName()).FromName
 }
 
 var emailCodeLogPattern = regexp.MustCompile(`[0-9]{6}`)

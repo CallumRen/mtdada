@@ -20,7 +20,7 @@ const { App, ConfigProvider } = await import("antd");
 const { MemoryRouter, Route, Routes, useLocation } = await import("react-router");
 const { default: AdminPage } = await import("../../src/pages/admin");
 const { default: ChannelsPage } = await import("../../src/pages/admin/channels/channels-page");
-const { AGENT_CHANNELS_CHANGED } = await import("../../src/lib/agent-page-context");
+const { refreshSystemChannels } = await import("../../src/lib/user-session");
 const { suspendUserSession } = await import("../../src/lib/user-session");
 const { setActiveUserScope } = await import("../../src/lib/user-scope");
 const { http } = await import("../../src/services/api/request");
@@ -57,7 +57,7 @@ async function chooseMode(value: string) {
     await act(async () => button(".creation-model-picker").click());
 }
 
-test("渠道页仅向管理员展示只读创作模型预览，并保留服务商向导和目录刷新", async () => {
+test("渠道页仅向管理员展示只读创作模型预览，支持刷新目录", async () => {
     setActiveUserScope("catalog-admin");
     useUserStore.setState((state) => ({
         user: { id: "catalog-admin", username: "catalog-admin", displayName: "catalog-admin", role: "user", status: "active" },
@@ -80,8 +80,6 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
                 return { websites: [] };
             case "/admin/channel-models/health":
                 return { items: [] };
-            case "/admin/provider-catalog":
-                return { providers: [], tags: [] };
             case "/model-catalog":
                 catalogRequests += 1;
                 if (!catalogAvailable) throw new Error("目录暂不可用");
@@ -111,7 +109,7 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
             root.render(
                 <ConfigProvider theme={{ token: { motion: false } }}>
                     <App>
-                        <MemoryRouter initialEntries={["/admin/channels?setup=new&filter=kept"]}>
+                        <MemoryRouter initialEntries={["/admin/channels?filter=kept"]}>
                             <RouteProbe />
                             <Routes>
                                 <Route path="/admin" element={<AdminPage />}>
@@ -128,8 +126,7 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
         expect(get).not.toHaveBeenCalled();
         await act(async () => useUserStore.setState(({ user }) => ({ user: { ...user!, role: "admin" } })));
         expect(document.querySelector("[data-test-search]")?.getAttribute("data-test-search")).toBe("?filter=kept");
-        expect(document.querySelector(".pcw-root [aria-label='接入步骤']")).not.toBe(null);
-        await act(async () => button(".pcw-root .ant-modal-close").click());
+        expect(document.querySelector(".pcw-root")).toBe(null);
 
         await act(async () => previewTrigger()!.click());
         expect(preview().querySelector('[role="status"]')?.textContent).toContain("读取创作端模型失败");
@@ -184,7 +181,7 @@ test("渠道页仅向管理员展示只读创作模型预览，并保留服务�
         expect(menu().textContent).toContain("可见文本");
         expect(preview().querySelector(".admin-creation-catalog-sim")).toBe(null);
         activeModels = list.filter((entry) => entry.displayName !== "可见视频").concat(model("video", "新增视频"));
-        await act(async () => dom.dispatchEvent(new dom.Event(AGENT_CHANNELS_CHANGED)));
+        await act(async () => refreshSystemChannels({ invalidate: true }));
         await chooseMode("video");
         expect(menu().textContent).toContain("新增视频");
         expect(menu().textContent).not.toContain("可见视频");

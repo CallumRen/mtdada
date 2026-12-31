@@ -1,11 +1,5 @@
 import { expect, test } from "bun:test";
 import { useMtdadaTransferStore } from "../src/stores/mtdada/use-mtdada-transfer-store";
-import { workspaceApiPath } from "../src/lib/workspace-routes";
-
-test("团队迁移请求使用当前团队空间接口", () => {
-    expect(workspaceApiPath("/mtdada-transfers/exports", "team-one", "post")).toBe("/teams/team-one/workspace/mtdada-transfers/exports");
-    expect(workspaceApiPath("/mtdada-transfers/imports/session/commit", "team-two", "post")).toBe("/teams/team-two/workspace/mtdada-transfers/imports/session/commit");
-});
 
 test("真实导出按错误分类推荐模式，且切换必须再次确认", async () => {
     const child = Bun.spawn([process.execPath, "test", "./test/helpers/mtdada-transfer-fallback.worker.ts"], { cwd: import.meta.dir + "/..", stdout: "pipe", stderr: "pipe" });

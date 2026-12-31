@@ -158,7 +158,7 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         projectionAfterLabel: "Projection : 3 s après",
         projectionAfterDesc: "Générer l'image de 3 secondes plus tard",
         previsLabel: "Créer une scène de prévisualisation",
-        previsDesc: "Laisser l'Agent analyser l'image et la reconstruire en scène de prévisualisation 3D modifiable",
+        previsDesc: "Analyser cette image et la recréer dans une scène 3D modifiable",
         storyboardLabel: "Storyboard",
         storyboardDesc: "15 secondes et 6 plans par défaut ; crée des cases narratives continues avec notes hors champ",
         storyboardPlaceholder: "Décrivez une scène de 10 à 15 secondes. Qui agit, où et qu’est-ce qui change ? Ajoutez une fiche personnage à quatre vues ou une référence de décor pour les 4 à 8 plans.",
@@ -329,7 +329,6 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
     },
     textDetection: {
         unsupported: "Le modèle de texte actuel n'accepte pas les images. Choisissez un modèle de texte avec vision dans les paramètres",
-        price: "Environ {{credits}} crédits par exécution",
     },
     portraitTexture: {
         title: "Texture de peau",

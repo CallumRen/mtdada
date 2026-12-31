@@ -17,6 +17,7 @@ func TestInternalWorkspaceAPISurface(t *testing.T) {
 	RegisterMtdadaAPI(router.Group("/api"), &service.Service{})
 
 	unavailable := map[string]bool{
+		"POST /api/admin/request-protocols": true, "POST /api/admin/request-protocols/check": true, "POST /api/plugins": true, "PUT /api/plugins/:id/activation": true, "GET /api/plugins/status": true,
 		"POST /api/agent/quote":                                             true,
 		"POST /api/agent/analyze":                                           true,
 		"POST /api/agent/recommend":                                         true,
@@ -73,9 +74,7 @@ func TestInternalWorkspaceAPISurface(t *testing.T) {
 		"POST /api/tasks/:id/recover-media": false,
 		"GET /api/resources":                false,
 
-		"GET /api/admin/request-protocols":        false,
-		"POST /api/admin/request-protocols":       false,
-		"POST /api/admin/request-protocols/check": false,
+		"GET /api/admin/request-protocols": false,
 	}
 	for _, route := range router.Routes() {
 		key := route.Method + " " + route.Path

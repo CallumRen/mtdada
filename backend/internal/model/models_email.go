@@ -16,12 +16,3 @@ type EmailLog struct {
 	DurationMS int64     `json:"durationMs"`
 	CreatedAt  time.Time `json:"createdAt" gorm:"index"`
 }
-
-// UserNotificationSetting 保存用户邮件订阅；LastConsumptionReportDate 用条件更新保证每天最多发一次。
-type UserNotificationSetting struct {
-	UserID                    string    `json:"userId" gorm:"primaryKey;size:36"`
-	ConsumptionReportEnabled  bool      `json:"consumptionReportEnabled" gorm:"not null;default:false;index"`
-	LastConsumptionReportDate string    `json:"-" gorm:"size:10;not null;default:''"`
-	CreatedAt                 time.Time `json:"createdAt"`
-	UpdatedAt                 time.Time `json:"updatedAt"`
-}

@@ -27,15 +27,6 @@ export function normalizeQuality(quality: string) {
     return QUALITY_BASE[normalized] ? normalized : undefined;
 }
 
-/** grok2api / xAI Imagine：画布 quality 映射为 resolution（1k/2k）。 */
-export function normalizeGrokImageResolution(quality: string | undefined) {
-    const value = (quality || "").trim().toLowerCase();
-    if (!value || value === "auto") return undefined;
-    if (value === "1k" || value === "low" || value === "standard") return "1k";
-    if (value === "2k" || value === "medium" || value === "hd" || value === "high" || value === "4k") return "2k";
-    return undefined;
-}
-
 /** Map "quality + ratio" to an explicit pixel dimension like "3840x2160". */
 export function resolveSize(quality: string | undefined, ratio: string): string {
     const parsedRatio = parseImageRatio(ratio);

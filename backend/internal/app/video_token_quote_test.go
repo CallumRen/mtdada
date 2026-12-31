@@ -51,9 +51,9 @@ func TestVideoTokenChannelQuoteAgreesWithTaskBilling(t *testing.T) {
 			if err != nil {
 				t.Fatalf("resolveSystemChannelModelSelection() error = %v", err)
 			}
-			order, err := svc.taskBillingOrder("quote-user", &model.Task{ID: "video-task", Type: "mtdada_video"}, resolved)
+			order, err := svc.quoteTestTask("quote-user", &model.Task{ID: "video-task", Type: "mtdada_video"}, resolved)
 			if err != nil {
-				t.Fatalf("taskBillingOrder() error = %v", err)
+				t.Fatalf("quoteTestTask() error = %v", err)
 			}
 			if order == nil || order.PriceTierID != test.wantTier || order.OutputTokenPriceMicrocredits != test.wantPrice || order.InputTokenPriceMicrocredits != 0 || order.CachedTokenPriceMicrocredits != 0 {
 				t.Fatalf("wrong video price tier: %#v", order)

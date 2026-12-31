@@ -22,7 +22,6 @@ export const emailPurposeLabels: Record<EmailLogPurpose, string> = {
     profile_email: "更换邮箱验证码",
     email_changed: "邮箱变更通知",
     test: "测试邮件",
-    consumption_report: "消费日报",
 };
 
 const statusMeta: Record<EmailLogStatus, { label: string; tone: "success" | "error" | "neutral" }> = {
@@ -208,7 +207,7 @@ export default function EmailLogsPage() {
                     error ? (
                         <AdminTableEmpty title="记录暂时无法读取" description="请重试，当前未展示查询结果。" />
                     ) : (
-                        <AdminTableEmpty filtered={filtered} title={filtered ? "没有匹配的发送记录" : "暂无邮件发送记录"} description={filtered ? "调整筛选条件后重试。" : "用户请求验证码、找回密码或收到消费日报后，记录会出现在这里。"} />
+                        <AdminTableEmpty filtered={filtered} title={filtered ? "没有匹配的发送记录" : "暂无邮件发送记录"} description={filtered ? "调整筛选条件后重试。" : "用户请求验证码、找回密码或修改邮箱后，记录会出现在这里。"} />
                     )
                 }
                 footer={<PaginationBar alwaysShow current={page} pageSize={pageSize} total={data?.total ?? 0} onChange={(next, size) => update({ page: next, pageSize: size })} />}

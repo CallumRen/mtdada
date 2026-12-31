@@ -19,7 +19,7 @@ export function videoDepthTaskInput(options: { config: AiConfig; params: VideoDe
         nodeId,
         mode: "video" as const,
         prompt: "相对深度视频",
-        config: { ...config, model: params.model, videoModel: params.model, vquality: "", size: "", videoSeconds: String(Math.max(1, Math.ceil((source.durationMs || 1000) / 1000))), taskWorkflowProvider: "model" as const },
+        config: { ...config, model: params.model, videoModel: params.model, vquality: "", size: "", videoSeconds: String(Math.max(1, Math.ceil((source.durationMs || 1000) / 1000))) },
         referenceVideos: [source],
         signal,
         metadata: { sourceNodeId, videoEditOperation: "depth" as const },

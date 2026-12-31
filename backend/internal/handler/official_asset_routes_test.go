@@ -101,9 +101,6 @@ func setupOfficialAssetTestEnv(t *testing.T) *officialAssetTestEnv {
 	if err := db.Create(&model.OfficialAssetImport{ID: "import-seed-1", OfficialAssetID: "oa-referenced-draft", Scope: model.OfficialAssetImportScopeLibrary, OwnerID: "normal-user", AssetID: "asset-seed-1", CreatedAt: now}).Error; err != nil {
 		t.Fatalf("seed import record: %v", err)
 	}
-	if err := db.Create(&model.Project{ID: "project-1", UserID: "normal-user", Name: "测试项目", Type: "video", Status: model.ProjectStatusActive, Revision: 1, CreatedAt: now, UpdatedAt: now}).Error; err != nil {
-		t.Fatalf("seed project: %v", err)
-	}
 	svc := service.New(repository.New(db), t.TempDir())
 	router := gin.New()
 	RegisterOfficialAssetRoutes(router.Group("/api"), svc)
@@ -380,45 +377,6 @@ func TestOfficialAssetImportIdempotent(t *testing.T) {
 		t.Fatalf("repeat import must not create a second import record, count=%d", importCount)
 	}
 
-	// 导入到项目：视频素材同样可导入；重复导入不重复建链接。
-	status, envelope = env.call(t, http.MethodPost, "/api/official-assets/oa-published-video/import-to-project", map[string]any{"projectId": "project-1"}, env.userCookie)
-	if status != http.StatusOK {
-		t.Fatalf("import to project: want 200, got %d (%s)", status, envelope.Msg)
-	}
-	if err := json.Unmarshal(envelope.Data, &importResult); err != nil {
-		t.Fatalf("decode project import result: %v", err)
-	}
-	if importResult.AlreadyImported {
-		t.Fatalf("first project import: want alreadyImported=false")
-	}
-	var projectAsset struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(importResult.Asset, &projectAsset); err != nil {
-		t.Fatalf("decode project imported asset: %v", err)
-	}
-	status, envelope = env.call(t, http.MethodPost, "/api/official-assets/oa-published-video/import-to-project", map[string]any{"projectId": "project-1"}, env.userCookie)
-	if status != http.StatusOK {
-		t.Fatalf("second project import: want 200, got %d (%s)", status, envelope.Msg)
-	}
-	if err := json.Unmarshal(envelope.Data, &importResult); err != nil {
-		t.Fatalf("decode second project import result: %v", err)
-	}
-	if !importResult.AlreadyImported {
-		t.Fatalf("second project import: want alreadyImported=true")
-	}
-	var linkCount int64
-	if err := env.db.Model(&model.ProjectAssetLink{}).Where("project_id = ? AND asset_id = ?", "project-1", projectAsset.ID).Count(&linkCount).Error; err != nil {
-		t.Fatalf("count project links: %v", err)
-	}
-	if linkCount != 1 {
-		t.Fatalf("repeat project import must not create a second link, count=%d", linkCount)
-	}
-	// 不是本人项目按不存在处理。
-	status, _ = env.call(t, http.MethodPost, "/api/official-assets/oa-published-video/import-to-project", map[string]any{"projectId": "project-1"}, env.adminCookie)
-	if status != http.StatusNotFound {
-		t.Fatalf("import to another user's project: want 404, got %d", status)
-	}
 }
 
 func TestOfficialAssetUnpublishBlocksNewImport(t *testing.T) {

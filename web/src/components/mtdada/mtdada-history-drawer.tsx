@@ -1,4 +1,3 @@
-import { workspacePath } from "@/lib/workspace-routes";
 import { Drawer, Button, Input, Popconfirm } from "antd";
 import { Tooltip } from "@/components/ui/base/tooltip";
 import { useMemo, useState } from "react";
@@ -73,7 +72,7 @@ export function MtdadaHistoryDrawer({ open, onClose }: { open: boolean; onClose:
     }, [filter, keyword, timelineItems]);
 
     const openProject = (id: string) => {
-        navigate(workspacePath(`/mtdada/${id}`));
+        navigate(`/mtdada/${id}`);
         onClose();
     };
 

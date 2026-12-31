@@ -13,8 +13,6 @@ import { defaultModelCapabilityConfig, STANDARD_IMAGE_SIZE_VALUES, type ModelCap
 import { isTextWire } from "@/lib/model-protocols";
 import { imageSizeConfigWithPresets } from "@/lib/image-size-presets";
 import { useUserStore } from "@/stores/use-user-store";
-import { PLUGIN_STORE_KEY, usePluginStore } from "@/stores/use-plugin-store";
-import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { initializeRemoteUserDataSession, installRemoteUserDataAutoSync, resetRemoteUserDataSync, withRemoteUserDataSyncExclusive } from "@/services/user-data-sync";
 import { clearResourceAccessCache } from "@/services/api/resources";
 import { clearResourceBlobCache } from "@/services/resource-blob-cache";
@@ -80,7 +78,6 @@ export async function applyUserSession(payload: AuthSessionPayload, expectedSess
     useUserStore.getState().setRuntimeLimits(payload.runtimeLimits);
     useUserStore.getState().setDrawingEngine(payload.drawingEngine);
     useUserStore.getState().setFeatures(payload.features);
-    useUserStore.getState().setReferralAvailable(payload.referralAvailable);
     useUserStore.getState().setUserGroup(payload.userGroup);
     installRemoteUserDataAutoSync();
     try {
@@ -98,20 +95,17 @@ function resetUserScopedMemory() {
     useMtdadaHistoryStore.setState({ deletedProjects: [] });
     useAssetStore.setState({ assets: [], hydrated: false });
     useConfigStore.setState({ config: normalizeConfigSnapshot({ config: defaultConfig }).config });
-    usePluginStore.setState({ hydrated: false, installations: [], runtimeStatuses: {}, pluginStates: {} });
     useCreationPreferencesStore.setState({ hydrated: false, preferences: {} });
     // 全局 Agent 的开合与待投递消息属于账号会话，切换账号必须清空。
-    useGlobalAgentStore.getState().reset();
 }
 
 async function hydrateUserSessionData(payload: AuthSessionPayload, generation: number) {
     const startedAt = performance.now();
     const userId = payload.user?.id || "";
-    const [mtdada, mtdadaHistory, assets, plugins] = await Promise.allSettled([
+    const [mtdada, mtdadaHistory, assets] = await Promise.allSettled([
         localForageStorage.getItem(MTDADA_STORE_KEY),
         localForageStorage.getItem(MTDADA_HISTORY_STORE_KEY),
         localForageStorage.getItem(ASSET_STORE_KEY),
-        localForageStorage.getItem(PLUGIN_STORE_KEY),
     ]);
     if (!isCurrentSession(generation, userId)) return;
     const persistedConfig = safeScopedStorageGet(CONFIG_STORE_KEY);
@@ -121,7 +115,6 @@ async function hydrateUserSessionData(payload: AuthSessionPayload, generation: n
         useMtdadaHistoryStore.persist.rehydrate(),
         useAssetStore.persist.rehydrate(),
         useConfigStore.persist.rehydrate(),
-        usePluginStore.persist.rehydrate(),
         useCreationPreferencesStore.persist.rehydrate(),
     ]);
     if (!isCurrentSession(generation, userId)) return;
@@ -129,7 +122,6 @@ async function hydrateUserSessionData(payload: AuthSessionPayload, generation: n
     if (!hasPersistedValue(mtdada)) useMtdadaStore.setState({ projects: [] });
     if (!hasPersistedValue(mtdadaHistory)) useMtdadaHistoryStore.setState({ deletedProjects: [] });
     if (!hasPersistedValue(assets)) useAssetStore.setState({ assets: [] });
-    if (!hasPersistedValue(plugins)) usePluginStore.setState({ installations: [], runtimeStatuses: {}, pluginStates: {} });
     if (!persistedCreationPreferences) useCreationPreferencesStore.setState({ preferences: {} });
 
     if (userId) {

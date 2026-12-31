@@ -235,11 +235,9 @@ export function MtdadaConnectionCreateMenu({
     canCreateDrawing: boolean;
     getDisabledReason: (
         type: MtdadaNodeType.Image | MtdadaNodeType.Text | MtdadaNodeType.Script | MtdadaNodeType.BatchTable | MtdadaNodeType.Video | MtdadaNodeType.Audio | MtdadaNodeType.Drawing | MtdadaNodeType.Config | MtdadaNodeType.MediaConversion,
-        provider?: "runninghub",
     ) => string;
     onCreate: (
         type: MtdadaNodeType.Image | MtdadaNodeType.Text | MtdadaNodeType.Script | MtdadaNodeType.BatchTable | MtdadaNodeType.Video | MtdadaNodeType.Audio | MtdadaNodeType.Drawing | MtdadaNodeType.Config | MtdadaNodeType.MediaConversion,
-        provider?: "runninghub",
     ) => void;
     onClose: () => void;
 }) {

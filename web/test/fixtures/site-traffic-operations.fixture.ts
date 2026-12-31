@@ -33,7 +33,7 @@ export function trafficOperationsFixture(context: OperationsContext = defaultCon
             first: {
                 undeterminedVisits: 1,
                 pages: [
-                    { page: "inspirations", visits: 3, rate: 0.6 },
+                    { page: "mtdada_list", visits: 3, rate: 0.6 },
                     { page: "create", visits: 1, rate: 0.2 },
                 ],
             },
@@ -49,13 +49,13 @@ export function trafficOperationsFixture(context: OperationsContext = defaultCon
             visits: 5,
             ambiguousVisits: 1,
             rows: [
-                { from: "inspirations", to: "create", visits: 3, rate: 0.6 },
+                { from: "mtdada_list", to: "create", visits: 3, rate: 0.6 },
                 { from: "create", to: "mtdada", visits: 3, rate: 0.6 },
             ],
         },
         funnel: {
             steps: [
-                { key: "inspirations", visits: 5, possibleVisits: 5, uncertainVisits: 0, rate: 1, previousRate: null },
+                { key: "mtdada_list", visits: 5, possibleVisits: 5, uncertainVisits: 0, rate: 1, previousRate: null },
                 { key: "open_create", visits: 3, possibleVisits: 4, uncertainVisits: 1, rate: 0.6, previousRate: 0.6 },
                 { key: "create", visits: 2, possibleVisits: 3, uncertainVisits: 1, rate: 0.4, previousRate: 2 / 3 },
                 { key: "submit", visits: 1, possibleVisits: 2, uncertainVisits: 1, rate: 0.2, previousRate: 0.5 },

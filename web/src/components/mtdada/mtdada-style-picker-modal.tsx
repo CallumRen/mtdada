@@ -20,18 +20,17 @@ import { useActiveTheme } from "@/stores/mtdada/use-mtdada-theme-store";
 
 export type { MtdadaStylePreset } from "@/lib/mtdada/mtdada-style-system";
 
-// 分类按短剧制作语境组织：先看媒介，再看题材与视觉气质，避免用品牌名称代替画风。
 const PROJECT_STYLE_SCOPE = "【使用边界】本规范是全项目美术与影像风格基线，用于统一角色资产、服装材质、建筑世界观、色彩语言和成片质感；它不是某张图片或某个镜头的提示词。具体场景内容、构图、景别、机位、运镜、动作、光源位置、天气和单场情绪由剧情与分镜节点决定，不得从本规范机械复制。";
 
 const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
     {
         id: "urban-live-action",
-        title: "都市真人短剧",
+        title: "都市真人",
         category: "真人实拍",
         description: "中性城市色调、真实东亚演员与生活化服化道；统一自然光感、城市材质和克制表演，服务职场与情感题材。",
         tags: ["职场", "情感", "现实生活"],
         prompt: [
-            "【项目定位】当代中国都市真人短剧的写实轻电影风格，视觉核心是真实人物、可信生活空间和克制的精致感；全片保持统一的自然肤色、真实材质与现代城市气质，不做影楼写真、广告大片或网红滤镜。",
+            "【项目定位】当代中国都市真人的写实轻电影风格，视觉核心是真实人物、可信生活空间和克制的精致感；全片保持统一的自然肤色、真实材质与现代城市气质，不做影楼写真、广告大片或网红滤镜。",
             "【项目色彩系统】全项目色板使用权重约为 60% 中性白、雾灰、浅木和水泥色，30% 低饱和藏蓝、灰绿和驼色，10% 琥珀、酒红或项目识别色。该比例用于控制角色服装、场景美术和资产库的整体频率，不要求每个画面机械满足；肤色始终保持自然暖中性。",
             "【角色设计系统】统一采用真实东亚骨相与当代年龄感，五官、发型、体型、妆容和职业气质自然稳定；保留皮肤纹理与微表情，不使用统一网红脸、过度磨皮、夸张欧式深邃五官或跨集年龄漂移。",
             "【服饰与材质系统】按职业、收入、季节和性格建立西装、衬衫、针织、风衣及休闲装的角色衣橱，主配色服从项目色板；羊毛、棉、皮革、玻璃、金属和塑料保持真实粗糙度，固定角色的标志服饰与配饰形成可复用资产。",
@@ -41,7 +40,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止欧美人物默认脸、塑料皮肤、强烈青橙滤镜、过饱和霓虹、廉价棚拍、错误中文、建筑地域漂移、服饰随机换色和同一资产在不同节点中改变材质。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/urban-live-action.jpg",
+        imageUrl: "/canvas-styles/urban-live-action.jpg",
     },
     {
         id: "period-live-action",
@@ -50,7 +49,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "先锁定单一历史时期，再统一人物妆发、服装制度、器物与建筑；用低饱和东方色和材质细节建立时代可信度。",
         tags: ["古装", "民国", "历史"],
         prompt: [
-            "【项目定位】历史题材真人短剧的写实东方美学。项目启动时必须依据小说从古代王朝、民国或其他年代中锁定一个明确时代子类型，并形成唯一的时代考据基线；全项目人物制度、服化道、器物和建筑只遵循该基线。",
+            "【项目定位】历史题材真人的写实东方美学。项目启动时必须依据小说从古代王朝、民国或其他年代中锁定一个明确时代子类型，并形成唯一的时代考据基线；全项目人物制度、服化道、器物和建筑只遵循该基线。",
             "【项目色彩系统】全项目色板使用权重约为 55% 米白、黛灰、木褐和土黄，30% 靛青、竹青、暗红和月白，15% 朱砂、鎏金、翡翠或项目身份色。该比例控制服装阵营、建筑材质和道具资产的整体分布；阶层差异通过色彩纯度、织物等级和金属用量表达。",
             "【角色设计系统】统一采用真实东亚骨相、符合时代的妆容与发式，并按年龄、身份、礼制和劳动状态建立差异；角色的冠发、发髻、胡须、伤痕、体态与身份标记固定，不使用现代偶像妆或与时代无关的审美模板。",
             "【服饰与材质系统】古代子类型按襟形、袖型、腰带、冠帽、鞋履和纹样建立制度；民国子类型按旗袍、长衫、学生装、军装和西装建立阶层。丝、麻、纱、锦、皮革、木、玉和金属使用统一材质库，兵器、首饰与器物必须归属明确年代。",
@@ -60,7 +59,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止朝代混搭、现代拉链与家具、廉价化纤反光、塑料饰品、日式鸟居、欧洲城堡、现代偶像妆、随机花瓣滤镜和未经过时代归属的武器器物。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/period-live-action.jpg",
+        imageUrl: "/canvas-styles/period-live-action.jpg",
     },
     {
         id: "suspense-noir",
@@ -69,7 +68,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "蓝黑低照度基底配少量危险色，统一城市夜景材质、实景光感与心理压迫气质，服务线索和反转题材。",
         tags: ["悬疑", "犯罪", "反转"],
         prompt: [
-            "【项目定位】现代中国悬疑犯罪真人短剧的写实暗调体系，以低照度、真实城市纹理和心理压迫作为全片视觉母题；风格服务于信息隐藏与揭示，但任何场景都必须保持人物、环境和关键叙事信息可读。",
+            "【项目定位】现代中国悬疑犯罪真人的写实暗调体系，以低照度、真实城市纹理和心理压迫作为全片视觉母题；风格服务于信息隐藏与揭示，但任何场景都必须保持人物、环境和关键叙事信息可读。",
             "【项目色彩系统】全项目色板使用权重约为 65% 蓝黑、炭灰和冷水泥色，25% 青绿荧光、脏黄钠灯和冷白屏幕色，10% 暗红、洋红或项目危险色。强调色只承担危险、权力或关键线索的视觉职责，不扩散成全片霓虹效果。",
             "【角色设计系统】统一采用真实东亚人物与自然年龄状态，允许疲惫、细纹、胡茬、伤痕和职业压力留下痕迹；角色脸型、发型、伤痕与精神状态有版本记录，反派通过行为和身份系统塑造，不使用夸张脸谱妆。",
             "【服饰与材质系统】建立深色哑光外套、制服、便装和职业服饰库，通过剪裁、磨损和材质区分身份；证件、通讯设备、档案、监控设备和关键道具使用统一设计语言，避免高反光材质破坏暗调体系。",
@@ -79,7 +78,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止黑成不可读、赛博朋克灯海、无来源轮廓光、过量烟雾、反派脸谱化、血浆猎奇、错误警务与城市标识、同一地点地域漂移和关键资产随机变形。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/suspense-noir.jpg",
+        imageUrl: "/canvas-styles/suspense-noir.jpg",
     },
     {
         id: "chinese-2d",
@@ -98,7 +97,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止 3D 塑料质感、手办摄影、欧美漫画肌肉模板、幼态大眼、角色随机换脸换发型、服饰纹样漂移、背景风格跳变、法术颜色失控和画面文字水印。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/chinese-2d.jpg",
+        imageUrl: "/canvas-styles/chinese-2d.jpg",
     },
     {
         id: "ink-narrative",
@@ -117,16 +116,16 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止西式水彩插画、随机泼墨、全屏脏灰、角色五官消失、每个资产笔触风格不同、建筑结构融化、彩色过多、廉价纸纹滤镜和随机生成文字印章。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/ink-narrative.jpg",
+        imageUrl: "/canvas-styles/ink-narrative.jpg",
     },
     {
         id: "three-d-cartoon",
-        title: "3D 卡通短剧",
+        title: "3D 卡通",
         category: "三维动画",
         description: "轮廓鲜明的风格化三维人物、柔和材质与明快配色；用可读表情、夸张节奏和稳定资产支撑喜剧、亲子与治愈内容。",
         tags: ["3D", "喜剧", "治愈"],
         prompt: [
-            "【项目定位】面向喜剧、亲子与治愈内容的风格化 3D 卡通短剧体系，统一采用简洁造型、清晰剪影、半哑光材质、柔和次表面散射和可读表情；保持动画片质感，不进入廉价塑料玩具或超写实恐怖谷。",
+            "【项目定位】面向喜剧、亲子与治愈内容的风格化 3D 卡通风格，统一采用简洁造型、清晰剪影、半哑光材质、柔和次表面散射和可读表情；保持动画片质感，不进入廉价塑料玩具或超写实恐怖谷。",
             "【项目色彩系统】全项目色板使用权重约为 50% 暖白、浅木、柔灰和天空色，35% 高识别度角色主色，15% 黄色、珊瑚红、薄荷绿等项目点睛色。颜色按角色、地点和功能分配，始终保证角色资产与环境资产有稳定明度区分。",
             "【角色设计系统】成人统一约 5 至 6 头身，儿童约 3.5 至 4.5 头身，头手可适度夸张但关节结构合理；通过眼鼻嘴比例、发型、体型和剪影建立差异，所有角色共用同一造型语言与表情夸张尺度。",
             "【服饰与材质系统】服装款式与纹样简化为可复用大色块，棉布、针织、牛仔、皮革和金属通过统一粗糙度范围区分；道具采用适度圆润边缘和清晰功能造型，保持同一世界中的比例、材质与细节密度一致。",
@@ -136,7 +135,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止塑料公仔反光、僵硬 T Pose、所有角色同脸、过大玻璃眼、毛孔级写实皮肤、随机改变头身、背景贴图模糊、穿模、漂浮道具和不属于同一美术体系的写实资产。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/three-d-cartoon.jpg",
+        imageUrl: "/canvas-styles/three-d-cartoon.jpg",
     },
     {
         id: "fantasy-3d",
@@ -145,7 +144,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "半写实东方人物、可信中式建筑与分层材质构成玄幻世界；法术色受阵营约束，体积光和特效只强化动作与叙事重点。",
         tags: ["玄幻", "法术", "宏大场景"],
         prompt: [
-            "【项目定位】东方玄幻题材的半写实 3D 动画短剧体系，统一采用东方角色设计、电影级 PBR 材质、中式幻想建筑和分级法术视觉语言；项目奇观建立在中国美术与建筑逻辑上，不套用西方魔幻世界模板。",
+            "【项目定位】东方玄幻题材的半写实 3D 动画风格，统一采用东方角色设计、电影级 PBR 材质、中式幻想建筑和分级法术视觉语言；项目奇观建立在中国美术与建筑逻辑上，不套用西方魔幻世界模板。",
             "【项目色彩系统】全项目色板使用权重约为 55% 黛青、墨黑、冷灰、古铜和云雾白，30% 朱红、靛蓝、青玉、暗金等阵营色，15% 单一高亮能量色。该比例用于宗门、角色、建筑和法术资产的整体规划；每个阵营与角色的能量色具有唯一职责。",
             "【角色设计系统】成年角色统一采用约 7.5 至 8 头身、真实东方骨相与适度理想化五官，皮肤、发丝和眼神遵循同一半写实渲染标准；发冠、发束、身高、体型和身份符号固定，力量等级通过服饰层级与能量规则表达。",
             "【服饰与材质系统】袍服、劲装、甲胄、披风、宗门纹样、发冠与法器构成阵营化资产库；丝绸、锦缎、皮革、金属、玉石和木材使用统一 PBR 标准与粗糙度范围，武器、吊坠和衣层具有稳定结构。",
@@ -155,7 +154,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止欧洲城堡、默认精灵脸、西式板甲混搭、塑料材质、彩虹粒子、全屏过曝特效、法术体系随机变化、角色无因换装换武器和建筑资产跨文化漂移。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/fantasy-3d.jpg",
+        imageUrl: "/canvas-styles/fantasy-3d.jpg",
     },
     {
         id: "future-tech",
@@ -164,7 +163,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "洁净白灰空间、精密工业结构与克制冷光构成可信近未来；科技来自功能与材质，不依赖满屏霓虹和悬浮界面。",
         tags: ["科技", "近未来", "硬科幻"],
         prompt: [
-            "【项目定位】近未来中国科技题材的写实硬科幻短剧体系，以可推演的技术、清晰功能结构和克制先进感为核心；世界比当下领先约十至三十年，所有设备、服装和空间都必须能解释用途，不使用空泛的科幻装饰。",
+            "【项目定位】近未来中国科技题材的写实硬科幻风格，以可推演的技术、清晰功能结构和克制先进感为核心；世界比当下领先约十至三十年，所有设备、服装和空间都必须能解释用途，不使用空泛的科幻装饰。",
             "【项目色彩系统】全项目色板使用权重约为 65% 冷白、浅灰、钛金属和透明材质，25% 石墨黑、深海蓝和低饱和工业色，10% 青绿或电蓝状态指示色。高亮色只用于设备状态、权限和风险提示，不扩散为环境染色。",
             "【角色设计系统】角色保持真实东亚骨相、自然年龄与职业可信度，通过精确剪裁、功能装备和身份识别细节区分科研、工程、医疗、安保与管理角色；义体或可穿戴设备必须符合人体结构并具有明确功能。",
             "【服饰与材质系统】建立模块化工作服、防护服、通勤装和轻型外骨骼体系，统一使用哑光技术织物、钛合金、陶瓷、透明聚合物和精密玻璃；接缝、扣具、传感器与磨损位置必须符合使用逻辑。",
@@ -174,7 +173,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止无功能全息屏、满屏蓝色 HUD、随机发光线、霓虹城市套壳、塑料太空服、错误机械结构、设备尺寸漂移、英文乱码和把未来科技等同于赛博朋克。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/future-tech.jpg",
+        imageUrl: "/canvas-styles/future-tech.jpg",
     },
     {
         id: "cyberpunk-neon",
@@ -183,7 +182,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "高密度亚洲夜城、潮湿旧材质与受控霓虹形成技术失衡的近未来；人物身份由义体、阶层服装和企业色区分。",
         tags: ["赛博朋克", "霓虹", "都市夜景"],
         prompt: [
-            "【项目定位】亚洲高密度都市中的赛博朋克短剧体系，视觉核心是先进技术与老旧城市并存、企业秩序与街头生活碰撞；霓虹只作为商业、交通与身份系统的一部分，世界必须保留真实生活痕迹。",
+            "【项目定位】亚洲高密度都市中的赛博朋克风格，视觉核心是先进技术与老旧城市并存、企业秩序与街头生活碰撞；霓虹只作为商业、交通与身份系统的一部分，世界必须保留真实生活痕迹。",
             "【项目色彩系统】全项目色板使用权重约为 55% 沥青黑、旧水泥、潮湿金属和烟灰，30% 冷青、脏黄与屏幕白，15% 洋红、警戒红或企业识别色。每种高亮色绑定阵营或功能，避免无差别彩虹霓虹。",
             "【角色设计系统】角色采用真实东亚骨相和明确阶层差异，义眼、接口、义肢与皮下设备遵循统一技术代际；街头角色、企业雇员和执法人员通过剪影、改装程度、磨损与身份标记区分。",
             "【服饰与材质系统】建立机能夹克、防水层、企业制服、旧式工装和改装配件库，统一使用磨损尼龙、橡胶、旧皮革、氧化金属、透明塑料和低亮度电子元件；服装必须可活动、可收纳并符合天气。",
@@ -193,7 +192,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止纯装饰霓虹、所有角色都装义体、无来源彩色轮廓光、日文城市替代中国语境、英文乱码、全屏雨雾、过曝招牌、随机机械纹身和未来设备无功能逻辑。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/cyberpunk-neon.jpg",
+        imageUrl: "/canvas-styles/cyberpunk-neon.jpg",
     },
     {
         id: "retro-hong-kong",
@@ -202,7 +201,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "八九十年代华语都市的胶片色、密集街区与生活化服饰；用钨丝暖光、青绿阴影和真实时代器物建立怀旧感。",
         tags: ["港风", "胶片", "年代都市"],
         prompt: [
-            "【项目定位】八十至九十年代华语都市题材的复古港风短剧体系，以真实时代生活、紧凑街区和胶片摄影质感为核心；怀旧来自服化道、空间和人物状态，不靠泛黄滤镜或明星仿妆。",
+            "【项目定位】八十至九十年代华语都市题材的复古港风风格，以真实时代生活、紧凑街区和胶片摄影质感为核心；怀旧来自服化道、空间和人物状态，不靠泛黄滤镜或明星仿妆。",
             "【项目色彩系统】全项目色板使用权重约为 50% 奶油白、旧墙灰、墨绿和木褐，35% 钨丝暖黄、青绿色阴影、牛仔蓝与暗红，15% 招牌红、出租车色或角色识别色。色彩保持胶片宽容度和自然肤色。",
             "【角色设计系统】统一采用真实东亚骨相与明确时代发型、妆容和体态，按职业与阶层建立差异；角色通过眉形、卷发、短发、眼镜、手表与稳定服装剪影识别，不照搬具体明星面孔。",
             "【服饰与材质系统】建立宽肩西装、衬衫、针织、牛仔、风衣、连衣裙和工装衣橱，使用真实棉、羊毛、皮革、涤纶和金属配件；版型、花纹、纽扣、鞋履与随身物件锁定明确年代。",
@@ -212,7 +211,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止一键泛黄滤镜、现代手机与车辆、错误年代品牌、过量霓虹、日系昭和混用、具体明星换脸、影楼旗袍写真、干净到失真的街景和随机繁体乱码。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/retro-hong-kong.jpg",
+        imageUrl: "/canvas-styles/retro-hong-kong.jpg",
     },
     {
         id: "clay-stop-motion",
@@ -221,7 +220,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "保留手塑痕迹的黏土角色、微缩布景与逐帧动作；统一模型比例、材料颗粒和灯光尺度，形成温暖可触的手工世界。",
         tags: ["黏土", "定格", "手工质感"],
         prompt: [
-            "【项目定位】以手工黏土角色和微缩布景制作的定格动画短剧体系，视觉核心是可触摸的材料、真实模型尺度与逐帧表演；全项目保留适度手塑痕迹，不伪装成光滑三维动画。",
+            "【项目定位】以手工黏土角色和微缩布景制作的定格动画风格，视觉核心是可触摸的材料、真实模型尺度与逐帧表演；全项目保留适度手塑痕迹，不伪装成光滑三维动画。",
             "【项目色彩系统】全项目色板使用权重约为 55% 陶土、米白、旧木和纸张原色，30% 角色主色与场景功能色，15% 珊瑚红、芥末黄、湖蓝或项目点睛色。颜色带有实体颜料的轻微不均匀感。",
             "【角色设计系统】角色采用统一头身、眼球、嘴型替换与骨架关节规则，通过鼻形、发型、体型和服装剪影区分；指纹、接缝与替换口型可适度保留，但正侧背结构必须一致且可制作。",
             "【服饰与材质系统】衣物使用薄黏土、布料、毛线、纸张与细金属件组合，木、石、玻璃和食物以微缩材料模拟；每种材质保持可辨的颗粒、厚度与手工边缘，避免统一塑料表面。",
@@ -231,7 +230,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止光滑 CGI、塑料玩具反光、真实人类皮肤、模型比例漂移、关节凭空变形、材质尺度错误、过度景深虚化、随机指纹污渍和布景看似无限真实空间。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/clay-stop-motion.jpg",
+        imageUrl: "/canvas-styles/clay-stop-motion.jpg",
     },
     {
         id: "black-white-noir",
@@ -240,7 +239,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "以黑白灰阶、硬朗光影和克制表演建立无对白也可读的戏剧性；时代质感来自构图、材质与表演，不靠复古滤镜。",
         tags: ["黑白", "默片", "电影感"],
         prompt: [
-            "【项目定位】以黑白电影和默片叙事为核心的风格化实拍短剧体系，强调轮廓、构图、肢体表演和视觉隐喻；可有少量时代道具，但不把项目固定为某一历史年代。",
+            "【项目定位】以黑白电影和默片叙事为核心的风格化实拍风格，强调轮廓、构图、肢体表演和视觉隐喻；可有少量时代道具，但不把项目固定为某一历史年代。",
             "【项目色彩系统】全项目使用黑、白和五级中性灰作为主色，允许极少量单色强调作为叙事线索；明暗关系优先服务人物层次与信息可读性，禁止把画面压成一团黑或过度漂白。",
             "【角色设计系统】角色保持真实东亚骨相与明确剪影，妆发和年龄感自然稳定；人物通过帽檐、领型、姿态、手势和光影落点区分，正侧背设定必须在灰阶中仍然清楚。",
             "【服饰与材质系统】服装按角色身份建立黑白灰明度差、纹理密度和轮廓结构，使用羊毛、棉、皮革、金属与玻璃的真实反差；图案不依赖颜色，必须通过材质和明度可辨。",
@@ -250,7 +249,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止随意套用棕色复古滤镜、画面全黑、现代彩色屏幕抢戏、过度烟雾、夸张舞台妆、无意义鱼眼变形、角色剪影混淆和字幕水印。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/black-white-noir.jpg",
+        imageUrl: "/canvas-styles/black-white-noir.jpg",
     },
     {
         id: "space-opera",
@@ -269,7 +268,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止现实宇航服直接套用、星球大小失真、所有阵营同一颜色、无功能 HUD、魔法与科技规则混杂、舰船结构穿透、角色装备随机变化和版权品牌标识。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/space-opera.jpg",
+        imageUrl: "/canvas-styles/space-opera.jpg",
     },
     {
         id: "comic-pop",
@@ -288,7 +287,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止写实照片与漫画角色混用、线条粗细随机、所有画面满屏速度线、复杂背景压住人物、拟声文字乱码、角色换脸、四肢结构错误和过度血腥猎奇。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/comic-pop.jpg",
+        imageUrl: "/canvas-styles/comic-pop.jpg",
     },
     {
         id: "storybook-fantasy",
@@ -307,7 +306,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止塑料 3D、泛滥柔焦、角色同脸、过度糖果色、阴影方向漂移、复杂文字水印、细节密度失控、随机改发型和把儿童角色做成恐怖谷。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/storybook-fantasy.jpg",
+        imageUrl: "/canvas-styles/storybook-fantasy.jpg",
     },
     {
         id: "surreal-dream",
@@ -316,7 +315,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "现实材质与不可能空间并置，以镜像、尺度错位和雾化光线表达梦境；所有超现实变化服务角色心理和叙事线索。",
         tags: ["梦境", "超现实", "心理"],
         prompt: [
-            "【项目定位】以现实人物进入不可能空间为核心的超现实梦境短剧体系，梦境不是随机奇观，而是由人物记忆、欲望、恐惧和选择构成的可追踪视觉系统；现实段落与梦境段落必须有明确差异和回返规则。",
+            "【项目定位】以现实人物进入不可能空间为核心的超现实梦境风格，梦境不是随机奇观，而是由人物记忆、欲望、恐惧和选择构成的可追踪视觉系统；现实段落与梦境段落必须有明确差异和回返规则。",
             "【项目色彩系统】现实段落使用自然中性灰与低饱和环境色，梦境段落使用 35% 雾白、浅金、冷青和暗紫，15% 固定象征色承载角色心理线索；同一象征色不能在不同角色间随意换义。",
             "【角色设计系统】角色保持真实东亚骨相、年龄与身体比例，梦境只允许在发型、服装、尺度、影子或局部材质上做有规则的变形；正侧背结构必须仍能确认是同一角色。",
             "【服饰与材质系统】现实服装遵循生活逻辑，梦境服装可以通过重复、倒置、透明、过大或过小表达心理，但面料、纽扣、鞋履和标志物件需要保持可追踪变体。",
@@ -326,7 +325,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止无因由的随机变形、全屏烟雾、过度镜面、所有空间都漂浮、梦境与现实没有区别、角色五官融化、符号含义漂移和用噪点掩盖生成错误。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/surreal-dream.jpg",
+        imageUrl: "/canvas-styles/surreal-dream.jpg",
     },
     {
         id: "nature-healing",
@@ -335,7 +334,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "真实自然光、植物与手作生活构成松弛的在地质感；以季节、声音和微小行动表达疗愈，不做广告式空镜。",
         tags: ["疗愈", "自然", "慢生活"],
         prompt: [
-            "【项目定位】面向家庭关系、返乡、成长与情绪修复的自然疗愈真人短剧体系，核心是人物在具体自然环境中的生活行动和关系变化；自然不是装饰背景，而是参与叙事的真实空间。",
+            "【项目定位】面向家庭关系、返乡、成长与情绪修复的自然疗愈真人风格，核心是人物在具体自然环境中的生活行动和关系变化；自然不是装饰背景，而是参与叙事的真实空间。",
             "【项目色彩系统】全项目色板使用权重约为 55% 叶绿、苔藓绿、土色和米白，30% 木材、石头、天空与季节环境色，15% 赭红、芥末黄或人物识别色；保持自然白平衡和季节连续性。",
             "【角色设计系统】角色采用真实东亚面孔、自然年龄与生活状态，保留晒痕、发丝、体态和劳动痕迹；通过衣着层次、动作习惯、发型与随身物件建立差异，不使用商业广告式精致人物。",
             "【服饰与材质系统】建立棉麻、针织、旧牛仔、雨具、工作服、帆布鞋与草帽衣橱，材质保留褶皱、泥土、汗水和使用痕迹；固定角色的外套、包和手作物件形成识别资产。",
@@ -345,7 +344,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止商业民宿广告感、过度航拍、饱和滤镜、欧美乡村替代中国在地生活、干净无人的自然空间、人物永远精致、随机换季和把疗愈做成空洞慢镜头。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/nature-healing.jpg",
+        imageUrl: "/canvas-styles/nature-healing.jpg",
     },
     {
         id: "real-life-documentary",
@@ -354,7 +353,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
         description: "自然灰土色、真实东亚普通人与中国在地生活空间；保留环境痕迹和观察式影像气质，让家庭与社会议题更可信。",
         tags: ["家庭", "成长", "纪实"],
         prompt: [
-            "【项目定位】家庭、成长与社会议题的现实生活纪实短剧体系，接近观察式剧情纪录片：真实东亚普通人、真实中国在地空间、自然曝光和适度不完美；全片追求生活证据与人物关系的可信度，不追求广告级精致。",
+            "【项目定位】家庭、成长与社会议题的现实生活纪实风格，接近观察式剧情纪录片：真实东亚普通人、真实中国在地空间、自然曝光和适度不完美；全片追求生活证据与人物关系的可信度，不追求广告级精致。",
             "【项目色彩系统】全项目色板使用权重约为 70% 自然灰、米白、旧木、土色和水泥色，20% 当地墙面、家具、植物与公共设施的环境色，10% 衣物、生活用品或项目识别色。色板允许随季节与地区变化，但始终保持低饱和、自然白平衡和在地真实感。",
             "【角色设计系统】选择具有真实年龄、体型、家庭关系和职业痕迹的东亚人物，保留皱纹、晒痕、眼袋、发丝与生活状态；妆发接近日常，家人之间保持可信相似性，不使用网红脸、统一精致妆和不符合生活条件的造型。",
             "【服饰与材质系统】按季节、职业和经济条件建立家居服、工装、校服、普通衬衫、羽绒服与布鞋等衣橱，保留褶皱、磨损和反复使用痕迹；生活用品采用真实品牌中性化设计与合理使用年限，不做崭新陈列品。",
@@ -364,7 +363,7 @@ const legacyMtdadaStylePresets: MtdadaStylePreset[] = [
             "【全局禁用】禁止商业广告布光、过度磨皮、精致样板房、欧美都市替代中国在地空间、强烈电影滤镜、摆拍式苦难、统一网红脸、无生活痕迹的道具和把纪实误做成低清脏画面。",
             PROJECT_STYLE_SCOPE,
         ].join("\n"),
-        imageUrl: "/short-drama-styles/real-life.jpg",
+        imageUrl: "/canvas-styles/real-life.jpg",
     },
 ];
 
@@ -411,7 +410,7 @@ export function resolveProjectMtdadaStyle(presetId?: string, profileJson?: strin
         description: profile.description,
         tags: [...profile.tags],
         prompt: profile.prompt,
-        imageUrl: profile.coverUrl || preset?.imageUrl || "/short-drama-styles/real-life.jpg",
+        imageUrl: profile.coverUrl || preset?.imageUrl || "/canvas-styles/real-life.jpg",
         selection: preset?.selection,
         profile,
     };
@@ -658,7 +657,7 @@ function EmptyStyleCenter({ tab, loading, failed, color, onCreate, onBrowse }: {
 export function userStylePreset(entity: UserStyleProfile): MtdadaStylePreset | null {
     const profile = parseStyleProfile(entity.profileJson);
     if (!profile) return null;
-    return { id: profile.presetId, title: profile.title, category: "我的风格", description: profile.description, tags: [...profile.tags], prompt: profile.prompt, imageUrl: profile.coverUrl || entity.coverUrl || "/short-drama-styles/real-life.jpg", profile };
+    return { id: profile.presetId, title: profile.title, category: "我的风格", description: profile.description, tags: [...profile.tags], prompt: profile.prompt, imageUrl: profile.coverUrl || entity.coverUrl || "/canvas-styles/real-life.jpg", profile };
 }
 
 function blankUserStyle(): StyleProfileSnapshot {

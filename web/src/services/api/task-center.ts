@@ -1,6 +1,5 @@
 import { generationErrorMessage } from "@/lib/generation-error";
 import { isMissingVideoResult } from "@/lib/creation-message-recovery";
-import { workspaceApiPath, workspaceTeamId } from "@/lib/workspace-routes";
 import { createClientUUID } from "@/lib/client-id";
 import { http, apiBaseURL, type BackendEnvelope } from "@/services/api/request";
 import { consumeTaskTextStream, createTaskTextStreamParser, type TaskTextStreamEvent } from "@/services/api/task-text-stream";
@@ -11,7 +10,6 @@ import { assertCurrentUserSession, captureUserSession, getActiveUserScope } from
 export type { BackendEnvelope } from "@/services/api/request";
 
 export type TaskStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
-export type TaskBillingStatus = "reserved" | "running" | "settled" | "refunded" | "uncertain";
 export type ProviderCancelStatus = "requested" | "confirmed" | "uncertain";
 export type GenerationTaskResultState = "NOT_AVAILABLE" | "PENDING_MATERIALIZATION" | "MATERIALIZING" | "READY" | "FAILED_RETRYABLE" | "FAILED_PERMANENT";
 export type GenerationTaskOutput = {
@@ -61,17 +59,6 @@ export type GenerationTask = {
     completedAt?: string;
     createdAt: string;
     updatedAt: string;
-    /** 计费摘要：冻结额与实收分列，只有已结算订单才有 chargedMicrocredits。 */
-    billing?: {
-        /** 下单时的冻结额（预授权），不是实际扣费；与 reservedMicrocredits 相同。 */
-        amountMicrocredits: number;
-        reservedMicrocredits: number;
-        /** 已结算（settled）时的实收，已扣除差额退回；其余状态不返回。 */
-        chargedMicrocredits?: number;
-        /** 已退回金额：结算时的差额退回，或失败后整笔退回。 */
-        refundedMicrocredits: number;
-        status: TaskBillingStatus;
-    };
     clientContext?: {
         assetTitle?: string;
         conversationId?: string;
@@ -96,7 +83,6 @@ export type ProviderTaskQueryResult = {
     task: GenerationTask;
     providerStatus: string;
     recovered: boolean;
-    billingSettled: boolean;
 };
 
 export type TaskTextDelta = {
@@ -135,7 +121,6 @@ export type TaskLog = {
 
 export type CreateTaskInput = {
     idempotencyKey?: string;
-    maxChargeMicrocredits?: number;
     projectId?: string;
     type?: string;
     operation?: string;
@@ -146,22 +131,10 @@ export type CreateTaskInput = {
     input?: Record<string, unknown>;
 };
 export async function createGenerationTask(input: CreateTaskInput) {
-    if (workspaceTeamId) {
-        if (input.type !== "mtdada_text" || input.operation !== "text" || input.input?.mode !== "text") throw new Error("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
-        const session = captureUserSession();
-        const quote = await http.post<{ maxChargeMicrocredits: number }>("/tasks/quote", input);
-        assertCurrentUserSession(session);
-        if (!Number.isSafeInteger(quote.maxChargeMicrocredits) || quote.maxChargeMicrocredits < 0) throw new Error("未取得有效的积分报价");
-        if (!window.confirm(`本次生成将从你的团队额度中扣除最多 ${quote.maxChargeMicrocredits / 1_000_000} 积分，继续生成？`)) throw new DOMException("已取消生成", "AbortError");
-        const metadata = input.input?.metadata as { clientOperationId?: string; messageId?: string } | undefined;
-        input = { ...input, maxChargeMicrocredits: quote.maxChargeMicrocredits, idempotencyKey: input.idempotencyKey || metadata?.clientOperationId || metadata?.messageId || createClientUUID() };
-    }
     return http.post<GenerationTask>("/tasks", input).then((task) => {
         recordDiagnosticEvent({ level: "info", category: "task", message: "任务已创建", taskId: task.id, projectId: task.projectId });
         observeGenerationTaskStatus(task);
         notifyMtdadaTaskCreated(task);
-        // 创建任务时积分已被预占，不能等任务结束后才刷新可用余额。
-        window.dispatchEvent(new CustomEvent("wallet:updated"));
         return task;
     });
 }
@@ -367,17 +340,14 @@ export function queryTaskTextReplay(id: string, after = 0) {
 }
 
 export function retryGenerationTask(id: string) {
-    // 重试会在服务端预占/结算积分，与 cancel 对齐派发钱包事件，顶栏余额才不会停留在旧值。
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/retry`).then((task) => {
         const observed = observedTask(task);
-        window.dispatchEvent(new CustomEvent("wallet:updated"));
         return observed;
     });
 }
 
 export function recoverGenerationTaskMedia(id: string) {
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/recover-media`).then((task) => {
-        window.dispatchEvent(new CustomEvent("wallet:updated"));
         return task;
     });
 }
@@ -386,7 +356,6 @@ export function cancelGenerationTask(id: string) {
     return http.post<GenerationTask>(`/tasks/${encodeURIComponent(id)}/cancel`).then((task) => {
         observeGenerationTaskStatus(task);
         window.dispatchEvent(new CustomEvent("mtdada:task-cancelled", { detail: { task } }));
-        window.dispatchEvent(new CustomEvent("wallet:updated"));
         return task;
     });
 }
@@ -399,7 +368,6 @@ export async function queryFailedVideoProviderTask(id: string, options?: { signa
     const result = await http.post<ProviderTaskQueryResult>(`/tasks/${encodeURIComponent(id)}/query-provider`, undefined, { signal: options?.signal, timeout: 120_000 });
     if (result.recovered) {
         observedTask(result.task);
-        window.dispatchEvent(new CustomEvent("wallet:updated"));
     }
     return result;
 }
@@ -494,7 +462,6 @@ function terminalTaskError(task: GenerationTask) {
 }
 
 export type WaitForGenerationTaskOptions = {
-    textEventsSource?: "task" | "agent";
     signal?: AbortSignal;
     intervalMs?: number;
     timeoutMs?: number;
@@ -533,11 +500,9 @@ export async function waitForGenerationTask(id: string, options?: WaitForGenerat
                 continue;
             }
             if (task.status === "succeeded") {
-                window.dispatchEvent(new CustomEvent("wallet:updated"));
                 return task;
             }
             if (task.status === "failed" || task.status === "cancelled") {
-                window.dispatchEvent(new CustomEvent("wallet:updated"));
                 throw terminalTaskError(task);
             }
             await delay(intervalMs, options?.signal);
@@ -561,7 +526,7 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
     let lastEventId = 0;
     // Agent subscriptions replay from cursor 0; an existing draft must not be
     // prepended to the same persisted deltas when reopening a conversation.
-    let fullText = options.textEventsSource === "agent" ? "" : lastTask?.textDraft || "";
+    let fullText = lastTask?.textDraft || "";
     let lastStreamError: unknown;
     if (!lastTask) {
         lastTask = await queryGenerationTask(id, { signal: options.signal });
@@ -575,8 +540,8 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
         try {
             const base = String(apiBaseURL).replace(/\/+$/, "");
             const cursor = lastEventId > 0 ? `?after=${encodeURIComponent(String(lastEventId))}` : "";
-            const path = options.textEventsSource === "agent" ? `/agent/runs/${encodeURIComponent(id)}/events` : `/tasks/${encodeURIComponent(id)}/text-events`;
-            const response = await fetch(`${base}${workspaceApiPath(path)}${cursor}`, {
+            const path = `/tasks/${encodeURIComponent(id)}/text-events`;
+            const response = await fetch(`${base}${path}${cursor}`, {
                 headers: { Accept: "text/event-stream", "X-Mtdada-Expected-User": session.userId },
                 credentials: "include",
                 signal: options.signal,
@@ -646,7 +611,6 @@ async function waitForGenerationTaskTextEvents(id: string, options: WaitForGener
             if (terminalReceived) {
                 const completed = await queryGenerationTask(id, { signal: options.signal });
                 options.onTaskUpdate?.(completed);
-                window.dispatchEvent(new CustomEvent("wallet:updated"));
                 if (completed.status === "succeeded") return completed;
                 if (completed.status === "failed" || completed.status === "cancelled") throw terminalTaskError(completed);
             }

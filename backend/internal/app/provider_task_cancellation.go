@@ -23,8 +23,6 @@ const (
 
 type providerCancellationOutcome string
 
-type geminiOperation map[string]any
-
 const (
 	providerCancellationPending   providerCancellationOutcome = "pending"
 	providerCancellationConfirmed providerCancellationOutcome = "confirmed"
@@ -195,7 +193,7 @@ func (s *Service) providerCancellationInput(task *model.Task) (mtdadaGenerationI
 }
 
 func supportsProviderCancellation(interfaceType string) bool {
-	return interfaceType == string(model.ChannelInterfaceGeminiVeo) || model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(interfaceType))
+	return model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(interfaceType))
 }
 
 // supportsProviderCancellation 在手写协议之外，也接受分离式回查且声明了 cancel 的声明式插件：
@@ -264,9 +262,6 @@ func (s *Service) queryProviderCancellation(ctx context.Context, input mtdadaGen
 
 func cancelProviderTask(ctx context.Context, config providerConfig, providerRequestID string) error {
 	switch {
-	case config.InterfaceType == string(model.ChannelInterfaceGeminiVeo):
-		path := "/" + strings.TrimLeft(providerRequestID, "/") + ":cancel"
-		return postGeminiJSON(ctx, config, path, map[string]any{}, &map[string]any{})
 	case model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(config.InterfaceType)):
 		path := "/contents/generations/tasks/" + url.PathEscape(providerRequestID)
 		return deleteProviderTask(ctx, config, path)
@@ -294,25 +289,6 @@ func deleteProviderTask(ctx context.Context, config providerConfig, path string)
 
 func queryProviderCancellation(ctx context.Context, config providerConfig, providerRequestID string) (providerCancellationOutcome, string, error) {
 	switch {
-	case config.InterfaceType == string(model.ChannelInterfaceGeminiVeo):
-		// Gemini 用 operation.error 表示取消终态，此处必须保留该字段再判断，
-		// 不能让通用 JSON 解包提前把它转换成请求失败。
-		var operation geminiOperation
-		if err := getGeminiJSON(ctx, config, "/"+strings.TrimLeft(providerRequestID, "/"), &operation); err != nil {
-			return "", "", err
-		}
-		if done, _ := operation["done"].(bool); !done {
-			return providerCancellationPending, "running", nil
-		}
-		if errorValue, ok := operation["error"].(map[string]any); ok {
-			code := strings.TrimSpace(fmt.Sprint(errorValue["code"]))
-			message := strings.ToLower(stringField(errorValue, "message"))
-			if code == "1" || code == "1.0" || strings.Contains(message, "cancel") {
-				return providerCancellationConfirmed, "cancelled", nil
-			}
-			return providerCancellationFailed, firstNonEmpty(message, "failed"), nil
-		}
-		return providerCancellationSucceeded, "succeeded", nil
 	case model.IsVolcengineArkVideoProtocol(model.ChannelInterfaceType(config.InterfaceType)):
 		var state map[string]any
 		if err := getJSON(ctx, config, "/contents/generations/tasks/"+url.PathEscape(providerRequestID), &state); err != nil {

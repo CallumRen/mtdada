@@ -35,12 +35,12 @@ func TestNormalizeTaskInputMakesTypedProviderConfigBillable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	order, err := svc.taskBillingOrder("user-1", &model.Task{ID: "task-1", Type: "mtdada_text"}, input)
+	order, err := svc.quoteTestTask("user-1", &model.Task{ID: "task-1", Type: "mtdada_text"}, input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if order == nil || order.ChannelID != "channel-1" || order.AmountMicrocredits != 100_000 {
-		t.Fatalf("taskBillingOrder() = %#v", order)
+		t.Fatalf("quoteTestTask() = %#v", order)
 	}
 }
 

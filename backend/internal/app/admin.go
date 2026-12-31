@@ -26,8 +26,6 @@ type UpdateUserRequest struct {
 	Password    string           `json:"password"`
 	Role        model.UserRole   `json:"role"`
 	Status      model.UserStatus `json:"status"`
-	// IsPromoter 为空表示不修改推广人标记。
-	IsPromoter *bool `json:"isPromoter"`
 	// UserGroup 为空指针表示不修改分组；空串或 default 表示默认分组。
 	UserGroup *string `json:"userGroup"`
 }
@@ -59,15 +57,6 @@ type AdminUserPage struct {
 
 type AdminUser struct {
 	model.User
-	AvailableMicrocredits      int64 `json:"availableMicrocredits"`
-	ReservedMicrocredits       int64 `json:"reservedMicrocredits"`
-	ImageAvailableMicrocredits int64 `json:"imageAvailableMicrocredits"`
-	ImageReservedMicrocredits  int64 `json:"imageReservedMicrocredits"`
-	VideoAvailableMicrocredits int64 `json:"videoAvailableMicrocredits"`
-	VideoReservedMicrocredits  int64 `json:"videoReservedMicrocredits"`
-	// 仅列表接口填充：累计充值到账积分与累计已结算消耗。
-	RechargedMicrocredits int64 `json:"rechargedMicrocredits"`
-	ConsumedMicrocredits  int64 `json:"consumedMicrocredits"`
 }
 
 type AdminChannelPage struct {
@@ -137,7 +126,6 @@ type PublicModelChannel struct {
 	Headers          []OutboundHeader          `json:"headers,omitempty"`
 	HasAPIKey        bool                      `json:"hasApiKey"`
 	HasSecretKey     bool                      `json:"hasSecretKey"`
-	CatalogProvider  string                    `json:"catalogProviderId,omitempty"`
 	CreatedAt        time.Time                 `json:"createdAt"`
 	UpdatedAt        time.Time                 `json:"updatedAt"`
 }
@@ -207,8 +195,8 @@ func (s *Service) channelFromRequest(req ChannelRequest, channel model.ModelChan
 	// 系统渠道只保存地址与凭证；实际协议和鉴权方式由所选模型决定。
 	if req.APIFormat != nil {
 		format := strings.ToLower(strings.TrimSpace(*req.APIFormat))
-		if format != "openai" && format != "gemini" {
-			return channel, BadAuthRequest("目录格式只支持 OpenAI 或 Gemini")
+		if format != "openai" {
+			return channel, BadAuthRequest("目录格式只支持 OpenAI")
 		}
 		channel.APIFormat = format
 	} else if channel.APIFormat == "" {
@@ -328,7 +316,6 @@ func publicChannel(channel model.ModelChannel, admin bool, channelModels []model
 		Headers:          headers,
 		HasAPIKey:        strings.TrimSpace(channel.APIKey) != "",
 		HasSecretKey:     strings.TrimSpace(channel.SecretKey) != "",
-		CatalogProvider:  catalogProviderForAdmin(channel, admin),
 		CreatedAt:        channel.CreatedAt,
 		UpdatedAt:        channel.UpdatedAt,
 	}

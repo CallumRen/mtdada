@@ -13,9 +13,9 @@ import (
 	"mtdada/backend/internal/repository"
 )
 
-func (s *Service) CommitMtdadaTransferImport(userID, id string, teamID ...string) (MtdadaTransferImportStatus, error) {
+func (s *Service) CommitMtdadaTransferImport(userID, id string) (MtdadaTransferImportStatus, error) {
 	var result MtdadaTransferImportStatus
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return result, err
 	}
@@ -49,7 +49,6 @@ func (s *Service) CommitMtdadaTransferImport(userID, id string, teamID ...string
 		var ids mtdadatransfer.IdentityMap
 		var target mtdadatransfer.Target
 		var uploaded map[string]string
-		var domainProjectID string
 		if json.Unmarshal([]byte(record.SnapshotJSON), &snapshot) != nil || json.Unmarshal([]byte(record.IdentityJSON), &ids) != nil || json.Unmarshal([]byte(record.TargetJSON), &target) != nil || json.Unmarshal([]byte(record.ResourcesJSON), &uploaded) != nil {
 			return errors.New("导入会话损坏")
 		}
@@ -63,12 +62,6 @@ func (s *Service) CommitMtdadaTransferImport(userID, id string, teamID ...string
 			}
 			if target.Revision == nil || current.Revision != *target.Revision {
 				return transferError(409, "transfer_target_conflict", "目标画布已变化，请保存并重新导入")
-			}
-			domainProjectID = current.ProjectID
-			if domainProjectID != "" {
-				if _, err := tx.ProjectForUser(userID, domainProjectID); err != nil {
-					return Forbidden("目标画布的项目不可访问")
-				}
 			}
 		}
 		pins := []string{}
@@ -201,14 +194,6 @@ func (s *Service) CommitMtdadaTransferImport(userID, id string, teamID ...string
 		}
 		for _, project := range rewritten.Projects {
 			bindTransferNodeAssets(project, assetIDsByResource)
-		}
-		if domainProjectID != "" {
-			for _, asset := range resultPayload.Assets {
-				assetID, _ := asset["id"].(string)
-				if err := tx.Create(&model.ProjectAssetLink{ID: newID(), ProjectID: domainProjectID, AssetID: assetID, CreatedAt: time.Now()}); err != nil {
-					return err
-				}
-			}
 		}
 		domain := mtdada.New(tx, nil)
 		if target.MtdadaID != "" {

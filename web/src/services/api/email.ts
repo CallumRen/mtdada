@@ -1,6 +1,6 @@
 import { compactApiParams, http } from "./request";
 
-export type EmailLogPurpose = "registration" | "password_reset" | "verification" | "profile_email" | "email_changed" | "test" | "consumption_report";
+export type EmailLogPurpose = "registration" | "password_reset" | "verification" | "profile_email" | "email_changed" | "test";
 export type EmailLogStatus = "sent" | "failed" | "skipped";
 
 export type EmailLog = {
@@ -35,14 +35,4 @@ export function listAdminEmailLogs(params: EmailLogParams, signal?: AbortSignal)
 
 export function sendAdminTestEmail(recipient: string) {
     return http.post<{ sent: boolean }>("/admin/settings/email/test", { recipient });
-}
-
-export type NotificationSettings = { consumptionReportEnabled: boolean; emailAvailable: boolean; email: string };
-
-export function getNotificationSettings(signal?: AbortSignal) {
-    return http.get<{ settings: NotificationSettings }>("/auth/notification-settings", { signal });
-}
-
-export function updateNotificationSettings(input: { consumptionReportEnabled: boolean }) {
-    return http.put<{ settings: NotificationSettings }>("/auth/notification-settings", input);
 }

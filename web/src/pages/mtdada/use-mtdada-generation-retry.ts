@@ -1,6 +1,5 @@
 import { translate } from "@/i18n";
 import { mtdadaAudioTaskInput } from "./mtdada-media-generation-executors";
-import { hasSkillLibraryAccess } from "@/lib/skill-access";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 
@@ -25,7 +24,6 @@ import {
     createGenerationRetryContext,
     findRetrySourceNode,
     generationReferenceUrls,
-    generationWorkflowMetadata,
     isGenerationCanceled,
     mtdadaImageReferenceLimitError,
     resetGenerationTaskMetadata,
@@ -36,7 +34,6 @@ import {
     sourceNodeReferenceImages,
     supportsVideoReferenceAudio,
 } from "@/lib/mtdada/mtdada-project-generation";
-import { isMtdadaWorkflowProvider } from "@/lib/mtdada/mtdada-workflow";
 import { buildPortraitTexturePrompt } from "@/lib/mtdada/mtdada-portrait-texture";
 import { resolveMtdadaStyleExecution } from "@/lib/mtdada/mtdada-style-execution";
 import { generationFailureMetadata, unchangedModeratedPrompt } from "@/lib/generation-error";
@@ -45,8 +42,6 @@ import { videoEnhanceTaskInput } from "@/lib/mtdada/mtdada-video-enhance";
 import { videoDepthTaskInput } from "@/lib/mtdada/mtdada-video-depth";
 import { videoProcessingSourceReference } from "@/lib/mtdada/mtdada-video-processing";
 import { navigateToSettings } from "@/lib/settings-navigation";
-import type { Skill } from "@/services/api/skills";
-import { skillRuntime, type SkillRuntimeMetadata } from "@/services/skill-runtime";
 import { queryGenerationTask, recoverGenerationTaskMedia, waitForGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { resolveImageUrl } from "@/services/image-storage";
 import { loadPromptMentionedAssets } from "@/services/user-data-sync";
@@ -56,8 +51,6 @@ import { MtdadaNodeType, type MtdadaConnection, type MtdadaNodeData, type Mtdada
 
 type UseMtdadaGenerationRetryOptions = {
     projectId: string;
-    domainProjectId?: string;
-    addedSkills: Skill[];
     assets: Asset[];
     nodesRef: { current: MtdadaNodeData[] };
     connectionsRef: { current: MtdadaConnection[] };
@@ -75,8 +68,6 @@ const NODE_STATUS_ERROR = "error" as const;
 
 export function useMtdadaGenerationRetry({
     projectId,
-    domainProjectId,
-    addedSkills,
     assets,
     nodesRef,
     connectionsRef,
@@ -341,7 +332,7 @@ export function useMtdadaGenerationRetry({
             const batchRoot = node.metadata?.batchRootId ? nodesRef.current.find((item) => item.id === node.metadata?.batchRootId) : null;
             const savedImageMetadata = node.type === MtdadaNodeType.Image ? { ...batchRoot?.metadata, ...node.metadata } : undefined;
             const hasSavedImageMetadata = Boolean(savedImageMetadata?.generationType);
-            const generationSourceNode = (node.type === MtdadaNodeType.Config && isMtdadaWorkflowProvider(node.metadata)) || node.metadata?.workflowProvider === "model" ? node : sourceNode;
+            const generationSourceNode = node.type === MtdadaNodeType.Config || node.metadata?.model ? node : sourceNode;
             const sourceGenerationConfig = buildGenerationConfig(effectiveConfig, generationSourceNode, retryMode);
             let generationConfig =
                 hasSavedImageMetadata && savedImageMetadata
@@ -390,31 +381,14 @@ export function useMtdadaGenerationRetry({
                 rawContext =
                     hasSavedImageMetadata && !baseContext.characterReferences.length
                         ? null
-                        : await hydrateNodeGenerationContext(baseContext, projectId, domainProjectId, retryMode, retryMode === "video" && supportsVideoReferenceAudio(generationConfig), !promptOnly, undefined, false);
+                        : await hydrateNodeGenerationContext(baseContext, projectId, retryMode, retryMode === "video" && supportsVideoReferenceAudio(generationConfig), !promptOnly, undefined, false);
             } catch (error) {
                 const failure = generationFailureMetadata(error, retryPromptSource);
                 message.error(failure.errorDetails);
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, status: NODE_STATUS_ERROR, ...failure } } : item)));
                 return;
             }
-            let skillMetadata: SkillRuntimeMetadata = hasSkillLibraryAccess()
-                ? {
-                      skillIds: node.metadata?.skillIds || [],
-                      skillVersions: node.metadata?.skillVersions || [],
-                      skillFiles: node.metadata?.skillFiles || [],
-                  }
-                : {};
-            let context = rawContext;
-            if (rawContext) {
-                try {
-                    const skillExecution = await skillRuntime.prepare({ profile: "mtdada", prompt: rawContext.prompt, skills: addedSkills });
-                    context = { ...rawContext, prompt: skillExecution.prompt };
-                    skillMetadata = skillExecution.metadata;
-                } catch (error) {
-                    message.error(error instanceof Error ? error.message : translate("mtdadaPage.generation.skillContextFailed"));
-                    return;
-                }
-            }
+            const context = rawContext;
             const prompt = (context?.characterReferences.length ? context.prompt : savedImageMetadata?.prompt || context?.prompt || "").trim();
             if (!prompt && !generationConfig.videoDraftMode) {
                 message.warning(translate("mtdadaPage.retry.promptMissing"));
@@ -563,7 +537,6 @@ export function useMtdadaGenerationRetry({
                                           ...videoGenerationMetadata,
                                           ...(generationConfig.videoDraftMode ? { videoDraftStage: "draft_generating" as const, videoDraftSourceTaskId: undefined, videoDraftResolution: undefined, videoDraftError: undefined } : {}),
                                           ...styleMetadata,
-                                          ...skillMetadata,
                                           references: videoContext ? generationReferenceUrls(videoContext) : item.metadata?.references,
                                       },
                                   }
@@ -589,7 +562,6 @@ export function useMtdadaGenerationRetry({
                             promptTemplateVariables: node.metadata?.promptTemplateVariables,
                             ...videoGenerationMetadata,
                             ...styleMetadata,
-                            ...skillMetadata,
                         },
                     });
                     return;
@@ -639,7 +611,7 @@ export function useMtdadaGenerationRetry({
                             item.id === node.id
                                 ? {
                                       ...item,
-                                      metadata: { ...item.metadata, prompt: providerPrompt, ...generationMetadata, ...styleMetadata, ...skillMetadata, emotionEdit: nextEmotionEdit },
+                                      metadata: { ...item.metadata, prompt: providerPrompt, ...generationMetadata, ...styleMetadata, emotionEdit: nextEmotionEdit },
                                   }
                                 : item,
                         ),
@@ -661,7 +633,6 @@ export function useMtdadaGenerationRetry({
                             emotion: nextEmotionEdit,
                             resolvedCharacterVersions: context?.resolvedCharacterVersions || [],
                             ...styleMetadata,
-                            ...skillMetadata,
                         },
                     });
                     return;
@@ -677,7 +648,6 @@ export function useMtdadaGenerationRetry({
                           transparentBackground: generationConfig.transparentBackground,
                           count: savedImageMetadata.count || 1,
                           references: savedImageMetadata.references,
-                          ...generationWorkflowMetadata(generationConfig),
                       }
                     : buildImageGenerationMetadata(useReferenceImages ? "edit" : "generation", generationConfig, 1, retryImages);
                 setNodes((current) =>
@@ -685,7 +655,7 @@ export function useMtdadaGenerationRetry({
                         item.id === node.id
                             ? {
                                   ...item,
-                                  metadata: { ...item.metadata, prompt: mediaPrompt, ...generationMetadata, ...styleMetadata, ...skillMetadata },
+                                  metadata: { ...item.metadata, prompt: mediaPrompt, ...generationMetadata, ...styleMetadata },
                               }
                             : item,
                     ),
@@ -707,7 +677,6 @@ export function useMtdadaGenerationRetry({
                         promptTemplateOperation: node.metadata?.promptTemplateOperation,
                         promptTemplateVariables: node.metadata?.promptTemplateVariables,
                         ...styleMetadata,
-                        ...skillMetadata,
                     },
                 });
             } catch (error) {
@@ -720,7 +689,7 @@ export function useMtdadaGenerationRetry({
                 setRunningNodeId(null);
             }
         },
-        [addedSkills, applyGenerationTaskResult, assets, bindGenerationTask, connectionsRef, domainProjectId, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, projectId, setNodes, setRunningNodeId, startGenerationRequest],
+        [applyGenerationTaskResult, assets, bindGenerationTask, connectionsRef, effectiveConfig, finishGenerationRequest, isAiConfigReady, message, nodesRef, projectId, setNodes, setRunningNodeId, startGenerationRequest],
     );
 }
 

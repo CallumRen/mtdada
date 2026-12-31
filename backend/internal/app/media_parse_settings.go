@@ -27,8 +27,6 @@ type MediaParseSettings struct {
 	Enabled     bool                `json:"enabled"`
 	Home        bool                `json:"home"`
 	Endpoint    string              `json:"endpoint"`
-	Billing     bool                `json:"billing"`
-	Price       int64               `json:"priceMicrocredits"`
 	Timeout     int                 `json:"timeoutSeconds"`
 	PerMinute   int                 `json:"perMinute"`
 	PerDay      int                 `json:"perDay"`
@@ -55,7 +53,6 @@ type publicParsePlatform struct {
 type parsePublic struct {
 	Enabled   bool                  `json:"enabled"`
 	Home      bool                  `json:"home"`
-	Price     int64                 `json:"priceMicrocredits"`
 	Platforms []publicParsePlatform `json:"platforms"`
 }
 
@@ -65,7 +62,7 @@ func (s *Service) mediaParseSettings() (mediaParseStored, error) {
 		return mediaParseStored{}, err
 	}
 	cfg := mediaParseStored{MediaParseSettings: MediaParseSettings{
-		Home: true, Billing: true, Price: 100000,
+		Home:    true,
 		Timeout: 30, PerMinute: 10, PerDay: 100, QPS: 10, Concurrency: 1,
 	}}
 	if row != nil {
@@ -90,19 +87,6 @@ func (s *Service) mediaParseSettings() (mediaParseStored, error) {
 	return cfg, nil
 }
 
-func (s *Service) parsePrice(cfg MediaParseSettings) (int64, error) {
-	if cfg.Price < 0 || cfg.Price > 1_000_000_000_000 {
-		return 0, NewAppError(503, "解析价格配置异常，请联系管理员")
-	}
-	if !cfg.Billing || cfg.Price == 0 {
-		return 0, nil
-	}
-	active, err := s.FeatureEnabled(FeatureCredits)
-	if !active || err != nil {
-		return 0, err
-	}
-	return cfg.Price, nil
-}
 func (s *Service) PublicMediaParse() (parsePublic, error) {
 	cfg, err := s.mediaParseSettings()
 	pub := parsePublic{Platforms: []publicParsePlatform{}}
@@ -111,10 +95,6 @@ func (s *Service) PublicMediaParse() (parsePublic, error) {
 	}
 	pub.Enabled = true
 	pub.Home = cfg.Home
-	pub.Price, err = s.parsePrice(cfg.MediaParseSettings)
-	if err != nil {
-		return parsePublic{}, err
-	}
 	slices.SortStableFunc(cfg.Rules, func(a, b ParsePlatformRule) int { return a.Sort - b.Sort })
 	for _, rule := range cfg.Rules {
 		if rule.State == "disabled" {
@@ -137,11 +117,7 @@ func (s *Service) AdminMediaParse(actor *model.User) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	credits, err := s.FeatureEnabled(FeatureCredits)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"settings": cfg.MediaParseSettings, "hasKey": cfg.Secret != "", "platforms": mediaparse.Catalog, "creditsEnabled": credits}, nil
+	return map[string]any{"settings": cfg.MediaParseSettings, "hasKey": cfg.Secret != "", "platforms": mediaparse.Catalog}, nil
 }
 
 func parseEndpoint(raw string) (string, error) {
@@ -161,10 +137,10 @@ func (s *Service) SaveMediaParse(actor *model.User, req MediaParseSettingsReques
 		return err
 	}
 	cfg := req.Settings
-	if cfg.Price < 0 || cfg.Price > 1_000_000_000_000 || cfg.Timeout < 3 || cfg.Timeout > 120 ||
+	if cfg.Timeout < 3 || cfg.Timeout > 120 ||
 		cfg.PerMinute < 1 || cfg.PerMinute > 6000 || cfg.QPS < 1 || cfg.QPS > 1000 ||
 		cfg.PerDay < 1 || cfg.PerDay > 1000000 || cfg.Concurrency < 1 || cfg.Concurrency > 100 {
-		return BadAuthRequest("请检查积分价格、超时和请求限制")
+		return BadAuthRequest("请检查超时和请求限制")
 	}
 	known := map[string]bool{}
 	for _, platform := range mediaparse.Catalog {
@@ -220,7 +196,7 @@ func (s *Service) SaveMediaParse(actor *model.User, req MediaParseSettingsReques
 	if err = s.repo.SaveSystemSetting(&model.SystemSetting{Key: mediaParseKey, ValueJSON: string(raw), UpdatedBy: actor.ID}); err != nil {
 		return err
 	}
-	return s.appendAdminAudit(actor, "media_parse.update", "system_setting", mediaParseKey, "更新素材解析设置", map[string]any{"enabled": cfg.Enabled, "billing": cfg.Billing, "priceMicrocredits": cfg.Price, "home": cfg.Home, "platformCount": available})
+	return s.appendAdminAudit(actor, "media_parse.update", "system_setting", mediaParseKey, "更新素材解析设置", map[string]any{"enabled": cfg.Enabled, "home": cfg.Home, "platformCount": available})
 }
 
 func mediaParseClient(seconds int) *http.Client {

@@ -37,8 +37,6 @@ type AgentToolRequests struct {
 	Canonical      *CanonicalAgentRequest `json:"canonical,omitempty"`
 	Responses      map[string]interface{} `json:"responses"`
 	ChatCompletion map[string]interface{} `json:"chatCompletion"`
-	Claude         map[string]interface{} `json:"claude"`
-	Gemini         map[string]interface{} `json:"gemini"`
 }
 
 // CanonicalAgentRequest 是协议无关的画布 Agent 会话合同（域类型；service 侧仍有同结构实现期间兼容）。
@@ -85,9 +83,6 @@ type Config struct {
 	WebappID              string                    `json:"webappId"`
 	WorkflowJSON          map[string]interface{}    `json:"workflowJson"`
 	WorkflowFields        []WorkflowField           `json:"workflowFields"`
-	RunningHubUseWallet   bool                      `json:"runningHubUseWallet"`
-	RunningHubWalletKey   string                    `json:"runningHubWalletApiKey"`
-	RunningHubUploadKey   string                    `json:"runningHubUploadApiKey"`
 }
 
 type Media struct {
@@ -285,7 +280,7 @@ func (e HTTPError) Error() string {
 	case http.StatusUnauthorized, http.StatusForbidden:
 		return "模型服务鉴权失败，请检查 API Key 和模型权限"
 	case http.StatusPaymentRequired:
-		return "模型服务余额不足（HTTP 402），请到渠道供应商充值或更换渠道后重试"
+		return "模型服务余额不足（HTTP 402），请联系渠道管理员"
 	case http.StatusNotFound:
 		return "模型或模型接口不存在，请检查渠道配置"
 	case http.StatusRequestTimeout, http.StatusGatewayTimeout:

@@ -7,7 +7,7 @@ import { captureUserSession, assertCurrentUserSession, getActiveUserScope } from
 import { useMtdadaStore, type MtdadaProject } from "@/stores/mtdada/use-mtdada-store";
 import { useMtdadaTransferStore } from "@/stores/mtdada/use-mtdada-transfer-store";
 import { appQueryClient } from "@/lib/query-client";
-import { refreshMtdadaAfterAgent, saveRemoteUserDataNow } from "@/services/user-data-sync";
+import { refreshMtdadaFromCloud, saveRemoteUserDataNow } from "@/services/user-data-sync";
 import { useAssetStore } from "@/stores/use-asset-store";
 import {
     createMtdadaTransferExport,
@@ -298,7 +298,7 @@ export async function applyMtdadaTransferResult(state: TransferImportStatus) {
     if (!state.result) throw new Error("缺少已提交的导入结果");
     for (const project of state.result.projects) {
         assertCurrentUserSession(session);
-        await refreshMtdadaAfterAgent(project.id, "sync");
+        await refreshMtdadaFromCloud(project.id);
         assertCurrentUserSession(session);
     }
     assertCurrentUserSession(session);

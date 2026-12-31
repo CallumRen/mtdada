@@ -15,7 +15,7 @@ const normalize = (value) => value.replace(/\r\n?/g, "\n").trimEnd();
 async function fixture(t) {
   const temp = await mkdtemp(join(tmpdir(), "mtdada-catalog-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
-  for (const name of ["generate-catalog.mjs", "embed-documentation.mjs", "package-directories.mjs", "dashscope-happywan-video/protocol.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json", "manchuang-seedance/protocol.mjs", "naonao/protocol.mjs", "seedance-v2-gateway/protocol.mjs", "video-order-v1/protocol.mjs"]) {
+  for (const name of ["generate-catalog.mjs", "embed-documentation.mjs", "package-directories.mjs", "dashscope-happywan-video/protocol.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json"]) {
     await cp(join(root, name), join(temp, name));
   }
   const ids = [];
@@ -48,7 +48,7 @@ async function snapshot(dir) {
 
 test("selected text regeneration retains canonical runtime, custom prose and current tables", async (t) => {
   const { temp, ids } = await fixture(t);
-  const selected = ["ollama-chat", "anthropic-messages", "aws-bedrock-converse", "openai-chat-completions"];
+  const selected = ["openai-chat-completions", "dashscope-qwen-native", "minimax-text-native"];
   const id = selected[0];
   const manifestPath = join(temp, id, "manifest.json");
   const manifest = await json(manifestPath);
@@ -70,7 +70,7 @@ test("selected text regeneration retains canonical runtime, custom prose and cur
   await writeFile(interfacePath, source);
   const before = {};
   for (const packageID of ids) before[packageID] = await snapshot(join(temp, packageID));
-  assert.match(generate(temp, selected), /generated 4 protocol packages/);
+  assert.match(generate(temp, selected), /generated 3 protocol packages/);
   for (const packageID of ids) {
     const after = await snapshot(join(temp, packageID));
     if (!selected.includes(packageID)) {
@@ -94,7 +94,7 @@ test("selected text regeneration retains canonical runtime, custom prose and cur
   for (const name of Object.keys(once)) assert.equal(twice[name].content, once[name].content, `idempotent ${name}`);
 });
 
-test("all text packages including mixed-provider manifests regenerate without runtime changes", async (t) => {
+test("all text packages regenerate without runtime changes", async (t) => {
   const { temp, ids } = await fixture(t);
   const before = {};
   for (const id of ids) before[id] = await snapshot(join(temp, id));
@@ -112,20 +112,8 @@ test("all text packages including mixed-provider manifests regenerate without ru
 test("unknown selections fail before writing any package", async (t) => {
   const { temp } = await fixture(t);
   const before = await snapshot(temp);
-  assert.throws(() => generate(temp, ["ollama-chat", "does-not-exist"]), /unknown protocol package/);
+  assert.throws(() => generate(temp, ["openai-chat-completions", "does-not-exist"]), /unknown protocol package/);
   assert.deepEqual(await snapshot(temp), before);
-});
-
-test("video order regeneration preserves the published idempotency and receipt contract", async (context) => {
-  const { temp } = await fixture(context);
-  const id = "video-order-v1";
-  generate(temp, [id]);
-  const generated = await json(join(temp, id, "manifest.json"));
-  assert.deepEqual(generated, await json(join(root, id, "manifest.json")));
-  const [provider] = generated.contributes.providers;
-  assert.equal(provider.idempotentCreate, true);
-  assert.deepEqual(provider.receipt.headers, provider.create.headers);
-  assert.ok(generated.documentation.includes("receipt.headers.Idempotency-Key"));
 });
 
 test("Seedream regeneration preserves the published layer decomposition contract", async (t) => {
@@ -140,4 +128,14 @@ test("Seedream regeneration preserves the published layer decomposition contract
   const provider = regenerated.contributes.providers[0];
   assert.ok(provider.create.body.layer_decomposition_options);
   assert.ok(provider.imageParameters.some((parameter) => parameter.name === "layerDecomposition"));
+});
+
+test("Bailian media manifests retain their complete runtime when embedded", async (t) => {
+  const { temp } = await fixture(t);
+  const ids = ["dashscope-vidu-image", "dashscope-kling-video"];
+  for (const id of ids) await cp(join(root, id), join(temp, id), { recursive: true });
+  generate(temp, ids);
+  for (const id of ids) {
+    assert.deepEqual(await json(join(temp, id, "manifest.json")), await json(join(root, id, "manifest.json")));
+  }
 });

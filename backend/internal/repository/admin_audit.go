@@ -17,12 +17,10 @@ var (
 )
 
 type AdminUserCounts struct {
-	LedgerEntries        int64 `json:"ledgerEntries"`
-	Tasks                int64 `json:"tasks"`
-	APICalls             int64 `json:"apiCalls"`
-	AuditEvents          int64 `json:"auditEvents"`
-	RechargeMicrocredits int64 `json:"rechargeMicrocredits"`
-	CheckinMicrocredits  int64 `json:"checkinMicrocredits"`
+	LedgerEntries int64 `json:"ledgerEntries"`
+	Tasks         int64 `json:"tasks"`
+	APICalls      int64 `json:"apiCalls"`
+	AuditEvents   int64 `json:"auditEvents"`
 }
 
 func (r *Repository) AppendAdminAudit(event *model.AdminAuditEvent) error {
@@ -114,14 +112,6 @@ func (r *Repository) AdminUserCounts(userID string) (AdminUserCounts, error) {
 			return AdminUserCounts{}, err
 		}
 	}
-	for entryType, target := range map[model.CreditLedgerType]*int64{
-		model.CreditLedgerPaymentTopup: &counts.RechargeMicrocredits,
-		model.CreditLedgerCheckinBonus: &counts.CheckinMicrocredits,
-	} {
-		if err := r.db.Model(&model.CreditLedgerEntry{}).Where("user_id = ? AND type = ?", userID, entryType).Select("COALESCE(SUM(amount_microcredits), 0)").Scan(target).Error; err != nil {
-			return AdminUserCounts{}, err
-		}
-	}
 	return counts, nil
 }
 
@@ -135,20 +125,6 @@ func (r *Repository) AdminUserTasks(userID string, limit int, offset int) ([]mod
 	err := query.Select("id", "user_id", "project_id", "type", "status", "stage", "progress", "operation", "provider", "model", "billing_order_id", "provider_request_id", "poll_stage", "attempts", "started_at", "completed_at", "created_at", "updated_at").
 		Order("created_at desc").Limit(limit).Offset(offset).Find(&tasks).Error
 	return tasks, total, err
-}
-
-func (r *Repository) DisableRedeemBatch(batchID string, now time.Time) (int64, error) {
-	result := r.db.Model(&model.RedeemCode{}).
-		Where("batch_id = ? AND status = ? AND (expires_at IS NULL OR expires_at > ?)", batchID, model.RedeemCodeUnused, now).
-		Updates(map[string]any{"status": model.RedeemCodeDisabled, "updated_at": now})
-	return result.RowsAffected, result.Error
-}
-
-func (r *Repository) DisableRedeemCode(batchID string, codeID string, now time.Time) (bool, error) {
-	result := r.db.Model(&model.RedeemCode{}).
-		Where("id = ? AND batch_id = ? AND status = ? AND (expires_at IS NULL OR expires_at > ?)", codeID, batchID, model.RedeemCodeUnused, now).
-		Updates(map[string]any{"status": model.RedeemCodeDisabled, "updated_at": now})
-	return result.RowsAffected == 1, result.Error
 }
 
 func (r *Repository) APICallLog(id string) (*model.ApiCallLog, error) {

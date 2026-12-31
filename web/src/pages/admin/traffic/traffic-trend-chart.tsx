@@ -25,11 +25,9 @@ const visitSeriesConfig: ReadonlyArray<{
 const featureSeriesConfig: ReadonlyArray<{ key: SiteTrafficAction; color: string; dash?: string }> = [
     { key: "open_create", color: "var(--admin-perf-accent-indigo)" },
     { key: "new_mtdada", color: "var(--admin-perf-accent-cyan)" },
-    { key: "open_ecommerce", color: "var(--admin-perf-accent-amber)" },
     { key: "creation_submit_text", color: "var(--admin-perf-accent-emerald)" },
     { key: "creation_submit_image", color: "var(--admin-perf-accent-violet)" },
     { key: "creation_submit_video", color: "var(--admin-perf-accent-cyan)", dash: "6 3" },
-    { key: "creation_submit_agent", color: "var(--admin-perf-accent-indigo)", dash: "3 3" },
 ];
 const coverageLabel = (status?: SiteTrafficHistoryStatus) => (status === "unknown" ? "历史覆盖未知" : status === "partial" ? "历史不足" : "保留范围内，不保证完整采集");
 const displayCount = (value: number | null) => (value === null ? "历史覆盖未知" : count.format(value));

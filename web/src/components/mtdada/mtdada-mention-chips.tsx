@@ -27,7 +27,6 @@ import {
     SlidersHorizontal,
     Sun,
     Wrench,
-    Blocks,
     Aperture,
 } from "lucide-react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -94,25 +93,21 @@ export function createInlineMentionChip(reference: MtdadaResourceReference, toke
     chip.contentEditable = "false";
     chip.dataset.mentionToken = token;
     chip.dataset.mentionReferenceId = reference.id;
-    const isDecorated = reference.kind === "skill" || reference.kind === "tool";
+    const isDecorated = reference.kind === "tool";
     chip.className = `mtdada-resource-inline-mention ${isDecorated ? `is-${reference.kind}` : ""}`;
     // 图片、视频、角色悬停时有预览卡（卡里提示双击放大），不再叠一层原生 title。
     if (!MEDIA_PREVIEW_KINDS.has(reference.kind)) chip.title = reference.title || reference.label;
-    if (reference.kind === "skill") chip.style.setProperty("--mtdada-skill-mention-color", skillMentionColor(reference));
     if (reference.kind === "tool") chip.style.setProperty("--mtdada-skill-mention-color", skillMentionColor(reference));
 
     const prefix = document.createElement("span");
     prefix.className = isDecorated ? "mtdada-resource-inline-skill-icon" : "mtdada-resource-inline-at";
-    if (reference.kind === "skill") {
-        prefix.innerHTML = inlineIconSvg(Blocks);
-    } else if (reference.kind === "tool") {
+    if (reference.kind === "tool") {
         prefix.innerHTML = toolIconSvg(reference.toolIcon ?? "Grid3x3");
     } else {
         prefix.textContent = "@";
     }
     chip.appendChild(prefix);
 
-    // Skill/tool chip 的前缀已经承担图标职责，不再追加 fallback preview，避免出现两个图标。
     if (!isDecorated) chip.appendChild(createInlinePreview(reference));
 
     const label = document.createElement("span");
@@ -126,7 +121,7 @@ export function createInlineMentionChip(reference: MtdadaResourceReference, toke
 export const SKILL_MENTION_COLORS = ["#8b5cf6", "#0ea5e9", "#14b8a6", "#f59e0b", "#ec4899", "#84cc16", "#f97316", "#06b6d4"];
 
 export function skillMentionColor(reference: MtdadaResourceReference) {
-    const key = reference.skill?.skillId || reference.id;
+    const key = reference.id;
     let hash = 0;
     for (const character of key) hash = (hash * 31 + character.charCodeAt(0)) | 0;
     return SKILL_MENTION_COLORS[Math.abs(hash) % SKILL_MENTION_COLORS.length];
@@ -195,8 +190,6 @@ export function createInlinePreview(reference: MtdadaResourceReference) {
                 ? Play
                 : reference.kind === "image" || reference.kind === "character"
                   ? ImageIcon
-                  : reference.kind === "skill"
-                    ? Blocks
                     : null;
     if (FallbackIcon) fallback.innerHTML = inlineIconSvg(FallbackIcon);
     return fallback;

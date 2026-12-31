@@ -1,7 +1,5 @@
 import { translate } from "@/i18n";
-import { buildSkillMentionReferences } from "@/services/skill-runtime";
 import { mtdadaResourceMentionToken, type MtdadaResourceReference } from "@/lib/mtdada/mtdada-resource-references";
-import type { Skill } from "@/services/api/skills";
 import { creationAttachmentKind, type CreationAttachment } from "./creation-assets";
 
 export type CreationReference = MtdadaResourceReference & {
@@ -14,17 +12,12 @@ export type CreationReferenceLimits = {
     maxAudios: number;
 };
 
-export function buildCreationMentionReferences(skills: Skill[], attachments: CreationAttachment[] = [], snapshots: CreationReference[] = []) {
+export function buildCreationMentionReferences(attachments: CreationAttachment[] = []) {
     const counts = { image: 0, video: 0, audio: 0, file: 0 };
-    const attachmentReferences = attachments.map((attachment) => {
+    return attachments.map((attachment) => {
         const kind = creationAttachmentKind(attachment);
         return attachmentReference(attachment, counts[kind]++);
     });
-    const skillReferences = buildSkillMentionReferences(skills) as CreationReference[];
-    const current = [...attachmentReferences, ...skillReferences];
-    const currentIDs = new Set(current.map((reference) => reference.id));
-    const restored = snapshots.filter((reference) => reference.kind === "skill" && !currentIDs.has(reference.id));
-    return [...current, ...restored].map((reference) => ({ ...reference, active: true }));
 }
 
 export function selectedCreationReferences(prompt: string, references: CreationReference[]) {
@@ -69,14 +62,14 @@ export function replaceCreationAttachmentReference(prompt: string, attachments: 
     if (targetIndex < 0) throw new Error(translate("create.references.targetMissing"));
     if (replacement.id === targetAttachmentId) return { prompt, attachments };
 
-    const currentReferences = buildCreationMentionReferences([], attachments);
+    const currentReferences = buildCreationMentionReferences(attachments);
     const targetReference = currentReferences.find((reference) => reference.attachmentId === targetAttachmentId);
     if (!targetReference) throw new Error(translate("create.references.mentionMissing"));
 
     const remainingAttachments = attachments.filter((attachment) => attachment.id !== targetAttachmentId && attachment.id !== replacement.id);
     const insertionIndex = Math.min(targetIndex, remainingAttachments.length);
     const nextAttachments = [...remainingAttachments.slice(0, insertionIndex), replacement, ...remainingAttachments.slice(insertionIndex)];
-    const replacementReference = buildCreationMentionReferences([], nextAttachments).find((reference) => reference.attachmentId === replacement.id);
+    const replacementReference = buildCreationMentionReferences(nextAttachments).find((reference) => reference.attachmentId === replacement.id);
     if (!replacementReference) throw new Error(translate("create.references.replacementInvalid"));
 
     const targetToken = mtdadaResourceMentionToken(targetReference);

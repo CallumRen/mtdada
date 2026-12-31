@@ -11,7 +11,7 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel, mediaDeliverySummary } from "@/lib/generation-task-display";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { canQueryFailedVideoProviderTask, formatTaskLog, type GenerationTask, type TaskLog } from "@/services/api/task-center";
-import { isTaskActive, isTaskFailed, isTaskRetryBlocked, providerCancelStatusLabel, taskAttentionReason, TaskBilling, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
+import { isTaskActive, isTaskFailed, isTaskRetryBlocked, providerCancelStatusLabel, taskAttentionReason, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
 
 type TaskDetailModalProps = {
     task: GenerationTask | null;
@@ -21,7 +21,6 @@ type TaskDetailModalProps = {
     actingId: string;
     mtdadaName: string;
     modelName: string;
-    creditsEnabled: boolean;
     onClose: () => void;
     onRetry: (task: GenerationTask) => void;
     onQueryProvider: (task: GenerationTask) => void;
@@ -33,7 +32,7 @@ type TaskDetailModalProps = {
  * 任务详情弹窗：左侧是结果、提示词和运行日志，右侧是任务信息、参数和原始结果；操作集中在底栏。
  * 打开时先用列表里的摘要渲染，详情和日志到达后原位替换。
  */
-export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, mtdadaName, modelName, creditsEnabled, onClose, onRetry, onQueryProvider, onExportDiagnostics, onPreviewMedia }: TaskDetailModalProps) {
+export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, mtdadaName, modelName, onClose, onRetry, onQueryProvider, onExportDiagnostics, onPreviewMedia }: TaskDetailModalProps) {
     const { t } = useTranslation();
     const { message } = App.useApp();
     const copyText = async (value: string) => {
@@ -57,7 +56,6 @@ export function TaskDetailModal({ task, loading, logs, logsLoading, actingId, mt
                     acting={actingId === task.id}
                     mtdadaName={mtdadaName}
                     modelName={modelName}
-                    creditsEnabled={creditsEnabled}
                     onClose={onClose}
                     onRetry={() => onRetry(task)}
                     onQueryProvider={() => onQueryProvider(task)}
@@ -78,7 +76,6 @@ function TaskDetailContent({
     acting,
     mtdadaName,
     modelName,
-    creditsEnabled,
     onClose,
     onRetry,
     onQueryProvider,
@@ -216,14 +213,6 @@ function TaskDetailContent({
                                     <dd title={fact.value}>{fact.value}</dd>
                                 </div>
                             ))}
-                            {creditsEnabled && task.billing ? (
-                                <div>
-                                    <dt>{t("library.tasks.detail.billing")}</dt>
-                                    <dd>
-                                        <TaskBilling billing={task.billing} />
-                                    </dd>
-                                </div>
-                            ) : null}
                         </dl>
                     </section>
 

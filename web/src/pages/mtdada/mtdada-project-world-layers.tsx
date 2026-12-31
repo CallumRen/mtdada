@@ -46,7 +46,6 @@ type MtdadaProjectWorldLayersProps = {
     nodeRenderLODById: Map<string, MtdadaNodeRenderLOD>;
     nodeStackOrder: MtdadaNodeStackOrder;
     frameChildrenById: Map<string, MtdadaNodeData[]>;
-    linkedFolderPreviewNodesById: Map<string, MtdadaNodeData[]>;
     dragPreview: DragPreview;
     selectedNodeIds: Set<string>;
     frameDropTargetId: string | null;
@@ -144,13 +143,6 @@ export const MtdadaProjectWorldLayers = memo(function MtdadaProjectWorldLayers(p
         batchPreviewsRef.current = next;
         return next;
     }, [visibleNodes, props.nodeById]);
-    const framePreviewNodes = (node: MtdadaNodeData) => {
-        const assetFolderId = node.metadata?.folder?.assetFolderId;
-        if (assetFolderId) return props.linkedFolderPreviewNodesById.get(assetFolderId) || EMPTY_MTDADA_NODES;
-        const localChildren = props.frameChildrenById.get(node.id) || EMPTY_MTDADA_NODES;
-        if (localChildren.length) return localChildren;
-        return EMPTY_MTDADA_NODES;
-    };
     return (
         <>
             <svg
@@ -188,7 +180,7 @@ export const MtdadaProjectWorldLayers = memo(function MtdadaProjectWorldLayers(p
                         data={node}
                         renderLOD={gestureIds.has(node.id) ? "preview" : props.nodeRenderLODById.get(node.id) || "full"}
                         dragOffset={props.dragPreview?.nodeIds.has(node.id) ? props.dragPreview : undefined}
-                        childNodes={framePreviewNodes(node)}
+                        childNodes={props.frameChildrenById.get(node.id) || EMPTY_MTDADA_NODES}
                         scale={viewportScale}
                         isSelected={props.selectedNodeIds.has(node.id)}
                         isDropTarget={props.frameDropTargetId === node.id}

@@ -4,9 +4,7 @@ import { AlertCircle, Check, ClipboardPaste, LayoutGrid, Link2, Loader2, Search,
 import { useEffect, useMemo, useRef, useState } from "react";
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { AppModal } from "@/components/ui/product/app-modal/app-modal";
-import { useWalletBalance } from "@/hooks/use-wallet-balance";
-import { openWorkspaceWallet } from "@/lib/workspace-wallet";
-import { identifyPlatform, matchPlatform, parseCredits, platformCategories, platformGuide, platformIcon, splitPlatformTracks, type PlatformCategory } from "@/lib/media-parse";
+import { identifyPlatform, matchPlatform, platformCategories, platformGuide, platformIcon, splitPlatformTracks, type PlatformCategory } from "@/lib/media-parse";
 import { ApiError } from "@/services/api/request";
 import { mediaParseQuery, submitMediaParse, type ParsedWork, type ParserConfig, type PublicPlatform } from "@/services/api/media-parse";
 import { useUserStore } from "@/stores/use-user-store";
@@ -310,10 +308,6 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
     const active = useRef<AbortController | null>(null);
     const box = useRef<HTMLTextAreaElement>(null);
 
-    const price = config.priceMicrocredits;
-    // 仅用于判断余额是否足够以引导充值，余额由平台顶栏统一展示。
-    const { account } = useWalletBalance(userID, price > 0);
-    const insufficient = account != null && account.availableMicrocredits < price;
 
     const detected = identifyPlatform(text, config.platforms);
     const platform = detected.platform;
@@ -364,10 +358,6 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
 
     async function submit() {
         if (active.current) return;
-        if (insufficient) {
-            openWorkspaceWallet({ tab: "topup", category: "credits" });
-            return;
-        }
         if (invalid || !platform) {
             box.current?.focus();
             setProblem(invalid || "请先粘贴作品链接");
@@ -379,7 +369,7 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
         setBusy(true);
         setWork(undefined);
         try {
-            const result = await submitMediaParse(text.trim(), price, controller.signal);
+            const result = await submitMediaParse(text.trim(), controller.signal);
             if (!controller.signal.aborted) setWork(result);
         } catch (e) {
             if (!controller.signal.aborted) {
@@ -391,7 +381,6 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
                 active.current = null;
                 setBusy(false);
             }
-            window.dispatchEvent(new CustomEvent("wallet:updated"));
         }
     }
 
@@ -486,10 +475,6 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
                                     <Loader2 size={15} className="mp-spin" />
                                     <span>正在解析…</span>
                                 </>
-                            ) : insufficient ? (
-                                "积分不足，去充值"
-                            ) : price > 0 ? (
-                                `立即解析 · ${parseCredits(price)} 积分`
                             ) : (
                                 "免费解析"
                             )}
@@ -498,9 +483,6 @@ function ParseForm({ config, refresh, userID }: { config: ParserConfig; refresh:
                 </div>
             </section>
 
-            <div className="mp-subline">
-                <span className="mp-help">{price > 0 ? "每次解析成功后扣费，失败不扣费" : "当前免费使用"}</span>
-            </div>
 
             {problem && (
                 <div className="mp-alert" role="alert">

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import snapshot from "./fixtures/nano-banana-2-model-capability.json";
+import snapshot from "./fixtures/image-model-quality-disabled.json";
 import { defaultModelCapabilityConfig, type ModelCapabilityConfig } from "../src/lib/model-capabilities";
 import { preserveImageSettings, imageSettingIssues, resolvedMediaConfig, mediaSettingIssues, preserveVideoSettings } from "../src/lib/media-settings";
 import { projectImageParameters } from "../src/lib/image-parameters";
@@ -20,10 +20,10 @@ function fixture(capabilityConfig = structuredClone(snapshot) as ModelCapability
     const channel = createModelChannel({
         id: "target",
         scope: "system",
-        models: ["nano-banana-2"],
-        modelCosts: [{ model: "nano-banana-2", capability: "image", protocol: "change2pro-image", capabilityConfig, billingMode: "fixed_request", unitPriceMicrocredits: 12345 }],
+        models: ["image-quality-disabled"],
+        modelCosts: [{ model: "image-quality-disabled", capability: "image", protocol: "fixture-image", capabilityConfig, billingMode: "fixed_request", unitPriceMicrocredits: 12345 }],
     });
-    const selected = encodeChannelModel(channel.id, "nano-banana-2");
+    const selected = encodeChannelModel(channel.id, "image-quality-disabled");
     return { ...defaultConfig, channels: [channel], model: selected, imageModel: selected, size: "9:16", quality: "high", imageResolution: "2K", imageParameters: "{}", count: "1", transparentBackground: "false" } as AiConfig;
 }
 
@@ -50,11 +50,11 @@ test("画布批量张数适配不将小数或损坏类型伪装成一张", () =>
     }
 });
 
-test("真实 nano-banana-2 禁用质量：切换、旧节点重开、报价与提交都去除 high", async () => {
+test("真实 image-quality-disabled 禁用质量：切换、旧节点重开、报价与提交都去除 high", async () => {
     const config = fixture();
     const profile = config.channels[0].modelCosts![0].capabilityConfig!.image!;
-    const adapted = preserveImageSettings(profile, config, "change2pro-image");
-    expect(imageSettingIssues(profile, adapted, "change2pro-image")).toEqual([]);
+    const adapted = preserveImageSettings(profile, config, "fixture-image");
+    expect(imageSettingIssues(profile, adapted, "fixture-image")).toEqual([]);
     expect(adapted).toMatchObject({ size: "9:16", imageResolution: "2k", quality: "" });
     const node: MtdadaNodeData = {
         id: "n",
@@ -202,7 +202,7 @@ test("视频切换保存有效时长与音轨", () => {
         id: "target",
         scope: "system",
         models: ["video", "live"],
-        modelCosts: [{ model: "video", capability: "video", protocol: "newapi-channel-2", capabilityConfig: profile }],
+        modelCosts: [{ model: "video", capability: "video", protocol: "newapi", capabilityConfig: profile }],
     });
     const config = { ...defaultConfig, channels: [channel] };
     for (const type of [MtdadaNodeType.Video, MtdadaNodeType.Config]) {
@@ -305,7 +305,7 @@ test("视频音轨与水印适配不改模型，不支持的字段省略", () =>
         id: "video",
         models: ["A", "B"],
         scope: "system",
-        modelCosts: ["A", "B"].map((model) => ({ model, capability: "video", displayName: "同名", protocol: "newapi-channel-2", capabilityConfig: profile, billingMode: "per_second", unitPriceMicrocredits: 1 })),
+        modelCosts: ["A", "B"].map((model) => ({ model, capability: "video", displayName: "同名", protocol: "newapi", capabilityConfig: profile, billingMode: "per_second", unitPriceMicrocredits: 1 })),
     });
     const config = { ...defaultConfig, channels: [channel], model: "video::B", videoModel: "video::B", videoSeconds: "30", size: "9:16", vquality: "2K", videoGenerateAudio: "true", videoWatermark: "true" } as AiConfig;
     expect(resolveCompatibleModel(config, "video::B", { capability: "video", videoSeconds: "30", options: { vquality: "2K" } })).toBe("video::B");

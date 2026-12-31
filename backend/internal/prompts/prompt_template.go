@@ -389,10 +389,6 @@ func ValidatePromptTemplateResult(operation string, result map[string]interface{
 		return validateChapterAssetsResult(jsonText)
 	case OperationCharacterExtract:
 		return validateCharacterExtractResult(jsonText)
-	case OperationShortDramaOutline:
-		return validateShortDramaOutlineResult(jsonText)
-	case OperationSkillDraft:
-		return validateSkillDraftResult(jsonText)
 	default:
 		return nil
 	}
@@ -403,10 +399,6 @@ func promptResultJSONExtractor(operation string) func(string) (string, error) {
 	case OperationCharacterExtract, OperationChapterAssetsExtract:
 		// 角色卡契约要求顶层对象，模型正文里若先出现数组（例如先列一遍角色名）会让通用提取命中错误片段。
 		return func(raw string) (string, error) { return extractPreferredJSONText(raw, "characters") }
-	case OperationShortDramaOutline:
-		return func(raw string) (string, error) { return extractPreferredJSONText(raw, "chapters") }
-	case OperationSkillDraft:
-		return func(raw string) (string, error) { return extractPreferredJSONText(raw, "skillName") }
 	default:
 		return extractJSONText
 	}
@@ -461,63 +453,6 @@ func validateCharacterExtractResult(jsonText string) error {
 				return fmt.Errorf("角色卡提取结果中第 %d 个角色缺少字段 %s", index+1, field)
 			}
 		}
-	}
-	return nil
-}
-
-func validateShortDramaOutlineResult(jsonText string) error {
-	var payload struct {
-		Title    string `json:"title"`
-		Synopsis string `json:"synopsis"`
-		Chapters *[]struct {
-			Title   string `json:"title"`
-			Content string `json:"content"`
-		} `json:"chapters"`
-	}
-	if err := json.Unmarshal([]byte(jsonText), &payload); err != nil {
-		return fmt.Errorf("短剧大纲 JSON 无法解析：%w", err)
-	}
-	if strings.TrimSpace(payload.Title) == "" {
-		return errors.New("短剧大纲缺少 title")
-	}
-	if strings.TrimSpace(payload.Synopsis) == "" {
-		return errors.New("短剧大纲缺少 synopsis")
-	}
-	if payload.Chapters == nil {
-		return errors.New("短剧大纲缺少 chapters 数组")
-	}
-	if len(*payload.Chapters) == 0 {
-		return errors.New("短剧大纲没有生成任何章节")
-	}
-	for index, chapter := range *payload.Chapters {
-		if strings.TrimSpace(chapter.Title) == "" || strings.TrimSpace(chapter.Content) == "" {
-			return fmt.Errorf("短剧大纲第 %d 章缺少 title 或 content", index+1)
-		}
-	}
-	return nil
-}
-
-func validateSkillDraftResult(jsonText string) error {
-	var payload struct {
-		SkillName   string `json:"skillName"`
-		Tag         string `json:"tag"`
-		Description string `json:"description"`
-		Instruction string `json:"instruction"`
-	}
-	if err := json.Unmarshal([]byte(jsonText), &payload); err != nil {
-		return fmt.Errorf("技能草稿 JSON 无法解析：%w", err)
-	}
-	if strings.TrimSpace(payload.SkillName) == "" {
-		return errors.New("技能草稿缺少 skillName")
-	}
-	if strings.TrimSpace(payload.Tag) == "" {
-		return errors.New("技能草稿缺少 tag")
-	}
-	if strings.TrimSpace(payload.Description) == "" {
-		return errors.New("技能草稿缺少 description")
-	}
-	if strings.TrimSpace(payload.Instruction) == "" {
-		return errors.New("技能草稿缺少 instruction")
 	}
 	return nil
 }

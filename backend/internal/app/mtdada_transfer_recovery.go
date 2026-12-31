@@ -9,9 +9,9 @@ import (
 )
 
 // RefreshMtdadaTransferTarget 是用户显式重试后的版本确认，不自动覆盖首次提交的冲突。
-func (s *Service) RefreshMtdadaTransferTarget(userID, id string, target mtdadatransfer.Target, teamID ...string) (MtdadaTransferImportStatus, error) {
+func (s *Service) RefreshMtdadaTransferTarget(userID, id string, target mtdadatransfer.Target) (MtdadaTransferImportStatus, error) {
 	var result MtdadaTransferImportStatus
-	scope, err := s.mtdadaTransferScope(userID, teamID)
+	scope, err := s.mtdadaTransferScope(userID)
 	if err != nil {
 		return result, err
 	}

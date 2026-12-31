@@ -10,8 +10,6 @@ import (
 
 // taskBillingCoordinator 只负责任务生命周期中的计费状态迁移和核对策略。
 //
-// 兑换码、充值和管理员人工核对仍属于 finance service；这里收敛的是任务
-// 从排队、上游调用到终态这一条链路，避免 worker、provider 和终态协调器
 // 各自决定如何退款或进入待核对。
 type taskBillingCoordinator struct {
 	repo taskBillingRepository

@@ -154,9 +154,9 @@ describe("独立透明图层验收", () => {
         expect(supportsLayerDecomposition({ ...defaultConfig, channels: [channel] }, `test::${model}`)).toBe(true);
         expect(supportsLayerDecomposition({ ...defaultConfig, channels: [{ ...channel, interfaceType: undefined }] }, `test::${model}`)).toBe(false);
     });
-    test("来源工作流和多图数量不能把拆层改路由或提交多次任务", () => {
-        const config = layerDecompositionConfig({ ...defaultConfig, taskWorkflowProvider: "runninghub", count: "4" }, "dedicated", { quality: "1k" });
-        expect(config).toMatchObject({ model: "dedicated", imageModel: "dedicated", count: "1", taskWorkflowProvider: "model", quality: "1k" });
+    test("多图配置下拆层只使用指定模型提交一次任务", () => {
+        const config = layerDecompositionConfig({ ...defaultConfig, model: "source", imageModel: "source", count: "4" }, "dedicated", { quality: "1k" });
+        expect(config).toMatchObject({ model: "dedicated", imageModel: "dedicated", count: "1", quality: "1k" });
     });
 });
 

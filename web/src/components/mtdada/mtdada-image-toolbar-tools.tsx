@@ -46,7 +46,6 @@ type ImageToolHandlers = {
     onAngle: (node: MtdadaNodeData) => void;
     onLighting: (node: MtdadaNodeData) => void;
     onPanorama: (node: MtdadaNodeData) => void;
-    onPrevis: (node: MtdadaNodeData) => void;
     onViewImage: (node: MtdadaNodeData) => void;
     onCopyPrompt: (node: MtdadaNodeData) => void;
     onReversePrompt: (node: MtdadaNodeData) => void;

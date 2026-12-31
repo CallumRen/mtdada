@@ -71,15 +71,14 @@ type AnalyticsModelRow struct {
 }
 
 type AnalyticsUserRow struct {
-	UserID        string `json:"userId"`
-	Name          string `json:"name"`
-	ActiveDays    int    `json:"activeDays"`
-	Tasks         int    `json:"tasks"`
-	AgentMessages int    `json:"agentMessages"`
-	MtdadaDays    int    `json:"mtdadaDays"`
-	Assets        int    `json:"assets"`
-	Resources     int    `json:"resources"`
-	CommonModel   string `json:"commonModel"`
+	UserID      string `json:"userId"`
+	Name        string `json:"name"`
+	ActiveDays  int    `json:"activeDays"`
+	Tasks       int    `json:"tasks"`
+	MtdadaDays  int    `json:"mtdadaDays"`
+	Assets      int    `json:"assets"`
+	Resources   int    `json:"resources"`
+	CommonModel string `json:"commonModel"`
 }
 
 type AnalyticsFailureRow struct {

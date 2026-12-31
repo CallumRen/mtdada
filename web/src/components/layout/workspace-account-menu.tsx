@@ -9,13 +9,11 @@ import { AppChangelogButton } from "@/components/layout/app-changelog-modal";
 import { WorkspaceAccountCard } from "./workspace-account-card";
 import { UserAvatar } from "./user-avatar";
 import { UserGroupAvatarRing } from "./user-group-badge";
-import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { useThemeStore } from "@/stores/use-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { openSpaceDirectory } from "./team-space-directory";
 
 /** 顶部与侧栏复用同一账户卡片；顶部额外保留版本和主题偏好。 */
-export function WorkspaceAccountMenu({ showSpaceCredits = false }: { showSpaceCredits?: boolean }) {
+export function WorkspaceAccountMenu() {
     const theme = useThemeStore((state) => state.theme);
     const setTheme = useThemeStore((state) => state.setTheme);
     const user = useUserStore((state) => state.user);
@@ -40,18 +38,6 @@ export function WorkspaceAccountMenu({ showSpaceCredits = false }: { showSpaceCr
                     <div className="workspace-topbar-account-menu">
                         <WorkspaceAccountCard
                             onNavigate={() => setMenuOpen(false)}
-                            onWallet={() => {
-                                setMenuOpen(false);
-                                openWorkspaceWallet();
-                            }}
-                            onSpaceCredits={
-                                showSpaceCredits
-                                    ? () => {
-                                          setMenuOpen(false);
-                                          openSpaceDirectory();
-                                      }
-                                    : undefined
-                            }
                         />
 
                         <div className="workspace-topbar-account-section">

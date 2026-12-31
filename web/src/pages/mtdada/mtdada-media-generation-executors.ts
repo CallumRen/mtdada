@@ -39,7 +39,6 @@ export async function executeVideoGeneration({
     applyGenerationTaskResult,
     registerPendingNodeIds,
     styleMetadata,
-    skillMetadata,
     taskContext,
     retryContext,
 }: MtdadaGenerationExecution) {
@@ -91,7 +90,6 @@ export async function executeVideoGeneration({
                 sourceNode?.metadata?.videoReferenceMode ??
                 (sourceNode?.type === MtdadaNodeType.Video && videoGenerationMetadata.videoEditOperation === "reference_to_video" && !videoGenerationMetadata.videoStartFrameNodeId && !videoGenerationMetadata.videoEndFrameNodeId ? "all" : undefined),
             ...styleMetadata,
-            ...skillMetadata,
         },
     };
     registerPendingNodeIds([videoId]);
@@ -152,7 +150,6 @@ export async function executeVideoGeneration({
                     promptTemplateVariables: sourceNode?.metadata?.promptTemplateVariables,
                     ...videoGenerationMetadata,
                     ...styleMetadata,
-                    ...skillMetadata,
                 },
             },
             {
@@ -250,7 +247,6 @@ export async function executeAudioGeneration({
     applyGenerationTaskResult,
     registerPendingNodeIds,
     taskContext,
-    skillMetadata,
     retryContext,
 }: MtdadaGenerationExecution) {
     const spec = NODE_DEFAULT_SIZE[MtdadaNodeType.Audio];
@@ -275,7 +271,6 @@ export async function executeAudioGeneration({
             ...mtdadaGenerationPromptMetadata(prompt, effectivePrompt),
             status: NODE_STATUS_LOADING,
             ...buildAudioGenerationMetadata(generationConfig),
-            ...skillMetadata,
         },
     };
     registerPendingNodeIds([audioId]);
@@ -307,7 +302,6 @@ export async function executeAudioGeneration({
                     ...(sourceNode?.metadata?.audioVoiceBindings?.length ? { audioVoiceBindings: sourceNode.metadata.audioVoiceBindings } : {}),
                     resolvedCharacterVersions: generationContext.resolvedCharacterVersions,
                     resolvedCharacterVoiceKey: generationContext.resolvedCharacterVoices[0]?.voiceKey,
-                    ...skillMetadata,
                 },
             },
             {

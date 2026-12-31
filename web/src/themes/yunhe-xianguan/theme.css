@@ -205,15 +205,6 @@
 :root[data-skin="yunhe-xianguan"].dark .app-user-workspace .creation-composer {
     background-color: #131c21;
 }
-:root[data-skin="yunhe-xianguan"].dark .app-user-workspace .app-workspace-topbar-credit-pill {
-    border-color: rgba(226, 233, 230, 0.11);
-    background: #131c21;
-    color: rgba(226, 233, 230, 0.75);
-}
-:root[data-skin="yunhe-xianguan"] .app-user-workspace .app-workspace-topbar-credit-pill:hover {
-    border-color: var(--yx-line-strong);
-    background: var(--yx-sheet);
-}
 :root[data-skin="yunhe-xianguan"].dark .app-user-workspace .creation-home-heading h1 {
     color: #e2e9e6;
 }
@@ -242,22 +233,6 @@
 :root[data-skin="yunhe-xianguan"] .app-user-workspace :is(.app-workspace-sidebar-checkin-claim, .app-workspace-sidebar-checkin.is-collapsed) {
     background: #1a242c;
     color: #f4f8f7;
-}
-
-/* ---------- 积分中心：上游紫青粉流光换成天青、鎏金、一点鹤顶红 ---------- */
-:root[data-skin="yunhe-xianguan"] .workspace-wallet-modal .ant-modal-container::before {
-    background: radial-gradient(22% 26% at 25% 25%, rgba(59, 116, 132, 0.2), transparent 70%), radial-gradient(18% 22% at 74% 30%, rgba(195, 53, 42, 0.12), transparent 70%), radial-gradient(22% 24% at 60% 72%, rgba(162, 134, 79, 0.16), transparent 70%);
-}
-:root[data-skin="yunhe-xianguan"] .workspace-wallet-shell::before {
-    background: radial-gradient(20% 24% at 75% 20%, rgba(59, 116, 132, 0.16), transparent 70%), radial-gradient(18% 20% at 82% 78%, rgba(162, 134, 79, 0.14), transparent 70%);
-    mix-blend-mode: multiply;
-}
-:root[data-skin="yunhe-xianguan"].dark .workspace-wallet-modal .ant-modal-container::before {
-    background: radial-gradient(22% 26% at 25% 25%, rgba(125, 178, 191, 0.2), transparent 70%), radial-gradient(18% 22% at 74% 30%, rgba(226, 89, 75, 0.16), transparent 70%), radial-gradient(22% 24% at 60% 72%, rgba(200, 173, 120, 0.14), transparent 70%);
-}
-:root[data-skin="yunhe-xianguan"].dark .workspace-wallet-shell::before {
-    background: radial-gradient(20% 24% at 75% 20%, rgba(125, 178, 191, 0.12), transparent 70%), radial-gradient(18% 20% at 82% 78%, rgba(200, 173, 120, 0.12), transparent 70%);
-    mix-blend-mode: screen;
 }
 
 /* ---------- 画布浮动工具条：半透明云笺 ---------- */
@@ -894,17 +869,6 @@
     background: var(--yx-sky);
     box-shadow: none;
     color: var(--yx-sheet);
-}
-
-/* ---------- 顶栏积分小葫芦 ---------- */
-:root[data-skin="yunhe-xianguan"] .app-workspace-credit-gift.is-yx-gourd,
-:root[data-skin="yunhe-xianguan"] .app-workspace-credit-gift.is-yx-gourd svg {
-    width: 18px;
-    height: 18px;
-    filter: none;
-}
-:root[data-skin="yunhe-xianguan"] .app-workspace-credit-gift.is-yx-gourd {
-    color: var(--yx-gilt);
 }
 
 /* ---------- 素材库空状态 ---------- */

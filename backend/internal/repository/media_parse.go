@@ -11,9 +11,10 @@ import (
 )
 
 var (
-	ErrParseSubmitted   = errors.New("duplicate parse submission")
-	ErrParseConcurrency = errors.New("parse concurrency exhausted")
-	ErrParseDaily       = errors.New("parse daily limit reached")
+	ErrParseStateConflict = errors.New("parse request is not pending")
+	ErrParseSubmitted     = errors.New("duplicate parse submission")
+	ErrParseConcurrency   = errors.New("parse concurrency exhausted")
+	ErrParseDaily         = errors.New("parse daily limit reached")
 )
 
 func parseDayStart() time.Time {
@@ -21,8 +22,7 @@ func parseDayStart() time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 }
 
-// BeginMediaParse 在同一事务里登记请求和预留积分，调用外部服务期间不占用数据库锁。
-func (r *Repository) BeginMediaParse(log *model.MediaParseLog, order *model.BillingOrder, concurrency, daily int) error {
+func (r *Repository) BeginMediaParse(log *model.MediaParseLog, concurrency, daily int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var user model.User
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").First(&user, "id = ?", log.UserID).Error; err != nil {
@@ -48,37 +48,26 @@ func (r *Repository) BeginMediaParse(log *model.MediaParseLog, order *model.Bill
 		if total > int64(daily) {
 			return ErrParseDaily
 		}
-		if order != nil {
-			return reserveBillingOrder(tx, order)
-		}
 		return nil
 	})
 }
 
 func (r *Repository) FinishMediaParse(log model.MediaParseLog) error {
-	return r.Transaction(func(tx *Repository) error {
-		updated := tx.db.Model(&model.MediaParseLog{}).Where("id = ? AND status = ?", log.ID, "pending").Updates(map[string]any{"status": log.Status, "media": log.Media, "failure": log.Failure, "elapsed_ms": log.ElapsedMs, "charged_microcredits": log.ChargedMicrocredits})
-		if updated.Error != nil {
-			return updated.Error
-		}
-		if updated.RowsAffected != 1 {
-			return ErrBillingStateConflict
-		}
-		if log.OrderID == "" {
-			return nil
-		}
-		if log.Status == "success" && log.ChargedMicrocredits > 0 {
-			return tx.SettleBillingOrder(log.OrderID, "")
-		}
-		reason := log.Failure
-		if reason == "" {
-			reason = "仅返回试听片段，免收积分"
-		}
-		return tx.RefundBillingOrder(log.OrderID, reason)
-	})
+	if log.Status != "success" && log.Status != "failed" {
+		return ErrParseStateConflict
+	}
+	updated := r.db.Model(&model.MediaParseLog{}).
+		Where("id = ? AND user_id = ? AND status = ?", log.ID, log.UserID, "pending").
+		Updates(map[string]any{"status": log.Status, "media": log.Media, "failure": log.Failure, "elapsed_ms": log.ElapsedMs})
+	if updated.Error != nil {
+		return updated.Error
+	}
+	if updated.RowsAffected != 1 {
+		return ErrParseStateConflict
+	}
+	return nil
 }
 
-// RecoverMediaParses 独立回收中断的解析请求，不受通用账单自动退款开关影响。
 func (r *Repository) RecoverMediaParses(before time.Time) error {
 	var rows []model.MediaParseLog
 	if err := r.db.Where("status = ? AND created_at < ?", "pending", before).Order("created_at").Limit(100).Find(&rows).Error; err != nil {
@@ -89,7 +78,7 @@ func (r *Repository) RecoverMediaParses(before time.Time) error {
 		row.Status = "failed"
 		row.Failure = "请求中断或超时"
 		row.ElapsedMs = time.Since(row.CreatedAt).Milliseconds()
-		if err := r.FinishMediaParse(row); err != nil && !errors.Is(err, ErrBillingStateConflict) {
+		if err := r.FinishMediaParse(row); err != nil && !errors.Is(err, ErrParseStateConflict) {
 			failed = err
 		}
 	}
@@ -105,13 +94,12 @@ type MediaParseHistory struct {
 	Total     int64             `json:"total"`
 	Today     int64             `json:"today"`
 	Succeeded int64             `json:"succeeded"`
-	Credits   int64             `json:"credits"`
 }
 
 func (r *Repository) MediaParseHistory(page int, user, platform, status string) (MediaParseHistory, error) {
 	var result MediaParseHistory
 	err := r.db.Model(&model.MediaParseLog{}).Where("created_at >= ?", parseDayStart()).
-		Select("COUNT(*) AS today, COUNT(CASE WHEN status='success' THEN 1 END) AS succeeded, COALESCE(SUM(charged_microcredits),0) AS credits").Scan(&result).Error
+		Select("COUNT(*) AS today, COUNT(CASE WHEN status='success' THEN 1 END) AS succeeded").Scan(&result).Error
 	if err != nil {
 		return result, err
 	}

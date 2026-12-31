@@ -1,129 +1,70 @@
 import { useMemo } from "react";
 
 import { AssetLibraryPickerModal, type AssetLibraryPickerItem, type AssetPickerMediaKind } from "@/components/assets/asset-library-picker-modal";
-import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
-import { externalAssetToInsertPayload, imageAssetInsertSource, type InsertAssetPayload } from "@/components/mtdada/asset-picker-modal";
+import { imageAssetInsertSource, type InsertAssetPayload } from "@/components/mtdada/asset-picker-modal";
 import { compileCharacterReferencePrompt } from "@/lib/mtdada/mtdada-character-reference";
 import { ASSET_CATEGORY_LABELS, normalizeAssetCategory } from "@/lib/asset-category";
 import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
-import type { ProjectAsset, ProjectDetail } from "@/services/api/projects";
+import type { ProjectAsset } from "@/services/api/projects";
 import { getRemoteAsset } from "@/services/api/user-data";
 import { useAssetStore, type Asset } from "@/stores/use-asset-store";
 
 const categoryLabels: Record<string, string> = { all: "全部资产", ...ASSET_CATEGORY_LABELS };
 
-/** 弹窗标题与底部说明：未关联项目的自由画布展示的是个人素材库，标题不能写成“项目资产”。 */
-export function projectAssetModalCopy(linkedToProject: boolean) {
-    return linkedToProject ? { title: "项目资产", note: "角色引用会在生成时解析当前角色版本" } : { title: "我的素材", note: "当前画布未关联项目，以下为你的全部素材" };
-}
+export const projectAssetModalCopy = { title: "我的素材", note: "从个人素材库选择素材" };
 
 type ProjectPickerItem = { id: string; category: string; folderId?: string; project?: ProjectAsset; character?: ProjectAsset; media?: Asset };
 
 export function MtdadaProjectAssetModal({
     open,
-    detail,
-    initialCategory = "all",
-    initialFolderId = "all",
     onClose,
     onInsert,
-    onInsertFolder,
 }: {
     open: boolean;
-    detail?: ProjectDetail;
-    initialCategory?: string;
-    initialFolderId?: string;
     onClose: () => void;
     onInsert: (payloads: InsertAssetPayload[]) => Promise<void> | void;
-    onInsertFolder?: (folderId: string) => Promise<void> | void;
 }) {
     const mediaAssets = useAssetStore((state) => state.assets);
-    const externalAssetSources = useExternalAssetSources(open);
-    const items = useMemo<ProjectPickerItem[]>(() => {
-        const mediaById = new Map(mediaAssets.map((asset) => [asset.id, asset]));
-        const projectItems = (detail?.assets || []).flatMap((asset): ProjectPickerItem[] => {
-            if (asset.category === "character" && asset.character) return [{ id: asset.id, category: "character", folderId: asset.folderId, project: asset, character: asset }];
-            const media = mediaById.get(asset.id);
-            if (media?.status === "archived") return [];
-            return asset.mediaType === "model" || asset.mediaType === "entity" ? [] : [{ id: asset.id, category: normalizeAssetCategory(asset.category || media?.category), folderId: asset.folderId, project: asset, media }];
-        });
-        if (detail) return projectItems;
-        // 自由画布未关联项目时回退到个人素材库。
-        return mediaAssets.filter((asset) => asset.kind !== "model" && asset.kind !== "entity" && asset.status !== "archived").map((media): ProjectPickerItem => ({ id: media.id, category: normalizeAssetCategory(media.category), media }));
-    }, [detail?.assets, mediaAssets]);
     const localPickerItems = useMemo<AssetLibraryPickerItem[]>(
         () =>
-            items.map((item) => {
-                const character = item.character;
-                const project = item.project;
-                const media = item.media;
-                const coverRepresentation =
-                    character?.character?.representations.find((representation) => representation.role === "turnaround_sheet") ||
-                    character?.character?.representations.find((representation) => representation.role === "primary") ||
-                    character?.character?.representations.find((representation) => representation.role === "front");
-                const remoteResourceId = resourceIdFromStorageKey(project?.storageKey);
-                // 项目资产可能只有服务端记录、没有本地素材，媒体类型要显式声明，筛选才能覆盖它们。
-                const mediaKind = character ? undefined : pickerMediaKind(media?.kind || project?.mediaType);
-                return {
-                    id: item.id,
-                    title: character?.title || project?.title || media?.title || "未命名资产",
-                    category: item.category,
-                    folderId: item.folderId,
-                    kindLabel: character ? "角色卡" : mediaKind === "video" ? "视频" : mediaKind === "audio" ? "音频" : mediaKind === "text" ? "文本" : "图片",
-                    mediaKind,
-                    asset: media,
-                    imageUrl: coverRepresentation ? resourceFileUrl(coverRepresentation.resourceId) : project?.mediaType === "image" && remoteResourceId ? resourceFileUrl(remoteResourceId) : undefined,
-                    imageStorageKey: coverRepresentation ? `resource:${coverRepresentation.resourceId}` : remoteResourceId ? `resource:${remoteResourceId}` : undefined,
-                    imageFit: character ? "contain" : "cover",
-                    description: character ? `${character.character?.visualStatus === "ready" ? "形象就绪" : "形象待完善"} · ${character.character?.voiceStatus === "ready" ? "声音已绑定" : "声音未绑定"}` : project?.previewText,
-                    searchText: [media?.tags?.join(" ") || "", project?.previewText || ""].join(" "),
-                };
-            }),
-        [items],
+            mediaAssets
+                .filter((asset) => asset.kind !== "model" && asset.kind !== "entity" && asset.status !== "archived")
+                .map((asset) => {
+                    const mediaKind = pickerMediaKind(asset.kind);
+                    return {
+                        id: asset.id,
+                        title: asset.title || "未命名资产",
+                        category: normalizeAssetCategory(asset.category),
+                        kindLabel: mediaKind === "video" ? "视频" : mediaKind === "audio" ? "音频" : mediaKind === "text" ? "文本" : "图片",
+                        mediaKind,
+                        asset,
+                        searchText: asset.tags?.join(" ") || "",
+                    };
+                }),
+        [mediaAssets],
     );
-    const pickerItems = useMemo<AssetLibraryPickerItem[]>(() => [...localPickerItems, ...externalAssetSources.items], [externalAssetSources.items, localPickerItems]);
-    const copy = projectAssetModalCopy(Boolean(detail));
 
     return (
         <AssetLibraryPickerModal
-            remoteLibrary={!detail}
-            // 自由画布读的是服务端分页素材，多数不在本地缓存里；确认时按 ID 读取完整记录再插入。
-            acceptRemoteItems={!detail}
+            remoteLibrary
+            acceptRemoteItems
             open={open}
             mediaKinds={["image", "video", "audio", "text"]}
-            items={pickerItems}
-            categoryLabels={{ ...categoryLabels, ...externalAssetSources.categoryLabels }}
-            initialCategory={initialCategory}
-            initialFolderId={initialFolderId}
-            folders={externalAssetSources.folders}
-            folderActionSource="local"
-            title={copy.title}
+            items={localPickerItems}
+            categoryLabels={categoryLabels}
+            title={projectAssetModalCopy.title}
             confirmLabel={(count) => `引入已选资产${count ? `（${count}）` : ""}`}
             emptyTitle="此分类没有可引用资产"
-            emptyDescription={detail ? "先在项目角色与资产中完成角色确认或素材关联。" : "当前为自由画布，可先在素材库添加内容。"}
-            footerNote={externalAssetSources.error || copy.note}
-            onFolderAction={
-                onInsertFolder
-                    ? async (folderId) => {
-                          await onInsertFolder(folderId);
-                          onClose();
-                      }
-                    : undefined
-            }
+            emptyDescription="可先在素材库添加内容。"
+            footerNote={projectAssetModalCopy.note}
             onClose={onClose}
             onConfirm={async (ids, pickedItems) => {
                 const payloads = await Promise.all(
                     ids.map(async (id) => {
-                        const external = externalAssetSources.items.find((item) => item.id === id)?.external;
-                        if (external) return externalAssetToInsertPayload(external);
-                        const item = items.find((candidate) => candidate.id === id);
-                        if (!item && !detail && pickedItems?.some((picked) => picked.id === id && picked.asset)) {
-                            const { asset } = await getRemoteAsset(id);
-                            return toInsertPayload({ id, category: normalizeAssetCategory(asset.category), media: asset });
-                        }
-                        if (!item) throw new Error("所选资产已不存在，请重新选择");
-                        if (!item.project?.visual && (item.media || item.character || !item.project)) return toInsertPayload(item);
-                        const { asset } = await getRemoteAsset(item.project.id);
-                        return toInsertPayload({ ...item, media: asset });
+                        const local = localPickerItems.find((item) => item.id === id)?.asset;
+                        const media = local || (pickedItems?.some((item) => item.id === id && item.asset) ? (await getRemoteAsset(id)).asset : undefined);
+                        if (!media) throw new Error("所选资产已不存在，请重新选择");
+                        return toInsertPayload({ id, category: normalizeAssetCategory(media.category), media });
                     }),
                 );
                 if (!payloads.length) return;

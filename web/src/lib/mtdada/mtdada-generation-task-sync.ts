@@ -157,10 +157,6 @@ export function audioMetadata(audio: UploadedFile): MtdadaNodeMetadata {
 
 function workflowMetadataForResultNode(): Partial<MtdadaNodeMetadata> {
     return {
-        workflowProvider: undefined,
-        runningHubWorkflowId: undefined,
-        runningHubWorkflowKind: undefined,
-        workflowParameters: undefined,
     };
 }
 
@@ -501,7 +497,6 @@ async function buildGenerationTaskNodeResults(node: MtdadaNodeData, task: Genera
                 versionPrimary: undefined,
                 mediaVersions: undefined,
                 currentMediaVersionId: undefined,
-                agentGenerationContinuation: undefined,
             },
         });
     }
@@ -723,7 +718,6 @@ export async function buildExperimentalImageLayerResult(root: MtdadaNodeData, no
 
 export async function syncGenerationTaskToMtdadaStore(task: GenerationTask) {
     if (task.status !== "succeeded" || !task.projectId) return false;
-    // 短剧任务使用业务项目 ID，不能拿它请求同名的画布项目。
     const domainProjectId = task.clientContext?.domainProjectId || generationTaskInput(task)?.metadata?.domainProjectId;
     if (domainProjectId === task.projectId || !generationTaskNodeId(task)) return false;
     return runGenerationConsumer(undefined, async (signal) => {

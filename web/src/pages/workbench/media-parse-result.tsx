@@ -1,7 +1,7 @@
 import { App, Button, Image } from "antd";
 import { Check, CheckCircle2, Copy, Download, FileText, ImageIcon, Music, Play, RotateCcw, Subtitles } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { parseCredits, toSRT } from "@/lib/media-parse";
+import { toSRT } from "@/lib/media-parse";
 import type { ParsedMedia, ParsedWork, Subtitle } from "@/services/api/media-parse";
 import { saveAs } from "file-saver";
 
@@ -307,7 +307,6 @@ export function MediaParseResult({ work, onReset }: { work: ParsedWork; onReset?
                         <CheckCircle2 size={15} />
                         <span>解析成功</span>
                     </span>
-                    <span className="mp-charge-pill">{work.chargedMicrocredits ? `已扣除 ${parseCredits(work.chargedMicrocredits)} 积分` : "本次未扣积分"}</span>
                 </div>
                 <div className="mp-result-ribbon-right">
                     <span className="mp-help">直链具时效性，请及时下载保存</span>

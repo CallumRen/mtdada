@@ -167,7 +167,7 @@ func (s *Service) routedModelForTaskSelection(task *model.Task) (*RoutedModel, e
 	if logicalModel.PricePolicy == "channel" && !channelModel.PriceConfigured {
 		return nil, errors.New("任务使用的模型服务价格配置已失效")
 	}
-	if logicalModel.PricePolicy == "unified" && logicalModel.BillingMode == "token" && !supportsTokenBilling(logicalModel.Capability, channelModel.Protocol) {
+	if logicalModel.PricePolicy == "unified" && logicalModel.BillingMode == "token" && !supportsTokenBilling(logicalModel.Capability) {
 		return nil, errors.New("任务使用的模型服务不再支持当前 Token 计费配置")
 	}
 	routed := &RoutedModel{LogicalModel: *logicalModel, Revision: *revision, Route: *route, ChannelModel: *channelModel, CapabilitySpec: capabilitySpec, Defaults: defaults}
@@ -253,10 +253,7 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 	for _, attempt := range attempts {
 		tried[attempt.RouteID] = true
 	}
-	actorID, err := s.taskModelActor(task)
-	if err != nil {
-		return nil, err
-	}
+	actorID := task.UserID
 	access, err := s.userGroupAccess(actorID)
 	if err != nil {
 		return nil, err
@@ -322,7 +319,7 @@ func (s *Service) switchTaskToNextRoute(task *model.Task, attempts []model.Route
 			return nil, BadAuthRequest("模型服务价格发生变化，当前积分余额不足")
 		}
 		if errors.Is(err, repository.ErrBillingChargeLimit) {
-			return nil, creationConflict("备用线路报价超过已批准费用上限，未切换线路；请重新确认生成报价")
+			return nil, BadAuthRequest("备用线路报价超出上限")
 		}
 		return nil, err
 	}

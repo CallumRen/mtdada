@@ -1,18 +1,13 @@
-import { workspacePath } from "@/lib/workspace-routes";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Clapperboard, CloudDownload, CopyPlus, Ellipsis, Focus, FolderKanban, Home, ImagePlus, LayoutGrid, Workflow, LoaderCircle, Menu, PanelsLeftBottom, Pencil, Plus, Redo2, Save, Search, Share2, Trash2, Undo2, Upload } from "lucide-react";
 import { Button, Dropdown } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 
-import { WorkspaceCreditGiftMark } from "@/components/layout/workspace-credit-gift-mark";
 import { WorkspaceAccountMenu } from "@/components/layout/workspace-account-menu";
 import { useMediaQuery } from "@/hooks/use-media-query";
-import { useWalletBalance } from "@/hooks/use-wallet-balance";
-import { openWorkspaceWallet } from "@/lib/workspace-wallet";
 import { mtdadaDockStyle } from "@/lib/mtdada/mtdada-aceternity-style";
 import type { MtdadaContextSummary } from "@/lib/mtdada/mtdada-context-summary";
-import type { MtdadaShortDramaProgress } from "@/lib/mtdada/mtdada-short-drama";
 import { mtdadaThemes, type MtdadaTheme } from "@/lib/mtdada-theme";
 import { useMtdadaThemeStore } from "@/stores/mtdada/use-mtdada-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
@@ -40,8 +35,6 @@ type MtdadaProjectHeadingProps = {
     onRedo: () => void;
     syncIcon?: ReactNode;
     onOpenSearch: () => void;
-    /** kind=drama 表示关联的是自动制作短剧，链接回短剧制作台。 */
-    projectContext?: MtdadaContextSummary & { projectId: string; projectName: string; kind?: "drama" };
 };
 
 type MtdadaTopBarProps = Pick<MtdadaProjectHeadingProps, "view" | "onViewChange" | "onOpenSearch"> & {
@@ -53,7 +46,6 @@ type MtdadaTopBarProps = Pick<MtdadaProjectHeadingProps, "view" | "onViewChange"
     onShare?: () => void;
     shortcutRequestNonce: number;
     onEnterFocusMode: () => void;
-    shortDramaGuide?: { progress: MtdadaShortDramaProgress; collapsed: boolean; onToggle: () => void };
 };
 
 export function MtdadaProjectHeading({
@@ -76,7 +68,6 @@ export function MtdadaProjectHeading({
     onRedo,
     syncIcon,
     onOpenSearch,
-    projectContext,
 }: MtdadaProjectHeadingProps) {
     const theme = mtdadaThemes[useMtdadaThemeStore((state) => state.theme)];
     const titleRef = useRef<HTMLDivElement>(null);
@@ -106,8 +97,8 @@ export function MtdadaProjectHeading({
                                 onClick: () => onViewChange(view === "mtdada" ? "assets" : "mtdada"),
                             },
                             { type: "divider" },
-                            { key: "home", icon: <Home className="size-4" />, label: <Link to={workspacePath("/")}>主页</Link> },
-                            { key: "projects", icon: <LayoutGrid className="size-4" />, label: <Link to={workspacePath("/mtdada")}>画布</Link> },
+                            { key: "home", icon: <Home className="size-4" />, label: <Link to={"/"}>主页</Link> },
+                            { key: "projects", icon: <LayoutGrid className="size-4" />, label: <Link to={"/mtdada"}>画布</Link> },
                             { type: "divider" },
                             { key: "new", icon: <Plus className="size-4" />, label: "新建画布", onClick: onCreateProject },
                             { key: "delete", danger: true, icon: <Trash2 className="size-4" />, label: "删除当前画布", onClick: onDeleteProject },
@@ -128,7 +119,7 @@ export function MtdadaProjectHeading({
             </MtdadaTopBarTooltip>
 
             <MtdadaTopBarTooltip label="返回主页">
-                <Link to={workspacePath("/")} className="mtdada-topbar-action grid size-9 shrink-0 place-items-center rounded-full" style={{ color: theme.node.text }} aria-label="返回主页">
+                <Link to={"/"} className="mtdada-topbar-action grid size-9 shrink-0 place-items-center rounded-full" style={{ color: theme.node.text }} aria-label="返回主页">
                     <Home className="size-5" />
                 </Link>
             </MtdadaTopBarTooltip>
@@ -167,38 +158,17 @@ export function MtdadaProjectHeading({
                         </MtdadaTopBarTooltip>
                     </div>
                 )}
-                {projectContext && !isTitleEditing ? (
-                    <div className="mtdada-topbar-project-context mt-0.5 flex w-full min-w-0 items-center gap-2 overflow-hidden text-[var(--fs-tiny)]" style={{ color: theme.node.muted }}>
-                        <Link
-                            to={`/projects/${encodeURIComponent(projectContext.projectId)}`}
-                            className="inline-flex min-w-0 items-center gap-1 hover:underline"
-                            title={projectContext.kind === "drama" ? `打开短剧制作台：${projectContext.projectName}` : `返回项目：${projectContext.projectName}`}
-                        >
-                            {projectContext.kind === "drama" ? <Clapperboard className="size-3 shrink-0" /> : <FolderKanban className="size-3 shrink-0" />}
-                            <span className="max-w-[120px] truncate">{projectContext.projectName}</span>
-                        </Link>
-                        <span aria-hidden>·</span>
-                        <button type="button" className="min-w-0 truncate hover:underline" onClick={onOpenSearch} title="搜索并定位章节或镜头">
-                            {projectContext.chapterLabel || `${projectContext.nodeCount} 个节点`}
-                            {projectContext.shotLabel ? ` · ${projectContext.shotLabel}` : ""}
-                            {projectContext.selectedCount ? ` · 已选 ${projectContext.selectedCount}` : ""}
-                        </button>
-                    </div>
-                ) : null}
             </div>
             {syncIcon}
         </header>
     );
 }
 
-export function MtdadaTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onImportMtdada, onShare, shortcutRequestNonce, onEnterFocusMode, shortDramaGuide }: MtdadaTopBarProps) {
+export function MtdadaTopBar({ projectHeading, view, onViewChange, onOpenSearch, onImportLibTV, onImportTapNow, onImportJimeng, onImportMtdada, onShare, shortcutRequestNonce, onEnterFocusMode }: MtdadaTopBarProps) {
     const theme = mtdadaThemes[useMtdadaThemeStore((state) => state.theme)];
     const dockStyle = mtdadaDockStyle(theme, theme.node.text);
     const user = useUserStore((state) => state.user);
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
-    const teamsEnabled = useUserStore((state) => state.features.teamsEnabled);
     const compact = useMediaQuery("(max-width: 767px)");
-    const { availableMicrocredits, refreshing } = useWalletBalance(user?.id, creditsEnabled);
     const [shortcutsOpen, setShortcutsOpen] = useState(false);
     const [importMenuOpen, setImportMenuOpen] = useState(false);
 
@@ -226,7 +196,6 @@ export function MtdadaTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                         { key: "search", icon: <Search className="size-4" />, label: "搜索节点", onClick: onOpenSearch },
                                         { key: "focus", icon: <Focus className="size-4" />, label: "进入专注模式", onClick: onEnterFocusMode },
                                         ...(onShare ? [{ key: "share", icon: <Share2 className="size-4" />, label: "分享画布", onClick: onShare }] : []),
-                                        ...(shortDramaGuide ? [{ key: "guide", icon: <Clapperboard className="size-4" />, label: shortDramaGuide.collapsed ? "展开短剧流程" : "收起短剧流程", onClick: shortDramaGuide.onToggle }] : []),
                                         { type: "divider" },
                                         ...(onImportMtdada ? [{ key: "mtdada-zip", icon: <CopyPlus className="size-4" />, label: "导入画布 ZIP", onClick: onImportMtdada }] : []),
                                         { key: "libtv", icon: <CopyPlus className="size-4" />, label: "导入 LibTV 画布", onClick: onImportLibTV },
@@ -239,7 +208,7 @@ export function MtdadaTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                     <Ellipsis className="size-5" />
                                 </button>
                             </Dropdown>
-                            <WorkspaceAccountMenu showSpaceCredits={creditsEnabled && teamsEnabled} />
+                            <WorkspaceAccountMenu />
                         </>
                     ) : (
                         <>
@@ -278,38 +247,9 @@ export function MtdadaTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                                     </Button>
                                 </Dropdown>
                             </MtdadaTopBarTooltip>
-                            {user && creditsEnabled ? (
-                                <MtdadaTopBarTooltip label="打开积分中心">
-                                    <button
-                                        type="button"
-                                        className="mtdada-topbar-action inline-flex h-9 min-w-[5.5rem] items-center justify-center gap-2 rounded-lg px-2 text-xs font-medium tabular-nums"
-                                        style={{ color: theme.node.text }}
-                                        aria-label="打开积分中心"
-                                        onClick={() => openWorkspaceWallet()}
-                                    >
-                                        {refreshing && availableMicrocredits === null ? <LoaderCircle className="size-3.5 animate-spin opacity-60" style={{ color: theme.accent.primary }} /> : <WorkspaceCreditGiftMark className="is-compact" />}
-                                        <span>{availableMicrocredits === null ? "--" : (availableMicrocredits / 1_000_000).toLocaleString("zh-CN", { maximumFractionDigits: 3 })}</span>
-                                    </button>
-                                </MtdadaTopBarTooltip>
-                            ) : null}
                             <MtdadaTopBarTooltip label="进入专注模式（Shift + Ctrl/Cmd + F）">
                                 <Button type="text" className="mtdada-topbar-action !h-10 !w-10 !min-w-10 !rounded-xl !p-0" style={{ color: theme.node.text }} icon={<Focus className="size-4" />} onClick={onEnterFocusMode} aria-label="进入专注模式" />
                             </MtdadaTopBarTooltip>
-                            {shortDramaGuide ? (
-                                <MtdadaTopBarTooltip label={shortDramaGuide.collapsed ? "展开短剧流程" : "收起短剧流程"}>
-                                    <Button
-                                        type="text"
-                                        className="mtdada-topbar-action !h-10 !rounded-xl !px-2 !font-medium"
-                                        style={{ color: theme.node.text, background: shortDramaGuide.collapsed ? undefined : theme.toolbar.activeBg }}
-                                        icon={<Clapperboard className="size-4" />}
-                                        onClick={shortDramaGuide.onToggle}
-                                        aria-label="短剧流程"
-                                        aria-pressed={!shortDramaGuide.collapsed}
-                                    >
-                                        <span className="tabular-nums">{shortDramaGuide.progress.completedCount}/5</span>
-                                    </Button>
-                                </MtdadaTopBarTooltip>
-                            ) : null}
                             {onShare && (
                                 <MtdadaTopBarTooltip label="分享画布">
                                     <Button type="text" className="mtdada-topbar-action !h-10 !w-10 !min-w-10 !rounded-xl !p-0" style={{ color: theme.node.text }} icon={<Share2 className="size-4" />} onClick={onShare} aria-label="分享画布" />

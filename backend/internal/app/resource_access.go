@@ -119,25 +119,6 @@ func (s *Service) resolveResourceAccessWithStorage(resource *model.Resource, opt
 		return nil, err
 	}
 	resource = &resolved
-	if teamID, team := model.TeamIDFromContentKey(resource.UserID); team {
-		if options.Purpose == assets.PurposeProvider {
-			return nil, Forbidden("空间媒体不能生成公开访问地址")
-		}
-		if resource.Status != model.ResourceStatusReady {
-			return nil, assets.AccessError(409, "resource_not_ready", "资源尚未上传完成")
-		}
-		now := time.Now().UTC()
-		access := &ResourceAccess{ResourceID: resource.ID, RequestedVariant: options.Variant, ActualVariant: assets.VariantOriginal, Delivery: assets.DeliveryProxy, IssuedAt: now, RefreshAt: now.Add(time.Hour), Revision: resource.ETag, URL: "/api/teams/" + url.PathEscape(teamID) + "/workspace/resources/" + url.PathEscape(resource.ID) + "/file"}
-		if options.Variant == assets.VariantThumbnail {
-			access.ActualVariant, access.FallbackReason = assets.ThumbnailVariant(resource)
-			access.Revision += ":" + resource.ThumbnailStatus
-			if access.ActualVariant == assets.VariantThumbnail {
-				access.URL += "?variant=thumbnail"
-			}
-			s.describePendingResourceThumbnail(resource, access)
-		}
-		return access, nil
-	}
 	var setting ossSettingValue
 	if resource.Provider != "local" {
 		var err error
@@ -150,13 +131,6 @@ func (s *Service) resolveResourceAccessWithStorage(resource *model.Resource, opt
 		setting.Runtime = s.storageSettingWithRuntimePolicy(ossSettingValue{}).Runtime
 	}
 	access, err := assets.ResolveAccess(resource, setting, options, time.Now().UTC(), func(variant assets.ResourceVariant, expires time.Time) (string, error) {
-		if options.Purpose == assets.PurposeEcommerceExport {
-			u := &url.URL{Path: "/api/resources/" + url.PathEscape(resource.ID) + "/file"}
-			q := u.Query()
-			q.Set("purpose", string(options.Purpose))
-			u.RawQuery = q.Encode()
-			return u.String(), nil
-		}
 		return s.signedResourceAccessURL(resource, variant, expires, options.Purpose == assets.PurposeProvider)
 	})
 	if err == nil {
@@ -286,9 +260,6 @@ func (s *Service) PreparePublicResourceDelivery(id, expires, signature string, o
 	resource, err := s.repo.Resource(id)
 	if err != nil {
 		return nil, Forbidden("匿名下载链接无效")
-	}
-	if _, team := model.TeamIDFromContentKey(resource.UserID); team {
-		return nil, Forbidden("空间媒体需要成员身份")
 	}
 	if options.Variant == assets.VariantThumbnail {
 		variant, _ := assets.ThumbnailVariant(resource)

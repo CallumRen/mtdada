@@ -46,7 +46,6 @@ type RegisterRequest struct {
 	DisplayName        string          `json:"displayName"`
 	Password           string          `json:"password"`
 	AcceptedTerms      bool            `json:"acceptedTerms"`
-	ReferralCode       string          `json:"referralCode"`
 }
 
 type LoginRequest struct {
@@ -344,12 +343,6 @@ func (s *Service) Register(req RegisterRequest) (*AuthSessionResult, error) {
 	}
 	if err != nil {
 		return nil, err
-	}
-	if err := s.host.EnsureSignupBonus(user.ID); err != nil {
-		return nil, err
-	}
-	if count > 0 {
-		s.host.BindReferral(user.ID, req.ReferralCode)
 	}
 	method := "password"
 	if req.wechatRegistration != nil {

@@ -8,7 +8,7 @@ import type { LogView } from "./log-view";
 
 const views = [
     { value: "troubleshoot", label: "排障", icon: Activity },
-    { value: "billing", label: "计费", icon: ReceiptText },
+    { value: "usage", label: "用量", icon: ReceiptText },
     { value: "all", label: "全部字段", icon: Columns3 },
 ] as const;
 

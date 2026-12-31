@@ -8,7 +8,7 @@ import (
 )
 
 func TestGuestModelCatalogUsesDefaultGroupVisibilityAndPricing(t *testing.T) {
-	s, _, _, _ := creationTestService(t)
+	s, _ := newGenerationTestService(t)
 	user, err := s.repo.User("user")
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +53,7 @@ func TestGuestModelCatalogUsesDefaultGroupVisibilityAndPricing(t *testing.T) {
 
 // 分组 -> 渠道 -> 模型：可见性、分组折扣、模型倍率和货币换算在目录、报价与账单中必须一致。
 func TestUserGroupChannelVisibilityDiscountAndCurrencyPricing(t *testing.T) {
-	s, db, _, _ := creationTestService(t)
+	s, db := newGenerationTestService(t)
 	admin := &model.User{ID: "group-admin", Role: model.UserRoleAdmin}
 	quote := func() (int64, error) {
 		result, err := s.QuoteChannelModel("user", ChannelModelQuoteRequest{ChannelID: "channel", ModelKey: "text-test", Intent: ModelRequestIntent{Capability: "text", Operation: "text_generation"}})

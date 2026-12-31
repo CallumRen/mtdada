@@ -81,7 +81,7 @@ func TestTaskDeadlineRenewalAndTerminalFencing(t *testing.T) {
 				t.Fatalf("renew lost=%v: %v", lost, err)
 			}
 			billing, replay := &taskTerminalBillingStub{}, &taskTerminalReplayStub{}
-			terminal := newTaskTerminalCoordinatorForTest(repo, billing, replay, &taskTerminalLoggerStub{}, &taskTerminalOutputStub{})
+			terminal := newTaskTerminalCoordinatorForTest(repo, billing, replay, &taskTerminalLoggerStub{})
 			err = terminal.handleExecutionFailure(task, ctx.Err(), false, false)
 			stored, readErr := repo.Task(task.ID)
 			if readErr != nil {

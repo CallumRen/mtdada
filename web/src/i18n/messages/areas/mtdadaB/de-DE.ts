@@ -158,7 +158,7 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
         projectionAfterLabel: "Bildprojektion: 3 s später",
         projectionAfterDesc: "Das Bild von 3 Sekunden später erzeugen",
         previsLabel: "Previs-Bühne erstellen",
-        previsDesc: "Den Agenten das Bild analysieren und als bearbeitbare 3D-Previs-Bühne nachbauen lassen",
+        previsDesc: "Dieses Bild analysieren und als bearbeitbare 3D-Szene nachbauen",
         storyboardLabel: "Storyboard",
         storyboardDesc: "Standardmäßig 15 Sekunden und 6 Einstellungen; erzeugt fortlaufende Story-Panels mit Notizen außerhalb des Bildes",
         storyboardPlaceholder: "Beschreiben Sie eine Szene von 10–15 Sekunden. Wer handelt wo und was ändert sich? Ergänzen Sie für die 4–8 Einstellungen eine Figur in vier Ansichten oder eine Schauplatzreferenz.",
@@ -329,7 +329,6 @@ export const deDE: DeepStringRecord<typeof zhCN> = {
     },
     textDetection: {
         unsupported: "Das aktuelle Textmodell unterstützt keine Bildeingabe. Wählen Sie in den Einstellungen ein Textmodell mit Bildverständnis",
-        price: "Etwa {{credits}} Credits pro Durchlauf",
     },
     portraitTexture: {
         title: "Hauttextur",

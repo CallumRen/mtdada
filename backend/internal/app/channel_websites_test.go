@@ -73,7 +73,7 @@ func TestChannelWebsiteKeysUpdateAndIsolation(t *testing.T) {
 	t.Setenv("MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	svc, db := newChannelModelTestService(t)
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
-	site, err := svc.SaveAdminChannelWebsite(admin, "", ChannelWebsiteRequest{Name: "Website", BaseURL: "http://127.0.0.1:18486/v1", APIFormat: "gemini"})
+	site, err := svc.SaveAdminChannelWebsite(admin, "", ChannelWebsiteRequest{Name: "Website", BaseURL: "http://127.0.0.1:18486/v1", APIFormat: "openai"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestChannelWebsiteKeysUpdateAndIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.WebsiteID != b.WebsiteID || a.APIFormat != "gemini" {
+	if a.WebsiteID != b.WebsiteID || a.APIFormat != "openai" {
 		t.Fatal("website connection not applied")
 	}
 	_, err = svc.SaveAdminChannelWebsite(admin, site.ID, ChannelWebsiteRequest{Name: "Website", BaseURL: "http://127.0.0.1:18486/tenant", APIFormat: "openai", Headers: []OutboundHeader{{Name: "Anthropic-Version", Value: "2023-06-01"}}, ExpectedUpdatedAt: site.UpdatedAt})
@@ -312,5 +312,13 @@ func TestChannelProtocolSelectionOnlyExplicitChangesAndSiteScope(t *testing.T) {
 	if err != nil || suggestion.Source != "none" {
 		data, _ := json.Marshal(suggestion)
 		t.Fatalf("cross site leak: %s %v", data, err)
+	}
+}
+
+func TestChannelWebsiteRejectsUnknownCatalogFormat(t *testing.T) {
+	svc, _ := newChannelModelTestService(t)
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	if _, err := svc.SaveAdminChannelWebsite(admin, "", ChannelWebsiteRequest{Name: "Catalog", BaseURL: "https://8.8.8.8/v1", APIFormat: "unsupported"}); err == nil {
+		t.Fatal("unsupported catalog format accepted")
 	}
 }

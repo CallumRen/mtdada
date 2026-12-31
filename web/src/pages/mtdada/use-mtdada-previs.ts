@@ -10,9 +10,6 @@ import { resolvePrevisShotCameraMove } from "@/lib/mtdada/previs/previs-camera-t
 import { findAvailableGenerationGroupPosition } from "@/lib/mtdada/mtdada-generation-layout";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { createPrevisSceneFromTemplate, type PrevisTemplateId } from "@/lib/mtdada/previs/previs-templates";
-import type { DramaPrevisRequest } from "@/lib/mtdada/drama-previs";
-import { dramaCastAssetCategory, dramaSegmentPrompt } from "@/lib/mtdada/drama-mtdada-projection";
-import { ensureDramaMtdadaAssets } from "@/services/drama-mtdada";
 import { resourceFileUrl } from "@/services/api/resources";
 import { mergePrevisOutputPreview, upsertPrevisSceneById } from "@/lib/mtdada/previs/previs-session";
 import { PREVIS_DEFAULT_WORLD } from "@/lib/mtdada/previs/previs-world";
@@ -25,7 +22,6 @@ import type { PrevisMtdadaExport, PrevisScene, PrevisSceneOutput } from "@/types
 
 type UseMtdadaPrevisOptions = {
     projectId: string;
-    domainProjectId?: string;
     previsNodeId: string | null;
     previsScenes: PrevisScene[];
     nodesRef: { current: MtdadaNodeData[] };
@@ -60,7 +56,6 @@ function currentPrevisScenes(projectId: string, fallback: PrevisScene[]) {
 }
 export function useMtdadaPrevis({
     projectId,
-    domainProjectId,
     previsNodeId,
     previsScenes,
     nodesRef,
@@ -308,7 +303,7 @@ export function useMtdadaPrevis({
             const mediaNodes = nextNodes.filter((item) => producedIds.has(item.id));
             const assetIds = new Map<string, string>();
             for (const mediaNode of mediaNodes) {
-                const result = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: mediaNode, source: "mtdada-manual" });
+                const result = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: mediaNode, source: "mtdada-manual" });
                 assetIds.set(mediaNode.id, result.assetId);
             }
             const finalizedNodes = nextNodes.map((item) => {
@@ -322,7 +317,7 @@ export function useMtdadaPrevis({
             setConnections(nextConnections);
             savePrevisScene(mergedScene);
         },
-        [connectionsRef, previsNodeId, domainProjectId, nodesRef, projectId, savePrevisScene, setConnections, setNodes],
+        [connectionsRef, previsNodeId, nodesRef, projectId, savePrevisScene, setConnections, setNodes],
     );
 
     const addPrevisToMtdada = useCallback(
@@ -351,7 +346,7 @@ export function useMtdadaPrevis({
                 const picture = createMtdadaNode(MtdadaNodeType.Image, { x: 0, y: 0 }, { ...imageMetadata(image), prompt: output.prompt, assetTags: ["预演台截图"] });
                 picture.title = `${output.title} · ${output.timecode}`;
                 Object.assign(picture, fitImageNodeSize(image.width, image.height));
-                const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node: picture, source: "mtdada-manual" });
+                const asset = await ensureMtdadaNodeAsset({ mtdadaId: projectId, node: picture, source: "mtdada-manual" });
                 validateSource();
                 picture.metadata = { ...picture.metadata, assetId: asset.assetId };
                 added.push(picture);
@@ -399,93 +394,10 @@ export function useMtdadaPrevis({
             setSelectedNodeIds(new Set(added.map((node) => node.id)));
             setSelectedConnectionId(null);
         },
-        [connectionsRef, domainProjectId, message, nodesRef, previsNodeId, projectId, setConnections, setNodes, setSelectedConnectionId, setSelectedNodeIds],
+        [connectionsRef, message, nodesRef, previsNodeId, projectId, setConnections, setNodes, setSelectedConnectionId, setSelectedNodeIds],
     );
 
-    const prepareDramaPrevis = useCallback(
-        async (request: DramaPrevisRequest) => {
-            const scope = getActiveUserScope();
-            const { buildDramaPrevisScene, findDramaPrevisDraft } = await import("@/lib/mtdada/drama-previs");
-            if (projectIdRef.current !== projectId || getActiveUserScope() !== scope) throw new Error("画布或账号已切换，请重新打开剧情段");
-            const source = nodesRef.current.find((node) => node.id === request.sourceNodeId);
-            const ref = source?.metadata?.dramaRef;
-            if (!source || ref?.kind !== "segment" || ref.projectId !== request.episode.projectId || ref.id !== request.segment.id) throw new Error("剧情段来源已变化，请重新投送");
-            const scenes = currentPrevisScenes(projectId, previsScenes);
-            const existing = findDramaPrevisDraft(nodesRef.current, scenes, request.episode.projectId, request.segment.id);
-            if (existing) return existing.node.id;
-
-            const scene = buildDramaPrevisScene(request);
-            const prompt = dramaSegmentPrompt(request.segment);
-            const referenceInputs = request.segment.request.references.flatMap((reference) => (reference.sent && reference.resourceId ? [{ ...reference, resourceId: reference.resourceId, firstFrame: false }] : []));
-            if (request.segment.request.firstFrameResourceId) {
-                const firstFrame = !request.segment.request.tailFrameAsReference;
-                referenceInputs.push({ resourceId: request.segment.request.firstFrameResourceId, castId: "", kind: "image", label: firstFrame ? "首帧" : "开场参考", name: `第 ${request.segment.index} 段尾帧`, sent: true, firstFrame });
-            }
-            const imageFor = (resourceId: string) => nodesRef.current.find((item) => item.type === MtdadaNodeType.Image && item.metadata?.storageKey === `resource:${resourceId}`);
-            const missing = referenceInputs.filter((reference) => !imageFor(reference.resourceId));
-            const assetIds = missing.length
-                ? await ensureDramaMtdadaAssets(
-                      request.episode.projectId,
-                      missing.map((reference) => ({ resourceId: reference.resourceId, title: `${reference.label} · ${reference.name}`, category: reference.kind === "image" ? "material" : dramaCastAssetCategory(reference.kind) })),
-                  )
-                : new Map<string, string>();
-            const currentSource = nodesRef.current.find((item) => item.id === source.id)?.metadata?.dramaRef;
-            if (projectIdRef.current !== projectId || getActiveUserScope() !== scope || currentSource?.projectId !== ref.projectId || currentSource?.kind !== "segment" || currentSource.id !== ref.id) throw new Error("画布或剧情段已变化，请重新打开");
-            if (missing.some((reference) => !assetIds.has(reference.resourceId))) throw new Error("部分参考图已不可用，请在制作台检查后重试");
-            const latestScenes = currentPrevisScenes(projectId, previsScenes);
-            const raced = findDramaPrevisDraft(nodesRef.current, latestScenes, request.episode.projectId, request.segment.id);
-            if (raced) return raced.node.id;
-            const pendingImages: MtdadaNodeData[] = [];
-            const references = referenceInputs.map((reference) => {
-                const existingImage = imageFor(reference.resourceId) || pendingImages.find((item) => item.metadata?.storageKey === `resource:${reference.resourceId}`);
-                if (existingImage) return existingImage;
-                const image = createMtdadaNode(MtdadaNodeType.Image, findAvailableGenerationGroupPosition([...nodesRef.current, ...pendingImages], getMtdadaCenter(), { width: 240, height: 160 }), {
-                    content: resourceFileUrl(reference.resourceId),
-                    storageKey: `resource:${reference.resourceId}`,
-                    assetId: assetIds.get(reference.resourceId),
-                    status: "success",
-                    ...(reference.castId ? { dramaRef: { projectId: request.episode.projectId, kind: "cast", id: reference.castId, baseResourceId: reference.resourceId } as const } : {}),
-                });
-                image.title = `${reference.label} · ${reference.name}`;
-                image.width = 240;
-                image.height = 160;
-                pendingImages.push(image);
-                return image;
-            });
-            const firstFrameIndex = referenceInputs.findIndex((reference) => reference.firstFrame);
-            const firstFrameNodeId = firstFrameIndex >= 0 ? references[firstFrameIndex].id : undefined;
-            const node = createMtdadaNode(MtdadaNodeType.Video, findAvailableGenerationGroupPosition([...nodesRef.current, ...pendingImages], getMtdadaCenter(), PREVIS_NODE_SIZE), {
-                workflowKind: "shot",
-                workflowTitle: scene.title,
-                workflowDescription: prompt,
-                generationMode: "video",
-                videoEditOperation: request.segment.request.operation || undefined,
-                videoStartFrameNodeId: firstFrameNodeId,
-                referenceAssetNodeIds: references.filter((_, index) => !referenceInputs[index].firstFrame).map((item) => item.id),
-                status: NODE_STATUS_IDLE,
-                composerContent: prompt,
-                prompt,
-                seconds: String(scene.shots.reduce((total, shot) => total + shot.duration, 0)),
-                dramaRef: { ...ref, baseResourceId: request.segment.videoResourceId },
-                previsSceneId: scene.id,
-                previsShotId: scene.activeShotId,
-            });
-            node.title = `${scene.title} · 预演`;
-            Object.assign(node, PREVIS_NODE_SIZE);
-            const nextNodes = [...nodesRef.current, ...pendingImages, node];
-            const nextConnections = [...connectionsRef.current, ...[...new Set(references.map((reference) => reference.id))].map((referenceId) => ({ id: nanoid(), fromNodeId: referenceId, toNodeId: node.id }))];
-            nodesRef.current = nextNodes;
-            connectionsRef.current = nextConnections;
-            setNodes(nextNodes);
-            setConnections(nextConnections);
-            updateProject(projectId, { previsScenes: upsertPrevisSceneById(latestScenes, scene) });
-            message.info("已带入本段镜头脚本与参考图；3D 布局从空场景开始，请安排站位与机位");
-            return node.id;
-        },
-        [connectionsRef, getMtdadaCenter, message, nodesRef, previsScenes, projectId, setConnections, setNodes, updateProject],
-    );
-
-    return { addPrevisToMtdada, applyPrevisOutput, createPrevisShot, openPrevisWorkbench, prepareDramaPrevis, savePrevisScene };
+    return { addPrevisToMtdada, applyPrevisOutput, createPrevisShot, openPrevisWorkbench, savePrevisScene };
 }
 
 /**

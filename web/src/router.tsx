@@ -13,7 +13,6 @@ import { MtdadaRefreshShell } from "@/pages/mtdada/mtdada-refresh-shell";
 import { AuthScene } from "@/pages/auth/auth-scene";
 import RouteErrorPage from "@/pages/route-error";
 import { isGuestWorkspacePath } from "@/lib/guest-workspace";
-import { workspacePagePath } from "@/lib/workspace-routes";
 
 const AdminPage = preloadableLazy(() => import("@/pages/admin"));
 const AnalyticsPage = lazyAdminPage(() => import("@/pages/admin/admin-route-pages").then((module) => ({ default: module.AnalyticsPage })));
@@ -76,7 +75,7 @@ function fullScreenDeferred(element: ReactNode) {
 
 function AuthenticatedWorkspaceLayout() {
     const { pathname } = useLocation();
-    const isMtdadaProjectRoute = workspacePagePath(pathname).startsWith("/mtdada/");
+    const isMtdadaProjectRoute = pathname.startsWith("/mtdada/");
     const fallback = isMtdadaProjectRoute ? <MtdadaRefreshShell /> : <FullScreenLoader label="正在打开创作空间" detail="准备当前页面" />;
     return (
         <RequireAuth allowAnonymous={isGuestWorkspacePath(pathname)}>

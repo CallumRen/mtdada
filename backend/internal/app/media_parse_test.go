@@ -16,10 +16,13 @@ import (
 	"mtdada/backend/internal/platform"
 )
 
-func TestMediaParseBillingAndSettings(t *testing.T) {
+func TestMediaParseAdmissionAndSettings(t *testing.T) {
 	t.Setenv("MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
 	t.Setenv("REDIS_URL", "")
-	base, db, _, _ := creationTestService(t)
+	base, db := newAppTestService(t)
+	if err := db.Create(&model.User{ID: "user", Username: "user", Role: model.UserRoleUser, Status: model.UserStatusActive}).Error; err != nil {
+		t.Fatal(err)
+	}
 	coord, err := platform.NewCoordinator(base.repo.Dialect())
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +70,6 @@ func TestMediaParseBillingAndSettings(t *testing.T) {
 	}
 	cfg.Enabled = true
 	cfg.Endpoint = server.URL
-	cfg.Price = 100
 	cfg.PerMinute = 100
 	cfg.QPS = 100
 	change := MediaParseSettingsRequest{Settings: cfg.MediaParseSettings, APIKey: "test-secret"}
@@ -87,51 +89,36 @@ func TestMediaParseBillingAndSettings(t *testing.T) {
 		t.Fatal("cleartext key")
 	}
 	pub, err = s.PublicMediaParse()
-	if err != nil || !pub.Enabled || len(pub.Platforms) != 50 || pub.Price != 100 {
-		t.Fatalf("public settings: %v %d", err, pub.Price)
+	if err != nil || !pub.Enabled || len(pub.Platforms) != len(mediaparse.Catalog) {
+		t.Fatalf("public settings: %v, platforms=%d", err, len(pub.Platforms))
 	}
 	change.APIKey = ""
 	if err = s.SaveMediaParse(admin, change); err != nil {
 		t.Fatal(err)
 	}
-	submit := func(name, key string, price int64) error {
-		_, e := s.ParseMedia(ctx, "user", MediaParseRequest{Text: "分享 https://v.douyin.com/" + name, Expected: &price, Submission: key})
+	submit := func(name, key string) error {
+		_, e := s.ParseMedia(ctx, "user", MediaParseRequest{Text: "分享 https://v.douyin.com/" + name, Submission: key})
 		return e
 	}
-	checkBalance := func(want int64) {
-		t.Helper()
-		var account model.CreditAccount
-		if e := db.First(&account, "user_id = ?", "user").Error; e != nil || account.AvailableMicrocredits != want || account.ReservedMicrocredits != 0 {
-			t.Fatal(account, e)
-		}
-	}
 	key := newID()
-	if e := submit("good", key, 100); e != nil {
+	if e := submit("good", key); e != nil {
 		t.Fatal(e)
 	}
-	if submit("good", key, 100) == nil || submit("good", newID(), 99) == nil {
-		t.Fatal("idempotency or price")
+	if submit("good", key) == nil || calls.Load() != 1 {
+		t.Fatal("duplicate request reached the upstream")
 	}
-	if e := submit("good", newID(), 100); e != nil {
+	if e := submit("good", newID()); e != nil {
 		t.Fatal(e)
 	}
-	if e := submit("bad", newID(), 100); e == nil || strings.Contains(e.Error(), "test-secret") {
+	if e := submit("bad", newID()); e == nil || strings.Contains(e.Error(), "test-secret") {
 		t.Fatal(e)
 	}
-	if e := submit("preview", newID(), 100); e != nil {
+	if e := submit("preview", newID()); e != nil {
 		t.Fatal(e)
 	}
-	checkBalance(9800)
 	logs, err := s.AdminMediaParseHistory(admin, 1, "user", "抖音", "")
-	if err != nil || logs.Total != 4 || logs.Succeeded != 3 || logs.Credits != 200 || calls.Load() != 4 {
+	if err != nil || logs.Total != 4 || logs.Succeeded != 3 || calls.Load() != 4 {
 		t.Fatal(logs, err, calls.Load())
-	}
-	change.Settings.Billing = false
-	if err = s.SaveMediaParse(admin, change); err != nil {
-		t.Fatal(err)
-	}
-	if e := submit("good", newID(), 0); e != nil {
-		t.Fatal(e)
 	}
 	var douyin *ParsePlatformRule
 	for i := range change.Settings.Rules {
@@ -147,28 +134,28 @@ func TestMediaParseBillingAndSettings(t *testing.T) {
 	if err = s.SaveMediaParse(admin, change); err != nil {
 		t.Fatal(err)
 	}
-	if submit("good", newID(), 0) == nil || calls.Load() != 5 {
+	if submit("good", newID()) == nil || calls.Load() != 4 {
 		t.Fatal("maintenance")
 	}
 	douyin.State = "enabled"
-	change.Settings.Billing = true
-	change.Settings.Price = 20000
+	change.Settings.PerDay = 4
 	if err = s.SaveMediaParse(admin, change); err != nil {
 		t.Fatal(err)
 	}
-	if submit("good", newID(), 20000) == nil || calls.Load() != 5 {
-		t.Fatal("insufficient")
+	if e := submit("good", newID()); e == nil || calls.Load() != 4 {
+		t.Fatalf("daily cap: %v, calls=%d", e, calls.Load())
 	}
-	checkBalance(9800)
-	order := &model.BillingOrder{ID: newID(), IdempotencyKey: newID(), UserID: "user", AmountMicrocredits: 100, Status: model.BillingStatusReserved}
-	pending := model.MediaParseLog{ID: newID(), UserID: "user", RequestKey: newID(), OrderID: order.ID, Status: "pending", CreatedAt: time.Now().Add(-10 * time.Minute)}
-	if err = s.repo.BeginMediaParse(&pending, order, 1, 100); err != nil {
+	pending := model.MediaParseLog{ID: newID(), UserID: "user", RequestKey: newID(), Status: "pending", CreatedAt: time.Now().Add(-10 * time.Minute)}
+	if err = s.repo.BeginMediaParse(&pending, 1, 100); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.repo.RecoverMediaParses(time.Now().Add(-5 * time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	checkBalance(9800)
+	var recovered model.MediaParseLog
+	if err := db.First(&recovered, "id = ?", pending.ID).Error; err != nil || recovered.Status != "failed" || recovered.Failure == "" || recovered.ElapsedMs <= 0 {
+		t.Fatalf("interrupted parse: %+v, %v", recovered, err)
+	}
 }
 
 func TestMediaParseUpstreamFailure(t *testing.T) {

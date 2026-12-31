@@ -13,40 +13,6 @@ import (
 	"mtdada/backend/internal/model"
 )
 
-// A deleted mtdada/project must not be resurrected by an old download worker.
-func (s *Service) mediaTaskProject(task *model.Task) (string, error) {
-	id := task.ProjectID
-	if id == "" {
-		return "", nil
-	}
-	mtdada, err := s.repo.MtdadaProjectForUser(task.UserID, id)
-	if err == nil {
-		id = mtdada.ProjectID
-		if id == "" {
-			return "", nil
-		}
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", err
-	}
-	project, err := s.repo.ProjectForUser(task.UserID, id)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		// 电商任务的 projectId 是电商项目 ID：作品只进素材库，不挂业务项目素材库。
-		if _, ecommerceErr := s.repo.EcommerceProject(task.UserID, id); ecommerceErr == nil {
-			return "", nil
-		} else if !errors.Is(ecommerceErr, gorm.ErrRecordNotFound) {
-			return "", ecommerceErr
-		}
-		return "", NotFound("任务所属画布或项目已不存在")
-	}
-	if err != nil {
-		return "", err
-	}
-	if project.Status == model.ProjectStatusArchived {
-		return "", BadAuthRequest("项目已归档，无法恢复作品")
-	}
-	return project.ID, nil
-}
-
 // AudioOutputDurationMs returns the measured duration of the first persisted
 // audio output. A missing or unmeasured duration is returned as an error so
 // per-second billing can enter review instead of silently undercharging.
@@ -86,10 +52,6 @@ func generationMediaAssetTitle(task model.Task, kind string, index, count int) s
 // Uses the same effect key and ID as browser materialization, so reconnecting
 // the mtdada cannot create a second asset for a server-delivered output.
 func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
-	projectID, err := s.mediaTaskProject(&task)
-	if err != nil {
-		return err
-	}
 	checkpoint, err := s.decodeMediaCheckpoint(&task)
 	if err != nil {
 		return err
@@ -138,9 +100,6 @@ func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
 		}
 		title := generationMediaAssetTitle(task, checkpoint.Mode, index, len(checkpoint.Items))
 		metadata := map[string]any{"source": "generation-task", "generationEffectKey": effectKey, "taskId": task.ID, "outputIndex": index}
-		if projectID != "" {
-			metadata["projectIds"] = []string{projectID}
-		}
 		payload, err := json.Marshal(map[string]any{"id": assetID, "kind": checkpoint.Mode, "category": model.AssetCategoryMaterial, "status": model.AssetVersionStatusConfirmed, "source": "生成任务", "title": title, "coverUrl": url, "tags": []string{"生成"}, "createdAt": now.UTC().Format(time.RFC3339Nano), "updatedAt": now.UTC().Format(time.RFC3339Nano), "data": data, "metadata": metadata})
 		if err != nil {
 			return err
@@ -156,21 +115,17 @@ func (s *Service) registerRecoveredMediaAssets(task model.Task) error {
 		if err := s.repo.UpsertAsset(asset); err != nil {
 			return err
 		}
-		if projectID != "" {
-			if err := s.linkAssetToProject(asset, projectID, now); err != nil {
-				return err
-			}
-		}
 	}
 	return nil
 }
 
-// linkAssetToProject 把素材挂到项目素材库根目录末尾；链接已存在时 LinkProjectAsset 不做修改（幂等）。
-func (s *Service) linkAssetToProject(asset *model.Asset, projectID string, now time.Time) error {
-	position, err := s.repo.NextProjectAssetPosition(projectID, "")
-	if err != nil {
-		return err
+func (s *Service) checkMediaTaskCanvas(task *model.Task) error {
+	if task.ProjectID == "" {
+		return nil
 	}
-	_, err = s.repo.LinkProjectAsset(asset, nil, &model.ProjectAssetLink{ID: newID(), ProjectID: projectID, AssetID: asset.ID, Position: position, CreatedAt: now})
+	_, err := s.repo.MtdadaProjectForUser(task.UserID, task.ProjectID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return NotFound("任务所属画布已不存在")
+	}
 	return err
 }

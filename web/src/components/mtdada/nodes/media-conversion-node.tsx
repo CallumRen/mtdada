@@ -16,13 +16,8 @@ import {
 } from "@/lib/media-conversion/contracts";
 import { convertImageLocally, LocalImageConversionError } from "@/lib/media-conversion/local-converter";
 import { getActiveUserScope } from "@/lib/user-scope";
-import { runLocalDepthEstimation } from "@/services/depth-runtime";
-import { runLocalLineartEstimation } from "@/services/lineart-runtime";
-import { runLocalPoseEstimation } from "@/services/pose-runtime";
 import { resolveImageUrl, setImageBlob } from "@/services/image-storage";
 import { resolveMediaUrl } from "@/services/file-storage";
-import { LocalRuntimeClientError } from "@/services/local-runtime-session";
-import { useLocalRuntimeStore } from "@/stores/use-local-runtime-store";
 import { MtdadaNodeType, type MtdadaNodeData } from "@/types/mtdada";
 
 import { useMtdadaNodeActions } from "../mtdada-node-action-context";
@@ -34,20 +29,15 @@ type MediaConversionNodeContentProps = {
 };
 
 const OPERATIONS = Object.keys(MEDIA_CONVERSION_OPERATION_LABELS) as MediaConversionOperation[];
-// 本机模型服务不随发行版提供，提示里不能指向不存在的启动脚本。
-const LOCAL_RUNTIME_UNAVAILABLE_NOTICE = "未检测到本机模型服务。AI 线稿、深度图和姿态骨架需要另行部署本机模型服务，当前发行版未附带；可先改用灰度图或 Canny 边缘";
 
 export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeContentProps) {
     const { updateMetadata, updateNode } = useMtdadaNodeActions();
     const upstream = useUpstreamNodes(node.id);
-    const localRuntimeConnection = useLocalRuntimeStore((runtime) => runtime.connection);
-    const localRuntimeConnecting = useLocalRuntimeStore((runtime) => runtime.connecting);
-    const reconnectLocalRuntime = useLocalRuntimeStore((runtime) => runtime.connect);
     const mediaInputs = upstream.filter((item) => item.type === MtdadaNodeType.Image || item.type === MtdadaNodeType.Video);
     const input = mediaInputs[0];
     const inputKind = input ? getNodeInputKind(input.type) : undefined;
     const storedState = node.metadata?.mediaConversion;
-    const state = storedState || createDefaultMediaConversionState();
+    const state = storedState && isLocalImageOperation(storedState.operation) ? storedState : createDefaultMediaConversionState();
     const currentFingerprint = input ? mediaConversionSourceFingerprint(input) : "";
     const hasMultipleInputs = mediaInputs.length > 1;
     const isStale = Boolean(state.status === "completed" && (!currentFingerprint || state.sourceFingerprint !== currentFingerprint));
@@ -153,11 +143,6 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
             setNotice("视频转换暂未开启，先完成单图模型验证");
             return;
         }
-        if (!isLocalImageOperation(state.operation) && state.operation !== "depth" && state.operation !== "lineart" && state.operation !== "pose") {
-            updateState({ status: "unavailable", outputKind: "image", errorCode: "model_missing", errorMessage: "该转换需要先安装并验证本地模型", updatedAt: new Date().toISOString() });
-            setNotice(mediaConversionOperationDescription(state.operation));
-            return;
-        }
         if (!sourceUrl) {
             updateState({ status: "error", errorCode: "source_unreadable", errorMessage: "图片预览尚未准备好，请稍后重试", updatedAt: new Date().toISOString() });
             setNotice("图片预览尚未准备好，请稍后重试");
@@ -170,18 +155,11 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
         const startedAt = new Date().toISOString();
         updateState({ status: "processing", sourceNodeId: input.id, sourceFingerprint: currentFingerprint, outputKind: "image", errorCode: undefined, errorMessage: undefined, startedAt, updatedAt: startedAt });
         try {
-            const result = state.operation === "depth"
-                ? await runLocalDepthEstimation(sourceUrl, controller.signal)
-                : state.operation === "lineart"
-                    ? await runLocalLineartEstimation(sourceUrl, controller.signal)
-                : state.operation === "pose"
-                    ? await runLocalPoseEstimation(sourceUrl, controller.signal)
-                : await convertImageLocally(sourceUrl, state.operation, { signal: controller.signal, maxDimension: 1024 });
+            const result = await convertImageLocally(sourceUrl, state.operation, { signal: controller.signal, maxDimension: 1024 });
             if (controller.signal.aborted) return;
             const storageKey = localConversionStorageKey(node.id, currentFingerprint, state.operation);
             const url = await setImageBlob(storageKey, result.blob);
             const completedAt = new Date().toISOString();
-            const detectedPeople = state.operation === "pose" && "personCount" in result && typeof result.personCount === "number" ? result.personCount : undefined;
             const completedPatch = {
                 content: "",
                 previewContent: "",
@@ -201,7 +179,6 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                 resultStorageKey: storageKey,
                 resultWidth: result.width,
                 resultHeight: result.height,
-                ...(detectedPeople !== undefined ? { detectedPeople } : {}),
                 errorCode: undefined,
                 errorMessage: undefined,
                 startedAt,
@@ -234,17 +211,6 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
             if (controller.signal.aborted) return;
             const aborted = error instanceof LocalImageConversionError && error.code === "aborted";
             if (aborted) return;
-            if (error instanceof LocalRuntimeClientError) {
-                if (error.code === "pose_no_person") {
-                    updateState({ status: "skipped", errorCode: error.code, errorMessage: error.message, detectedPeople: 0, updatedAt: new Date().toISOString() });
-                    setNotice("未检测到可用人物姿态，可更换含人物的图片或选择其他转换方式");
-                    return;
-                }
-                const nextStatus = ["depth_model_missing", "depth_runtime_unavailable", "lineart_model_missing", "lineart_runtime_unavailable", "pose_model_missing", "pose_runtime_unavailable"].includes(error.code) ? "unavailable" : "error";
-                updateState({ status: nextStatus, errorCode: error.code, errorMessage: error.message, updatedAt: new Date().toISOString() });
-                setNotice(localRuntimeNotice(error, useLocalRuntimeStore.getState().connection));
-                return;
-            }
             const conversionError = error instanceof LocalImageConversionError ? error : new LocalImageConversionError("source_unreadable", "本地图片转换失败");
             const nextStatus = conversionError.code === "model_missing" ? "unavailable" : "error";
             updateState({ status: nextStatus, errorCode: conversionError.code, errorMessage: conversionError.message, updatedAt: new Date().toISOString() });
@@ -264,21 +230,6 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
     const displayResult = showResult && effectiveResult;
     const buttonDisabled = !input || hasMultipleInputs || status === "processing";
     const statusText = mediaConversionStatusLabel(status);
-    const previewStatusText = state.operation === "pose" && status === "completed" && typeof state.detectedPeople === "number"
-        ? `${statusText} · ${state.detectedPeople} 人`
-        : statusText;
-    const showRuntimeRecovery = (state.operation === "depth" || state.operation === "lineart" || state.operation === "pose") && (localRuntimeConnection === "unreachable" || state.errorCode === "depth_runtime_unavailable" || state.errorCode === "lineart_runtime_unavailable" || state.errorCode === "pose_runtime_unavailable");
-    const retryLocalRuntime = async () => {
-        setNotice("");
-        await reconnectLocalRuntime();
-        const next = useLocalRuntimeStore.getState();
-        if (next.connection === "connected") {
-            setNotice("本地模型服务已连接，可以重新开始转换");
-        } else {
-            setNotice(next.connection === "unreachable" ? LOCAL_RUNTIME_UNAVAILABLE_NOTICE : next.error || LOCAL_RUNTIME_UNAVAILABLE_NOTICE);
-        }
-    };
-
     return (
         <div
             className="flex h-full min-h-0 w-full flex-col gap-2 overflow-hidden rounded-[inherit] p-3"
@@ -313,7 +264,7 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
                     <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black/75 to-transparent px-2 pb-2 pt-8 text-white">
                         <div className="min-w-0">
                             <div className="truncate text-[var(--fs-micro)] font-semibold">{displayResult ? (status === "stale" ? "上次结果 · 待更新" : "转换结果") : input?.title || "等待输入"}</div>
-                            <div className="mt-0.5 truncate text-[var(--fs-micro)] opacity-75">{hasMultipleInputs ? "已连接多个输入" : input ? `${input.type === MtdadaNodeType.Video ? "视频" : "图片"} · ${previewStatusText}` : "连接图片或视频节点"}</div>
+                            <div className="mt-0.5 truncate text-[var(--fs-micro)] opacity-75">{hasMultipleInputs ? "已连接多个输入" : input ? `${input.type === MtdadaNodeType.Video ? "视频" : "图片"} · ${statusText}` : "连接图片或视频节点"}</div>
                         </div>
                         {state.resultWidth && state.resultHeight && displayResult ? <span className="shrink-0 text-[var(--fs-micro)] tabular-nums">{state.resultWidth} × {state.resultHeight}</span> : null}
                     </div>
@@ -354,18 +305,6 @@ export function MediaConversionNodeContent({ node, theme }: MediaConversionNodeC
 
             <div className="flex min-h-4 items-center gap-2 text-[var(--fs-micro)]" style={{ color: status === "unavailable" || status === "skipped" ? "var(--status-warning)" : notice || status === "error" ? "var(--status-error)" : theme.node.muted }}>
                 <span className="min-w-0 flex-1 truncate" title={notice || mediaConversionOperationDescription(state.operation)}>{notice || mediaConversionOperationDescription(state.operation)}</span>
-                {showRuntimeRecovery ? (
-                    <button
-                        type="button"
-                        className="shrink-0 rounded-[var(--r-sm)] px-2 py-0.5 font-semibold outline-none transition hover:bg-black/5 focus-visible:ring-2 dark:hover:bg-white/10"
-                        style={{ color: theme.accent.primary, outlineColor: theme.accent.primary }}
-                        disabled={localRuntimeConnecting}
-                        onClick={(event) => { event.stopPropagation(); void retryLocalRuntime(); }}
-                        onMouseDown={(event) => event.stopPropagation()}
-                    >
-                        {localRuntimeConnecting ? "连接中" : "重试连接"}
-                    </button>
-                ) : null}
             </div>
         </div>
     );
@@ -564,14 +503,6 @@ function mediaConversionStatusLabel(status: MediaConversionNodeState["status"] |
     if (status === "skipped") return "未检测到人物姿态";
     if (status === "error") return "处理失败";
     return "尚未转换";
-}
-
-function localRuntimeNotice(error: LocalRuntimeClientError, connection: ReturnType<typeof useLocalRuntimeStore.getState>["connection"]) {
-    if (connection === "unreachable") return LOCAL_RUNTIME_UNAVAILABLE_NOTICE;
-    if (error.code === "depth_model_missing") return "深度模型尚未安装，请先完成本地模型安装";
-    if (error.code === "lineart_model_missing") return "AI 线稿依赖或模型尚未安装，请先完成本地线稿模型安装";
-    if (error.code === "pose_model_missing") return "姿态模型或依赖尚未安装，请先完成本地姿态模型安装";
-    return error.message;
 }
 
 function localConversionStorageKey(nodeId: string, fingerprint: string, operation: MediaConversionOperation) {

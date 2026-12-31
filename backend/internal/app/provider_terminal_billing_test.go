@@ -34,11 +34,10 @@ func TestProviderTerminalStatusReleasesBillingReservation(t *testing.T) {
 		wantLogError  string
 	}{
 		{
-			// 官方 NewAPI 视频插件 + 中转站真实的失败响应：外层 code=success，终态只在 data.status。
-			name: "official newapi plugin data.status FAILURE", mode: "video", taskType: "mtdada_video", interfaceType: "newapi-channel-2",
-			adapter:    loadOfficialProtocolAdapterForTest(t, "newapi-video-generations-v1.mtdada-plugin"),
-			createBody: `{"task_id":"provider-task-1","status":"queued"}`,
-			pollBody:   `{"code":"success","message":"","data":{"task_id":"provider-task-1","action":"generate","status":"FAILURE","fail_reason":"内容审核未通过","progress":"100%"}}`,
+			name: "official DashScope Kling FAILED", mode: "video", taskType: "mtdada_video", interfaceType: "dashscope-kling-video",
+			adapter:    loadOfficialProtocolAdapterForTest(t, "dashscope-kling-video.mtdada-plugin"),
+			createBody: `{"output":{"task_id":"provider-task-1","task_status":"PENDING"}}`,
+			pollBody:   `{"output":{"task_id":"provider-task-1","task_status":"FAILED","message":"内容审核未通过"}}`,
 			wantStatus: protocol.StatusFailed, wantErrorCode: "task_failed", wantLogError: "内容审核未通过",
 		},
 		{
@@ -86,6 +85,9 @@ func TestProviderTerminalStatusReleasesBillingReservation(t *testing.T) {
 			defer server.Close()
 
 			input := mtdadaGenerationInput{Mode: tt.mode, Prompt: "test", Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "test-model", InterfaceType: tt.interfaceType}}
+			if tt.interfaceType == "dashscope-kling-video" {
+				input.Config.Model = "kling/kling-v4-video-generation"
+			}
 			encoded, err := json.Marshal(input)
 			if err != nil {
 				t.Fatal(err)

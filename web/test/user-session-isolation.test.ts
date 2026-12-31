@@ -4,7 +4,6 @@ import { AxiosHeaders, type AxiosRequestConfig } from "axios";
 import { assertCurrentUserSession, captureUserSession, getActiveUserScope, isUserSessionInvalidated, scopedLocalStorage, setActiveUserScope, subscribeUserSessionInvalidation } from "../src/lib/user-scope";
 import { apiClient, http } from "../src/services/api/request";
 import { getAuthSession, invalidateAuthSessionCache } from "../src/services/api/auth";
-import { subscribeAgentEvents } from "../src/services/api/agent";
 
 const scopeKey = "mtdada:active-user-scope";
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -150,7 +149,7 @@ describe("account identity across browser tabs", () => {
             calls++;
             return pending.promise;
         }) as typeof apiClient.request;
-        const request = http.get("/agent/conversations");
+        const request = http.get("/tasks");
         switchOtherTab("user-b", false);
         pending.resolve(response({ items: [] }));
         await expect(request).rejects.toMatchObject({ name: "AbortError" });
@@ -191,24 +190,4 @@ describe("account identity across browser tabs", () => {
         expect(calls).toBe(2);
     });
 
-    test("cancels an open Agent SSE reader on account change without delivering events or reconnecting", async () => {
-        let cancelled = false;
-        let calls = 0;
-        let headers: HeadersInit | undefined;
-        const received: unknown[] = [];
-        globalThis.fetch = (async (_input, init) => {
-            calls++;
-            headers = init?.headers;
-            return new Response(new ReadableStream({ cancel: () => void (cancelled = true) }), { headers: { "Content-Type": "text/event-stream" } });
-        }) as typeof fetch;
-        cleanups.push(subscribeAgentEvents("owned-run", (event) => received.push(event)));
-        await new Promise((resolve) => setTimeout(resolve, 0));
-
-        switchOtherTab("user-b");
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(new Headers(headers).get("X-Mtdada-Expected-User")).toBe("user-a");
-        expect(cancelled).toBe(true);
-        expect(calls).toBe(1);
-        expect(received).toEqual([]);
-    });
 });

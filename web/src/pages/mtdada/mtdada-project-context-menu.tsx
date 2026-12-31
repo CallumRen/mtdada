@@ -45,17 +45,11 @@ type MtdadaProjectContextMenuProps = {
     onSpreadSelection: () => void;
     onCopySelection: () => void;
     onDeleteSelection: () => void;
-    onSendToAgent: () => void;
     downloadableSelectionCount: number;
     onDownloadSelection: () => void;
-    /** 关联短剧时提供：图片与视频节点可采用到短剧。 */
-    onAdoptToDrama?: (node: MtdadaNodeData) => void;
-    /** 开放短剧时提供：分镜脚本节点可交给短剧自动制作。 */
-    onCreateDramaFromStoryboard?: (node: MtdadaNodeData) => void;
 };
 
 export function MtdadaProjectContextMenu({ menu, node, screenToMtdada, ...props }: MtdadaProjectContextMenuProps) {
-    const { onAdoptToDrama, onCreateDramaFromStoryboard } = props;
     if (!menu) return null;
     const menuPosition = () => (menu.type === "mtdada" ? menu.position : screenToMtdada(menu.x, menu.y));
     return (
@@ -132,11 +126,8 @@ export function MtdadaProjectContextMenu({ menu, node, screenToMtdada, ...props 
             onSpreadSelection={props.onSpreadSelection}
             onCopySelection={props.onCopySelection}
             onDeleteSelection={props.onDeleteSelection}
-            onSendToAgent={props.onSendToAgent}
             downloadableSelectionCount={props.downloadableSelectionCount}
             onDownloadSelection={props.onDownloadSelection}
-            onAdoptToDrama={onAdoptToDrama && node && (node.type === MtdadaNodeType.Image || node.type === MtdadaNodeType.Video) ? () => onAdoptToDrama(node) : undefined}
-            onCreateDramaFromStoryboard={onCreateDramaFromStoryboard && node?.type === MtdadaNodeType.Script ? () => onCreateDramaFromStoryboard(node) : undefined}
         />
     );
 }

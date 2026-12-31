@@ -121,10 +121,10 @@ func TestImportSystemChannelsCreatesDisabledAndKeepsExistingSecrets(t *testing.T
 func TestImportSystemChannelsPreservesWebsiteGroups(t *testing.T) {
 	svc, _ := newChannelModelTestService(t)
 	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
-	format := "gemini"
+	format := "openai"
 	payload := SystemChannelExport{Format: SystemChannelExportFormat, Version: SystemChannelExportVersion, Channels: []SystemChannelExportChannel{
-		{Name: "First key", WebsiteName: "Shared website", BaseURL: "https://8.8.8.8/v1beta", APIFormat: &format},
-		{Name: "Second key", WebsiteName: "Shared website", BaseURL: "https://8.8.8.8/v1beta", APIFormat: &format},
+		{Name: "First key", WebsiteName: "Shared website", BaseURL: "https://8.8.8.8/v1", APIFormat: &format},
+		{Name: "Second key", WebsiteName: "Shared website", BaseURL: "https://8.8.8.8/v1", APIFormat: &format},
 	}}
 	for attempt := 0; attempt < 2; attempt++ {
 		result, err := svc.ImportSystemChannels(admin, payload)

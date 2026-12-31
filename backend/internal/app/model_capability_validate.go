@@ -327,12 +327,6 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		}
 		return s.validateTextTaskReferences(taskInput)
 	}
-	if isWorkflowProviderInterface(taskInput.Config.InterfaceType) {
-		if err := validateWorkflowProviderPromptLength(taskInput); err != nil {
-			return err
-		}
-		return validateWorkflowProviderConfig(taskInput.Mode, taskInput.Config)
-	}
 	// 普通音频模型沿用主线的能力校验路径；当前专用能力表只覆盖图片和视频。
 	if taskInput.Mode == "audio" {
 		return nil
@@ -367,7 +361,6 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 		}
 		return validateImageTaskWithResolvedSize(input, &taskInput, profile.Image)
 	}
-	applyAutoDLVideoScreenSpec(&taskInput, profile.Video)
 	if channelID != "" {
 		applyFixedVideoResolution(&taskInput, profile.Video)
 	}
@@ -383,7 +376,7 @@ func (s *Service) ValidateTaskCapability(input map[string]any) error {
 // 自定义渠道只在请求附带了文字能力配置时判断，未附带时不推断。
 // 视频识别默认关闭：管理员在模型能力里勾选「支持视频识别」（maxVideos > 0）后才放行参考视频。
 func (s *Service) validateTextTaskReferences(input mtdadaGenerationInput) error {
-	if (len(input.ReferenceImages) == 0 && len(input.ReferenceVideos) == 0) || isWorkflowProviderInterface(input.Config.InterfaceType) {
+	if len(input.ReferenceImages) == 0 && len(input.ReferenceVideos) == 0 {
 		return nil
 	}
 	channelID := strings.TrimSpace(input.Config.ChannelID)
@@ -551,13 +544,6 @@ func validateImageTask(profile *ImageCapabilityConfig, input mtdadaGenerationInp
 		}
 	}
 	modelName := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(input.Config.Model)), "models/")
-	if input.Config.InterfaceType == string(model.ChannelInterfaceGrokImage) && modelName == "grok-imagine-image-quality" {
-		const maxPromptBytes = 8000
-		promptBytes := len(withSystemPrompt(input.Config, input.Prompt))
-		if promptBytes > maxPromptBytes {
-			return BadAuthRequest(fmt.Sprintf("Grok 图片完整提示词为 %d UTF-8 字节，超过上游 %d 字节限制。系统不会自动删改；请精简当前输入、连线文本、角色卡、画风或模板内容后重试", promptBytes, maxPromptBytes))
-		}
-	}
 	if len(input.ReferenceImages) > profile.References.MaxImages {
 		return newModelCapabilityArgumentError("referenceNodeIds", "item_count", BadAuthRequest(fmt.Sprintf("当前图片模型最多支持 %d 张参考图", profile.References.MaxImages)))
 	}
@@ -1055,14 +1041,6 @@ func applyImageSizeResolution(input map[string]any, taskInput *mtdadaGenerationI
 	}
 }
 
-func validateWorkflowProviderPromptLength(input mtdadaGenerationInput) error {
-	profile := input.Config.CapabilityConfig
-	if input.Mode != "video" || profile == nil || profile.Video == nil {
-		return nil
-	}
-	return validateModelPromptLength("视频", input.Prompt, profile.Video.References.PromptMaxChars)
-}
-
 func validateModelPromptLength(label string, prompt string, maxChars int) error {
 	if maxChars <= 0 {
 		return nil
@@ -1071,7 +1049,7 @@ func validateModelPromptLength(label string, prompt string, maxChars int) error 
 	if actualChars <= maxChars {
 		return nil
 	}
-	return BadAuthRequest(fmt.Sprintf("当前%s模型提示词最多 %d 个字符，完整提示词为 %d 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试", label, maxChars, actualChars))
+	return BadAuthRequest(fmt.Sprintf("当前%s模型提示词最多 %d 个字符，完整提示词为 %d 个字符。系统不会自动截断，请精简当前输入或连线内容后重试", label, maxChars, actualChars))
 }
 
 func validateGPTImage2CustomSize(value string) error {

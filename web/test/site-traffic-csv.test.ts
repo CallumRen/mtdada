@@ -7,7 +7,7 @@ import type { SiteTrafficOverview } from "../src/services/api/site-traffic";
 import { trafficOperationsFixture } from "./fixtures/site-traffic-operations.fixture";
 
 function snapshot(): SiteTrafficOverview {
-    const zeroActions = { open_create: 0, new_mtdada: 0, open_ecommerce: 0, creation_submit_text: 0, creation_submit_image: 0, creation_submit_video: 0, creation_submit_agent: 0 };
+    const zeroActions = { open_create: 0, new_mtdada: 0, creation_submit_text: 0, creation_submit_image: 0, creation_submit_video: 0 };
     const value: SiteTrafficOverview = {
         range: { from: "2026-11-10", to: "2026-11-11", timeZone: "Asia/Shanghai" },
         retentionDays: 365,
@@ -24,7 +24,7 @@ function snapshot(): SiteTrafficOverview {
         ],
         pages: [
             { page: "create", pageViews: 4, visitors: 2, visits: 2 },
-            { page: "inspirations", pageViews: 1, visitors: 1, visits: 1 },
+            { page: "mtdada_list", pageViews: 1, visitors: 1, visits: 1 },
             { page: "assets", pageViews: 0, visitors: 0, visits: 0 },
             { page: "history", pageViews: 1, visitors: 1, visits: 1 },
         ],
@@ -41,7 +41,7 @@ function snapshot(): SiteTrafficOverview {
             // unsupported/mixed 仅隔离 CSV 协议投影；不是当前后端会返回的页面状态。
             pageEngagement: [
                 { page: "create", measurement: "supported", visits: 4, engagedVisits: 1, rate: 0.25 },
-                { page: "inspirations", measurement: "unsupported", visits: 1, engagedVisits: null, rate: null },
+                { page: "mtdada_list", measurement: "unsupported", visits: 1, engagedVisits: null, rate: null },
                 { page: "assets", measurement: "supported", visits: 0, engagedVisits: 0, rate: null },
                 { page: "tools_image", measurement: "mixed", visits: 12, engagedVisits: null, rate: null },
             ],
@@ -102,7 +102,7 @@ test("页面CSV按键合并独立分母，N-A/null/真零/待同步不互相伪�
     expect(result.meta.fields).toEqual([...commonFields, "recordStatus", "page", "pageLabel", "pageViews", "visitors", "pageVisits", "measurement", "engagementVisits", "engagedVisits", "engagementRate", "engagementStatus"]);
     expect(result.data).toHaveLength(5);
     expect(result.data.find((row) => row.page === "create")).toMatchObject({ pageViews: "4", pageVisits: "2", engagementVisits: "4", engagedVisits: "1", engagementRate: "0.25", measurement: "supported" });
-    expect(result.data.find((row) => row.page === "inspirations")).toMatchObject({ engagementStatus: "unsupported", measurement: "unsupported", engagementVisits: "1", engagedVisits: "", engagementRate: "" });
+    expect(result.data.find((row) => row.page === "mtdada_list")).toMatchObject({ engagementStatus: "unsupported", measurement: "unsupported", engagementVisits: "1", engagedVisits: "", engagementRate: "" });
     expect(result.data.find((row) => row.page === "assets")).toMatchObject({ pageViews: "0", engagementStatus: "no_pv_visits", engagedVisits: "0", engagementRate: "" });
     expect(result.data.find((row) => row.page === "history")).toMatchObject({ engagementStatus: "pending", measurement: "", engagementRate: "" });
     expect(result.data.find((row) => row.page === "tools_image")).toMatchObject({ pageViews: "", pageVisits: "", engagementStatus: "mixed", measurement: "mixed", engagementVisits: "12", engagedVisits: "", engagementRate: "" });

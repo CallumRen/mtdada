@@ -102,17 +102,15 @@ const siteTrafficCountsSQL = `COUNT(DISTINCT CASE WHEN type = 'page_view' THEN v
 	COUNT(DISTINCT CASE WHEN type = 'page_view' THEN session_hash END) AS visits,
 	COUNT(CASE WHEN type = 'action' THEN 1 END) AS actions`
 
-// 所有读聚合共用当前13页范围；旧分类原始行保留，不把旧tools归入图片或视频。
-const siteTrafficCurrentPagesSQL = `page IN ('inspirations', 'create', 'mtdada_list', 'mtdada', 'assets', 'history',
-	'ecommerce', 'ecommerce_pipeline', 'drama', 'skills', 'referral', 'tools_image', 'tools_video')`
+const siteTrafficCurrentPagesSQL = `page IN ('create', 'mtdada_list', 'mtdada', 'assets', 'history',
+	'tools_image', 'tools_video')`
 
-// 只用于读聚合：12个侧栏来源、灵感/画布显式新建和创作提交；不能据此收紧采集入参。
-const siteTrafficMeasuredActionSQL = `((page IN ('inspirations', 'create', 'mtdada_list', 'assets', 'history',
-	'ecommerce', 'ecommerce_pipeline', 'drama', 'skills', 'referral', 'tools_image', 'tools_video')
-	AND action IN ('open_create', 'open_ecommerce'))
-	OR (page IN ('inspirations', 'mtdada_list', 'mtdada') AND action = 'new_mtdada')
+const siteTrafficMeasuredActionSQL = `((page IN ('create', 'mtdada_list', 'assets', 'history',
+	'tools_image', 'tools_video')
+	AND action = 'open_create')
+	OR (page IN ('create', 'mtdada_list', 'mtdada') AND action = 'new_mtdada')
 	OR (page = 'create' AND action IN ('creation_submit_text', 'creation_submit_image',
-		'creation_submit_video', 'creation_submit_agent')))`
+		'creation_submit_video')))`
 
 func (r *Repository) SiteTrafficOverview(from, to, retentionStart time.Time) (*SiteTrafficAggregates, error) {
 	result := &SiteTrafficAggregates{
@@ -177,8 +175,8 @@ func (r *Repository) SiteTrafficOverview(from, to, retentionStart time.Time) (*S
 		return nil, err
 	}
 	if err := inRange().Where("type = ? AND action IN ?", "action", []string{
-		"open_create", "new_mtdada", "open_ecommerce", "creation_submit_text",
-		"creation_submit_image", "creation_submit_video", "creation_submit_agent",
+		"open_create", "new_mtdada", "creation_submit_text",
+		"creation_submit_image", "creation_submit_video",
 	}).Select(day + " AS day_number, action, COUNT(*) AS count").Group(day + ", action").
 		Order("day_number ASC, action ASC").Limit(2555).Scan(&result.FeatureTrend).Error; err != nil {
 		return nil, err

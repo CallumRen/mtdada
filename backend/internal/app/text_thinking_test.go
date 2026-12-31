@@ -1,12 +1,8 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
 
 	"mtdada/backend/internal/model"
@@ -259,202 +255,6 @@ func TestApplyTextThinkingLegacyFallback(t *testing.T) {
 	}
 }
 
-func TestCanonicalAgentReasoningPassback(t *testing.T) {
-	calls := []interface{}{map[string]interface{}{"id": "call-1", "function": map[string]interface{}{"name": "mtdada_snapshot", "arguments": "{}"}}}
-	deepseek := map[string]any{"role": "assistant", "content": "", "tool_calls": calls}
-	canonicalAssistantReasoning(deepseek, "先看画布", protocolcontract.TextWireChatCompletion, nil)
-	claudeBlocks := []interface{}{map[string]interface{}{"type": "thinking", "thinking": "想一想", "signature": "sig"}}
-	claude := map[string]any{"role": "assistant", "content": "", "tool_calls": calls}
-	canonicalAssistantReasoning(claude, "想一想", protocolcontract.TextWireClaude, claudeBlocks)
-	plain := map[string]any{"role": "assistant", "content": "好的"}
-	canonicalAssistantReasoning(plain, "无工具调用", protocolcontract.TextWireChatCompletion, nil)
-	if plain["reasoning_content"] != "无工具调用" {
-		t.Fatal("assistant messages without tool calls must retain reasoning for the next user turn")
-	}
-	longReasoning := strings.Repeat("完整推理 ", 9000)
-	canonicalAssistantReasoning(plain, longReasoning, protocolcontract.TextWireChatCompletion, nil)
-	continued := canonicalAgentRequest{PassReasoning: true, Messages: []map[string]interface{}{plain, {"role": "user", "content": "继续"}}}
-	continuedBody := canonicalAgentChatBody(&continued, false)
-	if got := interfaceSlice(continuedBody["messages"])[0].(map[string]interface{})["reasoning_content"]; got != longReasoning {
-		t.Fatal("reasoning must remain byte-exact across user turns, including long no-tool responses")
-	}
-	passback := cloudAgentPiReasoningPassback(cloudAgentStepReasoning{Text: longReasoning, Wire: protocolcontract.TextWireChatCompletion}, 0)
-	if passback == "" {
-		t.Fatal("Pi must retain reasoning even when the response has no tool calls")
-	}
-	runtime, err := canonicalFromRuntimeMessages([]map[string]any{{"role": "assistant", "content": []interface{}{
-		map[string]interface{}{"type": "thinking", "thinking": longReasoning, "thinkingSignature": passback},
-		map[string]interface{}{"type": "text", "text": "好的"},
-	}}}, nil, "")
-	if err != nil || len(runtime.Messages) != 1 || runtime.Messages[0]["reasoning_content"] != longReasoning {
-		t.Fatalf("Pi final-answer replay lost raw reasoning: %v", err)
-	}
-
-	request := func(message map[string]any, pass bool) canonicalAgentRequest {
-		return canonicalAgentRequest{PassReasoning: pass, ToolChoice: "auto", Messages: []map[string]interface{}{
-			{"role": "user", "content": "整理画布"}, message,
-			{"role": "tool", "tool_call_id": "call-1", "content": "{}"},
-		}}
-	}
-	chat := canonicalAgentChatBody(&[]canonicalAgentRequest{request(deepseek, true)}[0], false)
-	if got := interfaceSlice(chat["messages"])[1].(map[string]interface{})["reasoning_content"]; got != "先看画布" {
-		t.Fatalf("chat reasoning_content passback = %#v", got)
-	}
-	chat = canonicalAgentChatBody(&[]canonicalAgentRequest{request(deepseek, false)}[0], false)
-	if _, exists := interfaceSlice(chat["messages"])[1].(map[string]interface{})["reasoning_content"]; exists {
-		t.Fatal("reasoning must not be sent when thinking is off")
-	}
-	// 签名只回传给产生它的协议。
-	chat = canonicalAgentChatBody(&[]canonicalAgentRequest{request(claude, true)}[0], false)
-	if _, exists := interfaceSlice(chat["messages"])[1].(map[string]interface{})["reasoning_content"]; exists {
-		t.Fatal("claude reasoning leaked into chat wire")
-	}
-	body := claudeAgentBody(canonicalAgentChatBody(&[]canonicalAgentRequest{request(claude, true)}[0], true))
-	assistant := interfaceSlice(body["messages"])[1].(map[string]interface{})
-	blocks := interfaceSlice(assistant["content"])
-	if len(blocks) != 2 || blocks[0].(map[string]interface{})["signature"] != "sig" || blocks[1].(map[string]interface{})["type"] != "tool_use" {
-		t.Fatalf("claude thinking block passback = %#v", blocks)
-	}
-	body = claudeAgentBody(canonicalAgentChatBody(&[]canonicalAgentRequest{request(deepseek, true)}[0], true))
-	if blocks := interfaceSlice(interfaceSlice(body["messages"])[1].(map[string]interface{})["content"]); len(blocks) != 1 {
-		t.Fatalf("chat reasoning leaked into claude wire: %#v", blocks)
-	}
-}
-
-func TestAgentThinkingAutoReplayAndAdaptiveContinuation(t *testing.T) {
-	t.Setenv("MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
-	var received map[string]interface{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
-			t.Errorf("decode request: %v", err)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if strings.HasSuffix(r.URL.Path, "/messages") {
-			_, _ = w.Write([]byte(`{"content":[{"type":"text","text":"done"}]}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"done"}}]}`))
-	}))
-	defer server.Close()
-	for _, test := range []struct{ preset, wire, level string }{
-		{"deepseek", protocolcontract.TextWireChatCompletion, "auto"},
-		{"claude-adaptive", protocolcontract.TextWireClaude, "high"},
-	} {
-		t.Run(test.preset, func(t *testing.T) {
-			previous := map[string]interface{}{"role": "assistant", "content": "", "tool_calls": []interface{}{map[string]interface{}{"id": "call-1", "function": map[string]interface{}{"name": "lookup", "arguments": "{}"}}}}
-			if test.preset == "deepseek" {
-				canonicalAssistantReasoning(previous, "原始完整推理", test.wire, nil)
-			}
-			source := &canonicalAgentRequest{ToolChoice: "auto", Messages: []map[string]interface{}{
-				{"role": "user", "content": "lookup"}, previous, {"role": "tool", "tool_call_id": "call-1", "content": "{}"},
-			}}
-			_, err := runAgentToolTask(withProtocolRegistry(context.Background(), emptyProtocolRegistry), mtdadaGenerationInput{
-				Config:      providerConfig{BaseURL: server.URL, Model: "test-model", InterfaceType: test.wire, CapabilityConfig: &ModelCapabilityConfig{Text: &TextCapabilityConfig{Thinking: mustThinkingPreset(t, test.preset, test.wire)}}},
-				TextOptions: mtdadaTextOptions{ThinkingLevel: test.level}, AgentRequests: &agentToolRequests{Canonical: source},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if test.preset == "deepseek" {
-				if _, exists := received["reasoning_effort"]; exists {
-					t.Fatalf("auto must not force explicit effort: %#v", received)
-				}
-				messages := interfaceSlice(received["messages"])
-				if messages[1].(map[string]interface{})["reasoning_content"] != "原始完整推理" {
-					t.Fatalf("auto lost reasoning replay: %#v", messages)
-				}
-			} else if received["output_config"].(map[string]interface{})["effort"] != "high" {
-				t.Fatalf("adaptive no-thinking tool response must not lower requested effort: %#v", received)
-			}
-		})
-	}
-}
-
-func TestClaudeToolLoopMissingThinking(t *testing.T) {
-	calls := []interface{}{map[string]interface{}{"id": "call-1"}}
-	withBlocks := map[string]interface{}{"role": "assistant", "tool_calls": calls, "reasoning_wire": protocolcontract.TextWireClaude, "reasoning_blocks": []interface{}{map[string]interface{}{"type": "thinking"}}}
-	without := map[string]interface{}{"role": "assistant", "tool_calls": calls}
-	tool := map[string]interface{}{"role": "tool", "tool_call_id": "call-1"}
-	user := map[string]interface{}{"role": "user", "content": "继续"}
-	cases := []struct {
-		name     string
-		messages []map[string]interface{}
-		want     bool
-	}{
-		{"fresh user turn", []map[string]interface{}{user}, false},
-		{"loop with signed thinking", []map[string]interface{}{user, withBlocks, tool}, false},
-		{"loop without thinking", []map[string]interface{}{user, without, tool}, true},
-		{"new user turn after loop", []map[string]interface{}{without, tool, user}, false},
-	}
-	for _, tt := range cases {
-		if got := claudeToolLoopMissingThinking(&canonicalAgentRequest{Messages: tt.messages}); got != tt.want {
-			t.Fatalf("%s: got %v want %v", tt.name, got, tt.want)
-		}
-	}
-}
-
-func TestStreamingClaudeParserKeepsSignedThinkingBlocks(t *testing.T) {
-	parser := newStreamingAgentParser("claude-api", nil)
-	stream := "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n" +
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"先读\"}}\n\n" +
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"abc\"}}\n\n" +
-		"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"mtdada_snapshot\",\"input\":{}}}\n\n" +
-		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n" +
-		"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
-	parser.consume("text/event-stream", []byte(stream))
-	parser.flush()
-	result, err := parser.result()
-	if err != nil {
-		t.Fatal(err)
-	}
-	blocks := interfaceSlice(result["reasoningBlocks"])
-	if result["reasoningWire"] != "claude-api" || len(blocks) != 1 {
-		t.Fatalf("result = %#v", result)
-	}
-	block := blocks[0].(map[string]interface{})
-	if block["thinking"] != "先读" || block["signature"] != "abc" {
-		t.Fatalf("thinking block = %#v", block)
-	}
-}
-
-func TestCloudAgentThinkingLevelIntent(t *testing.T) {
-	cases := map[string]string{"off": "off", "auto": "auto", "deep": "deep", "": "off", "minimal": "minimal", "low": "low", "medium": "medium", "high": "high", "max": "max"}
-	for mode, want := range cases {
-		if got := cloudAgentThinkingLevel(mode, false); got != want {
-			t.Fatalf("mode %q = %q want %q", mode, got, want)
-		}
-		if got := cloudAgentPiStepThinkingLevel("medium", mode, false); got != want {
-			t.Fatalf("Pi step mode %q = %q want %q", mode, got, want)
-		}
-		if cloudAgentThinkingLevel(mode, true) != ThinkingLevelOff || cloudAgentPiStepThinkingLevel("off", mode, false) != ThinkingLevelOff {
-			t.Fatalf("forced off lost for mode %q", mode)
-		}
-		req := agentTestRequest()
-		req.ReasoningMode = mode
-		if err := validateCloudAgentRequest(&req); err != nil {
-			t.Fatalf("mode %q rejected at admission: %v", mode, err)
-		}
-		if got := cloudAgentReasoningMode(req); got != want {
-			t.Fatalf("policy mode = %q, want %q", got, want)
-		}
-		if cloudAgentReasoningEnabled(mode) != (want != ThinkingLevelOff) {
-			t.Fatalf("Pi reasoning support lost for mode %q", mode)
-		}
-		_, snapshot, err := compileCloudAgentPolicies(req, "test", "", cloudAgentProfileSnapshot{Revision: agentProfileRevision(nil), Hash: agentProfileHash("")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := validateCloudAgentPolicySnapshot(snapshot); err != nil {
-			t.Fatalf("mode %q rejected on resume: %v", mode, err)
-		}
-	}
-	req := agentTestRequest()
-	req.ReasoningMode = "ultra"
-	if err := validateCloudAgentRequest(&req); err == nil {
-		t.Fatal("invalid explicit level accepted")
-	}
-}
-
 func TestSystemTextThinkingSurvivesAdmissionAndProviderResolution(t *testing.T) {
 	profile := &ModelCapabilityConfig{Version: 1, Text: &TextCapabilityConfig{
 		ContextWindowTokens: 128000, MaxOutputTokens: 16384,
@@ -493,17 +293,10 @@ func TestSystemTextThinkingSurvivesAdmissionAndProviderResolution(t *testing.T) 
 		t.Fatal(err)
 	}
 	taskInput.Config = resolved
-	for _, agent := range []bool{false, true} {
-		body := map[string]interface{}{}
-		if agent {
-			taskInput.TextOptions.ThinkingLevel = cloudAgentPiStepThinkingLevel("medium", "max", false)
-			applyAgentThinking(body, taskInput, protocolcontract.TextWireChatCompletion)
-		} else {
-			applyTextThinking(body, taskInput, protocolcontract.TextWireChatCompletion)
-		}
-		if body["reasoning_effort"] != "max" || body["thinking"].(map[string]interface{})["type"] != "enabled" {
-			t.Fatalf("agent=%v: explicit max lost after provider resolution: %#v", agent, body)
-		}
+	body := map[string]interface{}{}
+	applyTextThinking(body, taskInput, protocolcontract.TextWireChatCompletion)
+	if body["reasoning_effort"] != "max" || body["thinking"].(map[string]interface{})["type"] != "enabled" {
+		t.Fatalf("explicit max lost after provider resolution: %#v", body)
 	}
 	spoofed := taskInput.Config
 	spoofed.CapabilityConfig = &ModelCapabilityConfig{Text: &TextCapabilityConfig{Thinking: legacyTextThinkingConfig(protocolcontract.TextWireChatCompletion)}}

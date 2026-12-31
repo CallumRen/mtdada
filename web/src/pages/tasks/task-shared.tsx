@@ -1,19 +1,16 @@
 import { Coins, FileText, Image as ImageIcon, Video, type LucideIcon } from "lucide-react";
 
 import { CONTENT_MODERATION_ERROR_CODE, generationErrorMessage, isContentModerationError } from "@/lib/generation-error";
-import { taskBillingDisplay, taskBillingLabel } from "@/lib/generation-task-billing";
 import { generationTaskStatusLabel, mediaDeliverySummary } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
 import { modelDisplayName, type AiConfig } from "@/stores/use-config-store";
 import { RelativeTime } from "@/components/ui/product/relative-time";
 import { translate } from "@/i18n";
 
-export function getTaskMtdadaContext(task: GenerationTask, mtdadaById: Map<string, { title: string; projectId?: string }>, projectNameById: Map<string, string>) {
+export function getTaskMtdadaContext(task: GenerationTask, mtdadaById: Map<string, { title: string; projectId?: string }>) {
     if (!task.projectId) return { mtdadaName: translate("library.tasks.shared.unboundMtdada"), projectName: "" };
     const mtdada = mtdadaById.get(task.projectId);
-    if (mtdada) return { mtdadaName: mtdada.title || translate("library.tasks.shared.untitledMtdada"), projectName: mtdada.projectId ? projectNameById.get(mtdada.projectId) || "" : "" };
-    const projectName = projectNameById.get(task.projectId);
-    return projectName ? { mtdadaName: translate("library.tasks.shared.projectTask"), projectName } : { mtdadaName: translate("library.tasks.shared.mtdadaRemoved"), projectName: "" };
+    return { mtdadaName: mtdada ? mtdada.title || translate("library.tasks.shared.untitledMtdada") : translate("library.tasks.shared.mtdadaRemoved"), projectName: "" };
 }
 
 export function isTaskFailed(task: GenerationTask) {
@@ -40,11 +37,9 @@ export function providerCancelStatusLabel(task: GenerationTask) {
     if (task.providerCancelStatus === "requested") return translate("library.tasks.cancel.requested");
     if (task.providerCancelStatus === "confirmed") return translate("library.tasks.cancel.confirmed");
     if (task.providerCancelStatus === "uncertain") {
-        if (task.billing?.status === "settled") return translate("library.tasks.cancel.uncertainSettled");
-        if (task.billing?.status === "refunded") return translate("library.tasks.cancel.uncertainRefunded");
         return task.providerCancelError || translate("library.tasks.cancel.uncertainPending");
     }
-    return task.billing?.status === "refunded" ? translate("library.tasks.cancel.beforeUpstream") : translate("library.tasks.cancel.cancelled");
+    return translate("library.tasks.cancel.cancelled");
 }
 
 export function isTaskActive(task: GenerationTask) {
@@ -93,26 +88,11 @@ export function TaskDate({ value }: { value?: string }) {
     return <RelativeTime value={value} />;
 }
 
-export function TaskBilling({ billing }: { billing?: GenerationTask["billing"] }) {
-    if (!billing) return <span className="task-center-muted">-</span>;
-    const display = taskBillingDisplay(billing);
-    return (
-        <span className="task-center-billing" data-tone={display.tone} title={taskBillingLabel(billing)}>
-            <Coins aria-hidden="true" />
-            <span>
-                <strong>{display.amount}</strong>
-                <small>{display.refundNote ? `${display.note} · ${display.refundNote}` : display.note}</small>
-            </span>
-        </span>
-    );
-}
-
 export function formatModelName(config: AiConfig, task: GenerationTask) {
     const raw = (task.model || task.provider || "").trim();
     const model = raw.includes("::") ? raw.split("::").pop()?.trim() || raw : raw;
 
     // 工作流名称是任务快照，不属于模型渠道，不能交给模型展示名解析器再次映射成“系统模型”。
-    if (task.provider === "runninghub") return raw || translate("library.tasks.model.workflow");
     if (!model) return translate("library.tasks.model.workflow");
     if (model === "version-router") return translate("library.tasks.model.versionRouter");
     if (model === "workflow-router") return translate("library.tasks.model.workflowRouter");

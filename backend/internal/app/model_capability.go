@@ -52,7 +52,7 @@ type ImageCapabilityConfig struct {
 	LayeredGeneration  ImageLayeringCapabilityConfig     `json:"layeredGeneration,omitempty"`
 	LayerDecomposition ImageLayeringCapabilityConfig     `json:"layerDecomposition,omitempty"`
 	// ResolutionUsesQuality is reserved for protocols whose documented quality
-	// values are actually resolution tiers (for example Gemini imageSize).
+	// values are actually resolution tiers.
 	ResolutionUsesQuality bool               `json:"resolutionUsesQuality,omitempty"`
 	TransparentBackground VideoBooleanConfig `json:"transparentBackground"`
 	ResponseFormat        ParameterSupport   `json:"responseFormat"`
@@ -122,7 +122,6 @@ type VideoCapabilityConfig struct {
 	DefaultRatio      string                                     `json:"defaultRatio"`
 	Resolutions       []string                                   `json:"resolutions"`
 	DefaultResolution string                                     `json:"defaultResolution"`
-	FixedScreenSpec   *VideoScreenSpecConfig                     `json:"fixedScreenSpec,omitempty"`
 	GenerateAudio     VideoBooleanConfig                         `json:"generateAudio"`
 	Watermark         VideoBooleanConfig                         `json:"watermark"`
 	Operations        []string                                   `json:"operations"`
@@ -158,9 +157,6 @@ const (
 	VideoProcessingOperationEnhance = "enhance"
 	VideoProcessingOperationDepth   = "depth"
 	MediaKitDepthMaxSourceSeconds   = 600
-	// VolcengineMediaKitEnhanceVideoProtocol 是官方插件 volcengine-mediakit 的画质增强 provider。
-	VolcengineMediaKitEnhanceVideoProtocol = "volcengine-mediakit-enhance-video"
-	VolcengineMediaKitVideoDepthProtocol   = "volcengine-mediakit-video-depth"
 )
 
 // VideoProcessingConfig 是视频处理工具的后台配置：帧率策略决定用户是否选择帧率，
@@ -169,13 +165,6 @@ type VideoProcessingConfig struct {
 	FPSPolicy        string `json:"fpsPolicy"`
 	FPSOptions       []int  `json:"fpsOptions,omitempty"`
 	MaxSourceSeconds int    `json:"maxSourceSeconds,omitempty"`
-}
-
-type VideoScreenSpecConfig struct {
-	Ratios            []string `json:"ratios"`
-	DefaultRatio      string   `json:"defaultRatio"`
-	Resolutions       []string `json:"resolutions"`
-	DefaultResolution string   `json:"defaultResolution"`
 }
 
 type VideoReferenceConfig struct {
@@ -192,7 +181,6 @@ type VideoReferenceConfig struct {
 }
 
 // DefaultVideoPromptMaxChars 是普通视频模型提示词字符数的默认上限。
-// 视频提示词由输入框文本、连线内容和技能上下文合成，远长于用户手输内容；
 // 默认值过小会把画布工作流正常可用的提示词拦在本地。管理员仍可按模型覆盖。
 const DefaultVideoPromptMaxChars = 8000
 
@@ -257,10 +245,7 @@ func customMediaCapability(mode string, config providerConfig, registry *protoco
 		}
 	case "video":
 		if profile == nil || profile.Video == nil {
-			if config.InterfaceType != string(model.ChannelInterfaceAgnesVideo) {
-				return nil, nil
-			}
-			profile = DefaultModelCapabilityConfigForModel(config.InterfaceType, config.Model)
+			return nil, nil
 		}
 	}
 	return NormalizeModelCapabilityConfigForModel(mode, config.InterfaceType, config.Model, profile, registry)
@@ -317,9 +302,6 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		}
 		image := *input.Image
 		image.Size.Values = slices.Clip(image.Size.Values)
-		if image.Parameters == nil {
-			normalizeLegacyImageResolutionConfig(protocol, &image)
-		}
 		var adapter protocolcontract.Adapter
 		if registry != nil {
 			adapter, _ = registry.Resolve(protocol)
@@ -335,7 +317,7 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		if image.Parameters != nil {
 			projectImageParameters(&image)
 		} else {
-			image.ResolutionUsesQuality = strings.TrimSpace(protocol) == string(model.ChannelInterfaceGeminiImage)
+			image.ResolutionUsesQuality = false
 			fillMissingImageSizePresets(&image, protocol)
 		}
 		normalizeImageLayeringCapabilityBounds(&image.LayeredGeneration)
@@ -350,17 +332,9 @@ func NormalizeModelCapabilityConfigForModel(capability string, protocol string, 
 		return nil, BadAuthRequest("请配置视频模型能力参数")
 	}
 	// 已保存和提交的能力由管理员决定；型号建议只用于构造默认配置。
-	video := input.Video
-	if strings.TrimSpace(protocol) == "autodl-comfyui" {
-		var err error
-		video, err = normalizeAutoDLVideoScreenSpec(video, modelName)
-		if err != nil {
-			return nil, err
-		}
-	}
-	resolvedVideo := *video
+	resolvedVideo := *input.Video
 	if resolvedVideo.References.MaxTotalVideoDuration == nil || resolvedVideo.References.MaxTotalAudioDuration == nil {
-		if preset := officialVideoPreset(strings.TrimSpace(protocol), modelName); preset != nil && strings.TrimSpace(protocol) != "manchuang-seedance" {
+		if preset := officialVideoPreset(strings.TrimSpace(protocol), modelName); preset != nil {
 			if resolvedVideo.References.MaxTotalVideoDuration == nil {
 				resolvedVideo.References.MaxTotalVideoDuration = preset.References.MaxTotalVideoDuration
 			}
@@ -414,6 +388,9 @@ func normalizeImageLayeringCapabilityBounds(value *ImageLayeringCapabilityConfig
 }
 
 func validateDeclaredVideoProfile(video *VideoCapabilityConfig, metadata protocolcontract.Metadata, modelName string) error {
+	if (video.Processing != nil) != metadata.Kind.IsProcessing() {
+		return BadAuthRequest("视频处理配置与当前协议类型不匹配")
+	}
 	if len(metadata.VideoModes) == 0 {
 		return nil
 	}
@@ -465,57 +442,13 @@ func validateDeclaredVideoProfile(video *VideoCapabilityConfig, metadata protoco
 	return nil
 }
 
-// normalizeLegacyImageResolutionConfig projects legacy values only for protocols whose
-// shipped contracts prove that these exact quality values represented resolution tiers.
-// The projection is in-memory; persisted capabilities and historical task inputs are untouched.
-func normalizeLegacyImageResolutionConfig(protocol string, image *ImageCapabilityConfig) {
-	if image == nil || image.Resolution.Supported || !image.Quality.Supported {
-		return
-	}
-	allowed := legacyImageResolutionTiers(protocol)
-	if len(allowed) == 0 {
-		return
-	}
-	values := make([]string, 0, len(image.Quality.Values))
-	for _, value := range image.Quality.Values {
-		value = strings.ToLower(strings.TrimSpace(value))
-		if !allowed[value] {
-			return
-		}
-		values = append(values, value)
-	}
-	defaultValue := strings.ToLower(strings.TrimSpace(image.Quality.Default))
-	if len(values) == 0 || !allowed[defaultValue] || !containsCapabilityString(values, defaultValue) {
-		return
-	}
-	image.Resolution = ImageResolutionConfig{Supported: true, Values: values, Default: defaultValue}
-	image.Quality = ImageQualityConfig{Supported: false, Values: []string{}, Default: "auto"}
-}
-
-func legacyImageResolutionProtocol(protocol string) bool {
-	return len(legacyImageResolutionTiers(protocol)) > 0
-}
-
-func legacyImageResolutionTiers(protocol string) map[string]bool {
-	switch strings.TrimSpace(protocol) {
-	case string(model.ChannelInterfaceGrokImage):
-		return map[string]bool{"1k": true, "2k": true}
-	case "agnes-image":
-		return map[string]bool{"1k": true, "2k": true, "4k": true}
-	case "km-kemei-seedream":
-		return map[string]bool{"1k": true, "1.5k": true, "2k": true}
-	default:
-		return nil
-	}
-}
-
 // normalizeLegacyImageResolutionRequest adapts only old request fields for the same
 // proven protocols. Other plugins retain their own quality semantics.
 func normalizeLegacyImageResolutionRequest(protocol string, capability *ModelCapabilityConfig, config map[string]any) string {
 	if capability == nil || capability.Image == nil || !capability.Image.Resolution.Supported || capability.Image.Quality.Supported {
 		return ""
 	}
-	imageResolutionProtocol := strings.TrimSpace(protocol) == string(model.ChannelInterfaceGrokImage) || strings.TrimSpace(protocol) == "agnes-image" || strings.Contains(strings.TrimSpace(protocol), "seedream")
+	imageResolutionProtocol := strings.Contains(strings.TrimSpace(protocol), "seedream")
 	if !imageResolutionProtocol {
 		return ""
 	}
@@ -530,42 +463,6 @@ func normalizeLegacyImageResolutionRequest(protocol string, capability *ModelCap
 	config["imageResolution"] = legacy
 	delete(config, "quality")
 	return legacy
-}
-
-func applyModelSpecificVideoCapability(profile *VideoCapabilityConfig, protocol string, modelName string) *VideoCapabilityConfig {
-	if profile == nil || model.ChannelInterfaceType(strings.TrimSpace(protocol)) != model.ChannelInterfaceAgnesVideo {
-		return profile
-	}
-	normalizedModel := strings.ToLower(strings.TrimSpace(modelName))
-	if normalizedModel != "agnes-video-2.5" && normalizedModel != "agnes-video-2.5-flash" {
-		return profile
-	}
-	value := *profile
-	value.References = profile.References
-	flash := normalizedModel == "agnes-video-2.5-flash"
-	value.References.MaxImages = 9
-	value.References.MaxVideos = 3
-	value.References.MaxAudios = 3
-	value.References.MaxVideoBytes = 200 * 1024 * 1024
-	value.References.MaxAudioBytes = 15 * 1024 * 1024
-	if flash {
-		value.References.MaxImages = 5
-		value.References.MaxVideos = 0
-		value.References.MaxVideoBytes = 0
-	}
-	value.Duration = VideoDurationConfig{Selection: "range", Min: 4, Max: 12, Step: 1, Default: 5}
-	value.Ratios = []string{"21:9", "16:9", "4:3", "1:1", "3:4", "9:16"}
-	value.DefaultRatio = "16:9"
-	value.Resolutions = []string{"720P", "960P", "2K"}
-	if flash {
-		value.Resolutions = []string{"720P"}
-	}
-	value.DefaultResolution = "720P"
-	value.GenerateAudio = VideoBooleanConfig{Supported: false, Default: false}
-	value.Watermark = VideoBooleanConfig{Supported: false, Default: false}
-	value.Operations = []string{"text_to_video", "image_to_video", "reference_to_video", "audio_to_video"}
-	value.DefaultOperation = "text_to_video"
-	return &value
 }
 
 // CapabilitySpecFromModelCapabilityConfig 将渠道模型的真实供应能力投影为路由能力规格。

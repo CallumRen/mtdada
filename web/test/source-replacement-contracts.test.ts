@@ -9,7 +9,7 @@ import { readZip } from "../src/lib/zip";
 describe("替换模块的互操作合同", () => {
     test("提示词素材引用保持生成标签、预览与未知文本", () => {
         const inputs = [{ nodeId: "a", title: "参考图", type: "image" as const, image: { id: "image-a", name: "a.png", type: "image/png", dataUrl: "data:image/png;base64,AQID", bytes: 3 } }];
-        const refs = composerReferences(inputs, []);
+        const refs = composerReferences(inputs);
         expect(refs[0].mentionToken).toBe("@图片1");
         expect(refs[0].previewUrl).toBe(inputs[0].image.dataUrl);
         const parts = splitMentionText("参考 @图片1 ，保留 @图片10", refs);

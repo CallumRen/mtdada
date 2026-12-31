@@ -101,29 +101,6 @@
     color: var(--ly-ink-muted);
     font-size: 11px;
 }
-:root[data-skin="longying-ink"] .drama-library-cover.is-empty {
-    background: var(--ly-sheet);
-    box-shadow:
-        inset 0 0 0 8px var(--ly-stage),
-        inset 0 0 0 9px var(--ly-hair);
-}
-:root[data-skin="longying-ink"] .drama-library-glyph {
-    color: var(--ly-ink);
-    font-size: 44px;
-    font-weight: 500;
-    opacity: 0.28;
-}
-:root[data-skin="longying-ink"] .drama-library-progress-bar {
-    height: 3px;
-    background: var(--ly-wash-press);
-}
-:root[data-skin="longying-ink"] :is(.drama-library-card, .drama-library-card.is-completed, .drama-library-card.is-paused) .drama-library-progress-bar > span {
-    background: var(--ly-ink);
-}
-:root[data-skin="longying-ink"] .drama-library-progress-text {
-    color: var(--ly-ink-muted);
-    font-size: 11px;
-}
 :root[data-skin="longying-ink"] .inspiration-mode-count,
 :root[data-skin="longying-ink"] .inspiration-hall-count {
     color: var(--ly-ink-muted);
@@ -208,10 +185,6 @@
 }
 :root[data-skin="longying-ink"].dark .app-user-workspace :is(.asset-library-card, .mtdada-collection-card).is-selected::after {
     box-shadow: inset 0 0 0 1.5px #ece6da;
-}
-:root[data-skin="longying-ink"].dark .drama-sg.is-selected {
-    border-color: #ece6da;
-    box-shadow: 0 0 0 1.5px #ece6da;
 }
 :root[data-skin="longying-ink"] :is(.wb-shell, .wb-library-modal, .wb-viewer-modal) {
     --wb-page: var(--ly-stage);
@@ -555,34 +528,6 @@
 :root[data-skin="longying-ink"] .skills-rail-count {
     color: var(--ly-ink-muted);
     font-size: 11px;
-}
-:root[data-skin="longying-ink"] .app-user-workspace .skill-tile {
-    border-radius: var(--ly-r-card);
-    background: var(--ly-sheet);
-    box-shadow: var(--ly-shadow-sheet);
-}
-:root[data-skin="longying-ink"] .app-user-workspace .skill-tile:hover {
-    background: var(--ly-raised);
-    box-shadow:
-        0 0 0 1px var(--ly-hair-strong),
-        0 1px 2px rgb(62 46 24 / 0.05);
-}
-:root[data-skin="longying-ink"].dark .app-user-workspace .skill-tile:hover {
-    box-shadow:
-        0 0 0 1px var(--ly-hair-strong),
-        var(--ly-gloss);
-}
-:root[data-skin="longying-ink"] .skill-tile-chip {
-    border-radius: var(--ly-r-badge);
-    background: var(--ly-wash);
-    color: var(--ly-ink-muted);
-}
-:root[data-skin="longying-ink"] .skill-tile-add {
-    border-color: var(--ly-hair-strong);
-    border-radius: var(--ly-r-chip);
-}
-:root[data-skin="longying-ink"] .skill-tile-stat.is-like[aria-pressed="true"] {
-    color: var(--ly-seal);
 }
 :root[data-skin="longying-ink"] .plugins-page {
     background: var(--ly-stage);

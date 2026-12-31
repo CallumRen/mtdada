@@ -31,7 +31,6 @@ type channelModelsPayload struct {
 	Next          string             `json:"next"`
 	Total         *int               `json:"total"`
 	Data          []channelModelItem `json:"data"`
-	Models        []channelModelItem `json:"models"`
 	Error         *providerError     `json:"error"`
 	Code          *int               `json:"code"`
 	Msg           string             `json:"msg"`
@@ -124,11 +123,7 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 	if apiKey == "" {
 		return nil, BadAuthRequest("请填写 API Key")
 	}
-	apiFormat := strings.ToLower(strings.TrimSpace(input.APIFormat))
-	if apiFormat == "" {
-		apiFormat = "openai"
-	}
-	if apiFormat != "openai" && apiFormat != "gemini" {
+	if format := strings.TrimSpace(input.APIFormat); format != "" && !strings.EqualFold(format, "openai") {
 		return nil, BadAuthRequest("接口协议不支持拉取模型")
 	}
 	headers, err := NormalizeOutboundHeaders(input.Headers)
@@ -137,12 +132,6 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 	}
 
 	target := apiURL(baseURL, "/models")
-	if apiFormat == "gemini" {
-		if !strings.HasSuffix(strings.ToLower(baseURL), "/v1beta") {
-			baseURL += "/v1beta"
-		}
-		target = baseURL + "/models"
-	}
 	if _, err := ValidateOutboundURLWithProxy(target, input.ProxyURL); err != nil {
 		return nil, err
 	}
@@ -160,11 +149,7 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 		if err != nil {
 			return nil, BadAuthRequest("模型服务地址无效")
 		}
-		if apiFormat == "gemini" {
-			request.Header.Set("x-goog-api-key", apiKey)
-		} else {
-			request.Header.Set("Authorization", "Bearer "+apiKey)
-		}
+		request.Header.Set("Authorization", "Bearer "+apiKey)
 		ApplyOutboundHeaders(request, headers)
 
 		// 只代理固定的模型目录 GET；用户密钥仅用于本次请求，不写入数据库或日志。
@@ -186,9 +171,6 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 			return nil, NewAppError(http.StatusBadGateway, "模型目录未声明完整结束或使用不支持的分页格式，本次未更新读取结果")
 		}
 		pageItems := payload.Data
-		if apiFormat == "gemini" {
-			pageItems = payload.Models
-		}
 		if pageItems == nil {
 			return nil, NewAppError(http.StatusBadGateway, "模型服务未返回完整目录数组，本次未更新读取结果")
 		}
@@ -209,9 +191,7 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 		}
 		next, _ := url.Parse(target)
 		query := next.Query()
-		if apiFormat == "gemini" && payload.NextPageToken != "" {
-			query.Set("pageToken", payload.NextPageToken)
-		} else if apiFormat == "openai" && payload.HasMore && len(pageItems) > 0 {
+		if payload.HasMore && len(pageItems) > 0 && payload.NextPageToken == "" {
 			query.Set("after", firstNonEmpty(pageItems[len(pageItems)-1].ID, pageItems[len(pageItems)-1].Name))
 		} else {
 			return nil, NewAppError(http.StatusBadGateway, "模型目录使用不支持的分页格式，本次未更新读取结果")
@@ -253,7 +233,7 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 		return catalog[left].ID < catalog[right].ID
 	})
 	if s.isPluginEnabled() {
-		catalog = extendChannelModelCatalog(baseURL, apiFormat, headers, catalog)
+		catalog = extendChannelModelCatalog(baseURL, "openai", headers, catalog)
 	}
 	return catalog, nil
 }

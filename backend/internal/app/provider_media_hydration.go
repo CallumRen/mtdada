@@ -20,9 +20,9 @@ func (s *Service) hydrateGenerationMedia(userID string, input *mtdadaGenerationI
 	groups := [][]providerMedia{input.ReferenceImages, input.ReferenceVideos, input.ReferenceAudios}
 	for groupIndex, group := range groups {
 		mediaPolicy := policy
-		// 识图规划与 Agent 看图都发送归属校验后的实际像素，避免供应商无法读取签名 URL。
+
 		// 视频、音频及其他普通生成任务保留原来的协议策略。
-		inlineVision := input.Mode == "text" && ((input.AgentRequests != nil && input.AgentRequests.Canonical != nil) || metadataString(input.Metadata, "edit") == "layer-planning")
+		inlineVision := input.Mode == "text" && metadataString(input.Metadata, "edit") == "layer-planning"
 		if groupIndex == 0 && inlineVision {
 			mediaPolicy = providerMediaHydrationPolicy{imageOnly: true}
 			if input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
@@ -33,7 +33,7 @@ func (s *Service) hydrateGenerationMedia(userID string, input *mtdadaGenerationI
 				mediaPolicy.maxBytes = limits.MaxImageBytes
 			}
 		}
-		// Agent vision uses its own inline-pixel contract; ordinary generation follows admin policy.
+
 		if !inlineVision && len(group) > 0 {
 			mode := []string{input.Config.mediaTransport.Image, input.Config.mediaTransport.Video, input.Config.mediaTransport.Audio}[groupIndex]
 			var err error
@@ -122,7 +122,7 @@ func (s *Service) hydrateProviderMedia(userID string, media *providerMedia, poli
 		media.DurationMs = resource.DurationMs
 		return nil
 	}
-	// Agent 看图以归属校验后的资源文件为准，不能让附带的内嵌内容替换真实图片。
+
 	if !policy.imageOnly && !policy.forceBase64 && strings.HasPrefix(strings.TrimSpace(media.DataURL), "data:") {
 		return nil
 	}

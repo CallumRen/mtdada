@@ -5,7 +5,7 @@ import type { MtdadaTransferMode } from "../../src/services/api/mtdada-transfer"
 
 const modes: MtdadaTransferMode[] = [];
 let reason = "transfer_requires_portable";
-mock.module("../../src/services/user-data-sync", () => ({ saveRemoteUserDataNow: async () => {}, refreshMtdadaAfterAgent: async () => {} }));
+mock.module("../../src/services/user-data-sync", () => ({ saveRemoteUserDataNow: async () => {}, refreshMtdadaFromCloud: async () => {} }));
 mock.module("../../src/services/mtdada-transfer-drawings", () => ({ prepareMtdadaTransferDrawings: async () => [] }));
 mock.module("../../src/services/api/mtdada-transfer", () => ({
     createMtdadaTransferExport: async (_ids: string[], mode: MtdadaTransferMode) => {

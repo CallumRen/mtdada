@@ -110,7 +110,7 @@ func buildSiteTrafficOperations(aggregates repository.SiteTrafficOperationsAggre
 		},
 		Paths: SiteTrafficPaths{Visits: aggregates.Paths.Visits, AmbiguousVisits: aggregates.Paths.AmbiguousVisits, Rows: make([]SiteTrafficPath, 0, 10)},
 		Funnel: SiteTrafficFunnel{Steps: []SiteTrafficFunnelStep{
-			{Key: "inspirations"}, {Key: "open_create"}, {Key: "create"}, {Key: "submit"},
+			{Key: "mtdada_list"}, {Key: "open_create"}, {Key: "create"}, {Key: "submit"},
 		}},
 		Anomalies: buildSiteTrafficAnomalies(current, comparison),
 	}

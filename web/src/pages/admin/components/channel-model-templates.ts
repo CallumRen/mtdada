@@ -20,25 +20,11 @@ const gptImageParameters: ImageParameter[] = [
 const presetParameters: Record<string, ImageParameter[]> = {
     "gpt-image-openai-v1": gptImageParameters,
     "gpt-image-2.6-openai-v1": gptImageParameters.map((parameter) => (parameter.name === "outputFormat" ? { ...parameter, values: ["png", "jpeg", "webp", "gif"], enabled: true } : parameter)),
-    "nano-banana-gemini-v1": [
-        { name: "size", label: "画幅比例", type: "string", binding: "aspectRatio", encoding: "ratio", values: ["auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"], default: "1:1" },
-        { name: "imageResolution", label: "分辨率", type: "string", binding: "resolution", values: ["auto", "1k", "2k", "4k"], default: "1k", pricing: true },
-        { name: "count", label: "生成数量", type: "integer", binding: "imageCount", min: 1, max: 1, step: 1, default: 1 },
-        { name: "seed", label: "随机种子", type: "integer", binding: "providerOptions.gemini-image.seed", enabled: false },
-        { name: "temperature", label: "随机程度", type: "number", binding: "providerOptions.gemini-image.temperature", min: 0, max: 2, enabled: false },
-    ],
 };
 
 export const capabilityTemplates = [
     { id: "gpt-image-openai-v1", version: 1, name: "GPT Image · OpenAI Images", sourceProtocol: "openai-image", sourceModel: "gpt-image-2" },
     { id: "gpt-image-2.6-openai-v1", version: 1, name: "GPT Image 2.6 · GIF 输出", sourceProtocol: "openai-image", sourceModel: "gpt-image-2.6" },
-    {
-        id: "nano-banana-gemini-v1",
-        version: 1,
-        name: "Nano Banana · Gemini Image",
-        sourceProtocol: "gemini-image",
-        sourceModel: "gemini-3-pro-image-preview",
-    },
 ] as const;
 
 export function capabilityTemplateReason(id: string, values: Pick<ChannelModelFormValues, "capability">) {

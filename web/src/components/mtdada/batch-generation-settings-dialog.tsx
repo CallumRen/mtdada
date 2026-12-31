@@ -70,7 +70,6 @@ export function BatchGenerationSettingsDialog({ open, config, rowCount, concurre
                         value={imageModel}
                         capability="image"
                         fullWidth
-                        showSelectedPrice={false}
                         onChange={handleModelChange}
                     />
                 </div>

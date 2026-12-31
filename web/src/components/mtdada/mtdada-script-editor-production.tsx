@@ -233,7 +233,7 @@ function ShotOutput({
                 </p>
             ) : null}
             {failed && !canGenerate ? <p className="storyboard-shot-production-hint">{emptyHint}</p> : null}
-            {failed && costUncertain ? <p className="storyboard-shot-production-hint">本次任务费用待确认。重试原任务会继续使用画布任务中的提示词和引用，不会同步本次分镜修改；提交前会再次确认费用。</p> : null}
+            {failed && costUncertain ? <p className="storyboard-shot-production-hint">本次任务结果待确认。重试原任务会继续使用画布任务中的提示词和引用，不会同步本次分镜修改。</p> : null}
             {failed && costUncertain && originalInputIssue ? <p className="storyboard-shot-production-error">{originalInputIssue}</p> : null}
             <div className="storyboard-shot-production-actions">
                 {!hasResult ? (

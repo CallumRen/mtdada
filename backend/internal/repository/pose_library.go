@@ -288,3 +288,7 @@ func (r *Repository) PoseLibraryGroupFacets(column string, filter PoseLibraryFil
 	err := r.poseLibraryQuery(filter).Select(column + " AS name, COUNT(DISTINCT group_key) AS count").Group(column).Order("MIN(sort_order) asc").Scan(&rows).Error
 	return rows, err
 }
+
+func escapeLike(value string) string {
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(value)
+}

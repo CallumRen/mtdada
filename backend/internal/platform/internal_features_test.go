@@ -1,25 +1,24 @@
 package platform
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
-func TestInternalFeaturePolicy(t *testing.T) {
-	d := DefaultFeatureAvailability()
-	if !d.ImageWorkbenchEnabled || !d.VideoWorkbenchEnabled || !d.TaskCenterEnabled || d.FrontendModelsEnabled {
-		t.Fatal("unexpected creation defaults")
+func TestFeatureAvailabilitySerialization(t *testing.T) {
+	var flags FeatureAvailability
+	if err := json.Unmarshal([]byte("{\"taskCenterEnabled\":true,\"frontendModelsEnabled\":true,\"imageWorkbenchEnabled\":true,\"videoWorkbenchEnabled\":true,\"obsolete\":true}"), &flags); err != nil {
+		t.Fatal(err)
 	}
-	legacy := d
-	legacy.CreditsEnabled = true
-	legacy.TeamsEnabled = true
-	legacy.ShortDramaEnabled = true
-	legacy.CustomChannelsEnabled = true
-	legacy.EcommerceEnabled = true
-	legacy.LocalBridgeEnabled = true
-	if internalFeatures(legacy) != d {
-		t.Fatal("legacy switches should be ignored")
+	raw, err := json.Marshal(flags)
+	if err != nil {
+		t.Fatal(err)
 	}
-	d.FrontendModelsEnabled = true
-	d.VideoWorkbenchEnabled = false
-	if internalFeatures(d) != d {
-		t.Fatal("supported switches should be retained")
+	var values map[string]bool
+	if err := json.Unmarshal(raw, &values); err != nil {
+		t.Fatal(err)
+	}
+	if len(values) != 4 || !flags.TaskCenterEnabled || !flags.FrontendModelsEnabled || !flags.ImageWorkbenchEnabled || !flags.VideoWorkbenchEnabled {
+		t.Fatalf("unexpected flags: %s", raw)
 	}
 }

@@ -113,7 +113,7 @@ func TestGroupedProtocolHTTPContract(t *testing.T) {
 				return map[string]any{"modelIds": modelIDs, "protocol": protocol}
 			}
 			payload := func(groups ...any) string { return encode(map[string]any{"groups": groups}) }
-			valid := payload(group(ids[:1], "openai-response"), group(ids[1:], "gemini-image"))
+			valid := payload(group(ids[:1], "openai-response"), group(ids[1:], "dashscope-vidu-image"))
 			snapshot := func() []any {
 				rows, err := repo.ChannelModelsByIDs(ids)
 				if err != nil {
@@ -157,9 +157,9 @@ func TestGroupedProtocolHTTPContract(t *testing.T) {
 				{"across group duplicate", payload(group(ids[:1], "openai-response"), group(ids[:1], "openai-response"))},
 				{"unknown second protocol", payload(group(ids[:1], "openai-response"), group(ids[1:], "missing-plugin"))},
 				{"wrong second capability", payload(group(ids[:1], "openai-response"), group(ids[1:], "openai-response"))},
-				{"missing model", payload(group(ids[:1], "openai-response"), group([]string{"missing"}, "gemini-image"))},
+				{"missing model", payload(group(ids[:1], "openai-response"), group([]string{"missing"}, "dashscope-vidu-image"))},
 				{"five groups", payload(group(many[:1], "a"), group(many[1:2], "b"), group(many[2:3], "c"), group(many[3:4], "d"), group(many[4:5], "e"))},
-				{"total limit", payload(group(many[:50], "openai-response"), group(many[50:], "gemini-image"))},
+				{"total limit", payload(group(many[:50], "openai-response"), group(many[50:], "dashscope-vidu-image"))},
 				{"trailing JSON", valid + ` {}`}, {"body limit", payload(group(ids[:1], strings.Repeat("x", 33<<10)))},
 			} {
 				t.Run(bad.name, func(t *testing.T) {
@@ -216,7 +216,7 @@ func TestGroupedProtocolHTTPContract(t *testing.T) {
 			for i := range before {
 				want := "openai-response"
 				if after[i].Capability == "image" {
-					want = "gemini-image"
+					want = "dashscope-vidu-image"
 				}
 				if string(after[i].Protocol) != want {
 					t.Fatalf("incorrect protocol=%s", after[i].Protocol)

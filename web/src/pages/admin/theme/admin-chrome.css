@@ -439,21 +439,6 @@
     line-height: 18px;
 }
 
-[data-admin-root] .admin-mobile-agent-entry {
-    display: none;
-}
-
-@media (max-width: 767px) {
-    [data-admin-root] .admin-mobile-agent-entry {
-        display: inline-flex;
-    }
-
-    .admin-overlays .mtdada-agent-launcher,
-    .admin-overlays .mtdada-agent-launcher-toggle {
-        display: none;
-    }
-}
-
 [data-admin-root] .admin-page-actions {
     gap: 8px !important;
 }

@@ -71,7 +71,7 @@ func (s *Service) settleReviewedAudio(actor *model.User, order *model.BillingOrd
 	if err != nil {
 		return err
 	}
-	if task.BillingOrderID != order.ID || order.UserID == "" || task.UserID != order.UserID || order.TeamID != "" || order.MembershipID != "" || order.BillingAccountID != model.PersonalCreditAccountID(task.UserID) {
+	if task.BillingOrderID != order.ID || order.UserID == "" || task.UserID != order.UserID || order.BillingAccountID != model.PersonalCreditAccountID(task.UserID) {
 		return audioReviewError("audio_order_mismatch", "音频任务与原订单或付款账户不匹配")
 	}
 	if task.Status != model.TaskStatusSucceeded || capabilityFromTaskType(task.Type) != "audio" {

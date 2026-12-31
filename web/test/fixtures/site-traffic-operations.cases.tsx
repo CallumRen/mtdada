@@ -42,7 +42,7 @@ export function registerTrafficOperationsCases(context: TrafficOperationsCaseCon
         const first = Array.from(panel.querySelectorAll("button")).find((node) => node.textContent?.includes("首个观察页"))!;
         const last = Array.from(panel.querySelectorAll("button")).find((node) => node.textContent?.includes("末个观察页"))!;
         expect(first.getAttribute("aria-pressed")).toBe("true");
-        expect(rows("admin-traffic-endpoints-title")[0]!.textContent).toContain("灵感");
+        expect(rows("admin-traffic-endpoints-title")[0]!.textContent).toContain("画布列表");
         const before = context.requestCount();
         await context.click("末个观察页", panel);
         expect(last.getAttribute("aria-pressed")).toBe("true");
@@ -115,7 +115,7 @@ export function registerTrafficOperationsCases(context: TrafficOperationsCaseCon
         for (const step of data.funnel.steps) Object.assign(step, { visits: 0, possibleVisits: 0, uncertainVisits: 0, rate: null, previousRate: null });
         await context.render(<TrafficJourneys data={data} loading={false} unavailableValue="不可用" partial={false} />);
         expect(section("admin-traffic-funnel-title").textContent).toContain("当前范围暂无漏斗起点会话");
-        expect(section("admin-traffic-funnel-title").textContent).toContain("没有独立灵感 PV 起点");
+        expect(section("admin-traffic-funnel-title").textContent).toContain("请选择有画布列表访问记录的时段");
         expect(rows("admin-traffic-funnel-title")).toHaveLength(0);
     });
 

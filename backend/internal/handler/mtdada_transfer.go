@@ -10,29 +10,13 @@ import (
 
 func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 	group := r.Group("/mtdada-transfers")
-	group.Use(func(c *gin.Context) {
-		if c.Param("teamId") == "" {
-			c.Next()
-			return
-		}
-		user, err := currentUser(c, svc)
-		if err == nil {
-			err = svc.RequireMtdadaTransferAccess(user.ID, c.Param("teamId"))
-		}
-		if err != nil {
-			failService(c, err)
-			c.Abort()
-			return
-		}
-		c.Next()
-	})
 	group.GET("/exports", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {
 			failService(c, err)
 			return
 		}
-		result, err := svc.MtdadaTransferExports(user.ID, c.Param("teamId"))
+		result, err := svc.MtdadaTransferExports(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
@@ -53,7 +37,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.CreateMtdadaTransferExport(user.ID, req, c.Param("teamId"))
+		result, err := svc.CreateMtdadaTransferExport(user.ID, req)
 		if err != nil {
 			failService(c, err)
 			return
@@ -69,7 +53,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 		c.Header("Content-Type", "application/zip")
 		c.Header("Content-Disposition", `attachment; filename="mtdada.zip"`)
 		c.Header("Cache-Control", "private, no-store")
-		if err := svc.WriteMtdadaTransferExport(user.ID, c.Param("id"), c.Writer, c.Param("teamId")); err != nil && !c.Writer.Written() {
+		if err := svc.WriteMtdadaTransferExport(user.ID, c.Param("id"), c.Writer); err != nil && !c.Writer.Written() {
 			c.Header("Content-Disposition", "")
 			c.Header("Content-Type", "")
 			failService(c, err)
@@ -81,7 +65,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		if err := svc.CloseMtdadaTransferExport(user.ID, c.Param("id"), c.Param("teamId")); err != nil {
+		if err := svc.CloseMtdadaTransferExport(user.ID, c.Param("id")); err != nil {
 			failService(c, err)
 			return
 		}
@@ -98,7 +82,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.PrepareMtdadaTransferImport(user.ID, req, c.Param("teamId"))
+		result, err := svc.PrepareMtdadaTransferImport(user.ID, req)
 		if err != nil {
 			failService(c, err)
 			return
@@ -111,7 +95,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.MtdadaTransferImportList(user.ID, c.Param("teamId"))
+		result, err := svc.MtdadaTransferImportList(user.ID)
 		if err != nil {
 			failService(c, err)
 			return
@@ -124,7 +108,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.MtdadaTransferImportStatus(user.ID, c.Param("id"), c.Param("teamId"))
+		result, err := svc.MtdadaTransferImportStatus(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
@@ -153,7 +137,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, service.BadAuthRequest("请选择媒体文件"))
 			return
 		}
-		result, err := svc.UploadMtdadaTransferFile(user.ID, c.Param("id"), c.Param("fileId"), file, c.Param("teamId"))
+		result, err := svc.UploadMtdadaTransferFile(user.ID, c.Param("id"), c.Param("fileId"), file)
 		if err != nil {
 			failService(c, err)
 			return
@@ -166,7 +150,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.CommitMtdadaTransferImport(user.ID, c.Param("id"), c.Param("teamId"))
+		result, err := svc.CommitMtdadaTransferImport(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return
@@ -184,7 +168,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.RefreshMtdadaTransferTarget(user.ID, c.Param("id"), target, c.Param("teamId"))
+		result, err := svc.RefreshMtdadaTransferTarget(user.ID, c.Param("id"), target)
 		if err != nil {
 			failService(c, err)
 			return
@@ -197,7 +181,7 @@ func registerMtdadaTransferRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		result, err := svc.CancelMtdadaTransferImport(user.ID, c.Param("id"), c.Param("teamId"))
+		result, err := svc.CancelMtdadaTransferImport(user.ID, c.Param("id"))
 		if err != nil {
 			failService(c, err)
 			return

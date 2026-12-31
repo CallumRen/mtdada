@@ -733,11 +733,11 @@ export default function TrafficPage() {
                         </li>
                         <li>
                             <strong>页面登记与实际路由</strong>
-                            <span>登记 13 类页面，当前实际路由覆盖 11 类；/ 与 /create 均计创作。灵感嵌于创作，电商流水线暂无独立路由。</span>
+                            <span>按实际页面访问计数，/ 与 /create 均计入创作页。</span>
                         </li>
                         <li>
                             <strong>Agent 提交采集边界</strong>
-                            <span>登记 7 项操作，当前采集其中 6 项；画布独立 Agent 提交当前无采集，入口点击与自动跳转不计该提交。</span>
+                            <span>只统计已上报的操作，入口点击和自动跳转不算生成。</span>
                         </li>
                         <li>
                             <strong>365 天保留窗口</strong>

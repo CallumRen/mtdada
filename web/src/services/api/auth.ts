@@ -1,5 +1,4 @@
 import type { ModelChannel } from "@/stores/use-config-store";
-import type { BillingOrder, CreditLedgerEntry } from "@/services/api/wallet";
 import type { GenerationTask, TaskStatus } from "@/services/api/task-center";
 import type { MtdadaDrawingEngineSetting } from "@/lib/mtdada/mtdada-drawing-engine";
 import type { FeatureAvailability } from "@/stores/use-user-store";
@@ -36,7 +35,6 @@ export type LocalUser = {
     identityUsername?: string;
     role: "admin" | "user";
     status: "active" | "disabled";
-    isPromoter?: boolean;
     /** 分组编码；空串属于 default 分组。 */
     userGroup?: string;
     lastLoginAt?: string;
@@ -44,25 +42,13 @@ export type LocalUser = {
     updatedAt: string;
 };
 
-export type AdminUser = LocalUser & {
-    availableMicrocredits: number;
-    reservedMicrocredits: number;
-    imageAvailableMicrocredits?: number;
-    imageReservedMicrocredits?: number;
-    videoAvailableMicrocredits?: number;
-    videoReservedMicrocredits?: number;
-    /** 仅用户列表返回：累计充值到账积分与累计已结算消耗。 */
-    rechargedMicrocredits?: number;
-    consumedMicrocredits?: number;
-};
+export type AdminUser = LocalUser;
 
 export type AuthSessionPayload = {
     user: LocalUser | null;
     runtimeLimits?: RuntimeLimits;
     drawingEngine?: MtdadaDrawingEngineSetting;
     features?: FeatureAvailability;
-    /** 当前账号能否进入推广中心；由后台推广设置和推广人标记共同决定。 */
-    referralAvailable?: boolean;
     /** 当前账号所属分组的展示信息；分组配置缺失时为空。 */
     userGroup?: PublicUserGroup | null;
 };
@@ -103,13 +89,6 @@ export type ApiCallLog = {
     taskId?: string;
     taskStatus?: TaskStatus;
     mediaStage?: GenerationTask["mediaStage"];
-    billingOrderId?: string;
-    billingStatus?: BillingOrder["status"];
-    /** 订单预授权额；与实收分列，未结算时不能当成扣费额。 */
-    billingReservedMicrocredits: number;
-    /** 仅已结算订单返回实收。 */
-    billingSettledMicrocredits?: number;
-    billingAvailable: boolean;
     source: string;
     capability: "text" | "image" | "video" | "audio" | "";
     operation?: string;
@@ -165,7 +144,6 @@ export type AdminProviderTaskQueryResult = {
     task: GenerationTask;
     providerStatus: string;
     recovered: boolean;
-    billingSettled: boolean;
 };
 
 export type AdminAuditEvent = {
@@ -181,17 +159,7 @@ export type AdminAuditEvent = {
 
 export type AdminUserDetail = {
     user: LocalUser;
-    account: {
-        userId: string;
-        availableMicrocredits: number;
-        reservedMicrocredits: number;
-        imageAvailableMicrocredits?: number;
-        imageReservedMicrocredits?: number;
-        videoAvailableMicrocredits?: number;
-        videoReservedMicrocredits?: number;
-        version: number;
-    };
-    counts: { ledgerEntries: number; tasks: number; apiCalls: number; auditEvents: number; rechargeMicrocredits: number; checkinMicrocredits: number };
+    counts: { tasks: number; apiCalls: number; auditEvents: number };
     storageUsage: {
         assetCount: number;
         assetBytes: number;
@@ -200,10 +168,6 @@ export type AdminUserDetail = {
         taskCount: number;
         taskBytes: number;
         apiCallCount: number;
-        agentBytes: number;
-        agentLimitBytes: number;
-        mcpBytes: number;
-        mcpLimitBytes: number;
     };
     storedFileBytes: number;
     dailyUploadBytes: number;
@@ -259,11 +223,9 @@ export type AdminAnalytics = {
         successRate: number;
         p95DurationMs: number;
         currentQueuedTasks: number;
-        totalBalanceMicrocredits?: number;
         finance?: AnalyticsFinance | null;
     };
-    /** 成功率为 null 表示当天没有已完成的请求，不是 0%。consumedMicrocredits 为已结算订单实收。 */
-    trend: Array<{ day: string; tasks: number; requests: number; activeUsers: number; requestSuccessRate: number | null; consumedMicrocredits: number }>;
+    trend: Array<{ day: string; tasks: number; requests: number; activeUsers: number; requestSuccessRate: number | null; }>;
     models: Array<{
         model: string;
         capability: string;
@@ -282,7 +244,7 @@ export type AdminAnalytics = {
         videoSeconds: number;
         finance?: AnalyticsFinance | null;
     }>;
-    users: Array<{ userId: string; name: string; activeDays: number; tasks: number; agentMessages: number; mtdadaDays: number; assets: number; resources: number; commonModel?: string }>;
+    users: Array<{ userId: string; name: string; activeDays: number; tasks: number; mtdadaDays: number; assets: number; resources: number; commonModel?: string }>;
     failures: Array<{ type: string; model: string; count: number; lastError?: string; lastSeenAt: string }>;
 };
 
@@ -384,10 +346,6 @@ export type AdminArkPrivateAssetSetting = {
     virtualEnabled: boolean;
     realGroupLimit: number;
     virtualGroupLimit: number;
-    /** 按组一次性收费；平台积分功能关闭时不生效。 */
-    billingEnabled: boolean;
-    realGroupPriceMicrocredits: number;
-    virtualGroupPriceMicrocredits: number;
     realReviewRequired: boolean;
     virtualReviewRequired: boolean;
     realAuthorizationDays: number;
@@ -411,8 +369,6 @@ export type RuntimeResourcePolicy = {
     dailyUploadMB: number;
     storedFileGB: number;
     structuredDataMB: number;
-    agentHistoryMB: number;
-    agentHistoryGlobalMB: number;
     taskDataGB: number;
     assetCount: number;
     mtdadaCount: number;
@@ -433,20 +389,12 @@ export type RuntimeTaskPolicy = {
     workerConcurrency: number;
     channelConcurrency: number;
     activeTaskLimit: number;
-    /** 单账号进行中的 Agent 轮次上限，包含排队与等待确认。 */
-    agentMaxRunsPerUser: number;
     imageTimeoutMinutes: number;
     textTimeoutMinutes: number;
     audioTimeoutMinutes: number;
     videoTimeoutMinutes: number;
     storyboardTimeoutMinutes: number;
     defaultTimeoutMinutes: number;
-    /** 画布 Agent 单步模型调用的输出上限（思考 + 正文 + 工具参数）；0 表示不限制。 */
-    agentStepMaxOutputTokens: number;
-    /** 画布 Agent 单步模型调用的秒级墙钟；0 表示沿用文本任务超时。 */
-    agentStepTimeoutSeconds: number;
-    /** 同时进行中的画布 Agent 轮次上限。审批等待不占用名额。 */
-    agentMaxSessions: number;
 };
 
 export type RuntimeRequestPolicy = {
@@ -544,9 +492,6 @@ export function getSystemChannels() {
     return http.get<{ channels: ModelChannel[] }>("/channels/system");
 }
 
-export function getPublicHomeHallConfig() {
-    return http.get<{ homeHallMode: FeatureAvailability["homeHallMode"]; inspirationSourcesVisible: boolean }>("/public/home-hall", { session: "public" });
-}
 
 export function getFeatureAvailability() {
     return http.get<{ features: FeatureAvailability }>("/features");
@@ -560,22 +505,10 @@ export function updateAdminFeatureAvailability(
     features: Partial<
         Pick<
             FeatureAvailability,
-            | "welcomeEnabled"
-            | "shortDramaEnabled"
             | "taskCenterEnabled"
-            | "creditsEnabled"
-            | "teamsEnabled"
-            | "customChannelsEnabled"
             | "frontendModelsEnabled"
-            | "pluginCenterEnabled"
-            | "systemPluginsVisibleToUsers"
-            | "inspirationSourcesVisible"
             | "imageWorkbenchEnabled"
             | "videoWorkbenchEnabled"
-            | "ecommerceEnabled"
-            | "ecommerceVideoEnabled"
-            | "localBridgeEnabled"
-            | "homeHallMode"
         >
     >,
 ) {
@@ -613,7 +546,6 @@ export async function register(
         displayName?: string;
         password: string;
         acceptedTerms: boolean;
-        referralCode?: string;
     } & CaptchaProof,
 ) {
     const result = await http.post<{ user: LocalUser }>("/auth/register", input, { session: "public" });
@@ -645,14 +577,6 @@ export function getAdminUserDetail(id: string) {
     return http.get<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}/detail`);
 }
 
-export function clearAdminUserAgentHistory(id: string) {
-    return http.delete<{ freedBytes: number }>(`/admin/users/${encodeURIComponent(id)}/agent-history`);
-}
-
-export function listAdminUserLedger(id: string, params: { page?: number; pageSize?: number; type?: string } = {}) {
-    return http.get<{ entries: CreditLedgerEntry[]; total: number; page: number; pageSize: number }>(`/admin/users/${encodeURIComponent(id)}/ledger`, { params });
-}
-
 export function listAdminUserTasks(id: string, params: { page?: number; pageSize?: number } = {}) {
     return http.get<{ tasks: AdminUserTask[]; total: number; page: number; pageSize: number }>(`/admin/users/${encodeURIComponent(id)}/tasks`, { params });
 }
@@ -661,7 +585,7 @@ export function listAdminUserAuditEvents(id: string, params: { page?: number; pa
     return http.get<{ events: AdminAuditEvent[]; total: number; page: number; pageSize: number }>(`/admin/users/${encodeURIComponent(id)}/audit-events`, { params });
 }
 
-export function updateAdminUser(id: string, input: Partial<Pick<LocalUser, "displayName" | "email" | "role" | "status" | "isPromoter" | "userGroup">> & { password?: string }) {
+export function updateAdminUser(id: string, input: Partial<Pick<LocalUser, "displayName" | "email" | "role" | "status" | "userGroup">> & { password?: string }) {
     return http.patch<{ user: LocalUser }>(`/admin/users/${encodeURIComponent(id)}`, input);
 }
 
@@ -795,9 +719,8 @@ export function recoverAdminApiLogVideoByURL(id: string, url: string, providerRe
     return http.post<AdminProviderTaskQueryResult>(`/admin/api-logs/${encodeURIComponent(id)}/recover-url`, { url, providerRequestId }, { timeout: 120_000 });
 }
 
-/** 重新保存“作品已生成但保存失败”的任务。订单已退款时必须选择补扣（charge）或免除（waive）。 */
-export function recoverAdminApiLogTaskMedia(id: string, refundedBilling?: "charge" | "waive") {
-    return http.post<{ task: GenerationTask }>(`/admin/api-logs/${encodeURIComponent(id)}/recover-media`, refundedBilling ? { refundedBilling } : undefined);
+export function recoverAdminApiLogTaskMedia(id: string) {
+    return http.post<{ task: GenerationTask }>(`/admin/api-logs/${encodeURIComponent(id)}/recover-media`);
 }
 export function batchRecoverAdminApiLogs(ids: string[]) {
     return http.post<{ items: Array<{ logId: string; recovered: boolean; providerStatus?: string; error?: string }>; success: number; failed: number; skipped: number }>("/admin/api-logs/recover-batch", { ids }, { timeout: 180_000 });

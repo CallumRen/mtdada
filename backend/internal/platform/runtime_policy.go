@@ -26,38 +26,7 @@ const (
 	defaultChannelConcurrency       = 8
 )
 
-// 画布 Agent 单步的输出上限与执行时限。上限是"每次模型调用"的边界（思考 + 正文 + 工具参数），
-// 时限是"这一次调用最多等多久"的墙钟；两者一起决定单步最坏耗时。0 在两个口径下都是"该边界不生效"：
-// 上限为 0 表示不限制输出（只由执行时限兜底），时限为 0 表示沿用文本任务超时。
-const (
-	MinRuntimeAgentStepOutputTokens     = 256
-	MaxRuntimeAgentStepOutputTokens     = 131_072
-	DefaultRuntimeAgentStepOutputTokens = 16_384
-	MinRuntimeAgentStepTimeoutSeconds   = 30
-	MaxRuntimeAgentStepTimeoutSeconds   = 3_600
-	DefaultRuntimeAgentStepTimeout      = 0
-	MinRuntimeAgentSessions             = 1
-	MaxRuntimeAgentSessions             = 64
-	DefaultRuntimeAgentSessions         = 8
-)
-
-// agentStepMaxOutputTokensDefault 读取部署级覆盖并按同一套范围夹取；环境变量无法表达"不限制"（0），
-// 那个档位只在管理端配置里设置。
-func agentStepMaxOutputTokensDefault() int {
-	value := envInt("MTDADA_AGENT_STEP_MAX_OUTPUT_TOKENS", DefaultRuntimeAgentStepOutputTokens)
-	return min(max(value, MinRuntimeAgentStepOutputTokens), MaxRuntimeAgentStepOutputTokens)
-}
-
-func agentStepTimeoutSecondsDefault() int {
-	value := envInt("MTDADA_AGENT_STEP_TIMEOUT_SECONDS", DefaultRuntimeAgentStepTimeout)
-	if value <= 0 {
-		return DefaultRuntimeAgentStepTimeout
-	}
-	return min(max(value, MinRuntimeAgentStepTimeoutSeconds), MaxRuntimeAgentStepTimeoutSeconds)
-}
-
 type RuntimeResourcePolicy struct {
-	model.AgentHistoryQuota
 	ResourceUploadMB        int64 `json:"resourceUploadMB"`
 	GeneratedFileMB         int64 `json:"generatedFileMB"`
 	DailyUploadMB           int64 `json:"dailyUploadMB"`
@@ -89,15 +58,6 @@ type RuntimeTaskPolicy struct {
 	VideoTimeoutMinutes      int `json:"videoTimeoutMinutes"`
 	StoryboardTimeoutMinutes int `json:"storyboardTimeoutMinutes"`
 	DefaultTimeoutMinutes    int `json:"defaultTimeoutMinutes"`
-	// AgentStepMaxOutputTokens 是画布 Agent 单步模型调用的输出上限（思考 + 正文 + 工具调用参数）。
-	// 0 表示不限制输出，此时单步最坏耗时只由 AgentStepTimeoutSeconds 兜底。
-	AgentStepMaxOutputTokens int `json:"agentStepMaxOutputTokens"`
-	// AgentStepTimeoutSeconds 是画布 Agent 单步模型调用的秒级墙钟；0 表示沿用文本任务超时。
-	AgentStepTimeoutSeconds int `json:"agentStepTimeoutSeconds"`
-	// AgentMaxSessions 是同时进行中的画布 Agent 轮次上限。审批等待不占用名额。
-	AgentMaxSessions int `json:"agentMaxSessions"`
-	// AgentMaxRunsPerUser also bounds queued and approval-waiting root runs.
-	AgentMaxRunsPerUser int `json:"agentMaxRunsPerUser"`
 }
 
 type RuntimeRequestPolicy struct {
@@ -151,7 +111,6 @@ type PublicRuntimeLimits struct {
 func DefaultRuntimePolicy() RuntimePolicySetting {
 	return RuntimePolicySetting{
 		Resource: RuntimeResourcePolicy{
-			AgentHistoryQuota:       model.AgentHistoryQuota{AgentHistoryMB: model.DefaultAgentHistoryMB, AgentHistoryGlobalMB: model.DefaultAgentHistoryGlobalMB},
 			ResourceUploadMB:        50,
 			GeneratedFileMB:         64,
 			DailyUploadMB:           2048,
@@ -181,10 +140,6 @@ func DefaultRuntimePolicy() RuntimePolicySetting {
 			VideoTimeoutMinutes:      60,
 			StoryboardTimeoutMinutes: 20,
 			DefaultTimeoutMinutes:    10,
-			AgentStepMaxOutputTokens: agentStepMaxOutputTokensDefault(),
-			AgentStepTimeoutSeconds:  agentStepTimeoutSecondsDefault(),
-			AgentMaxSessions:         DefaultRuntimeAgentSessions,
-			AgentMaxRunsPerUser:      5,
 		},
 		Request: RuntimeRequestPolicy{
 			TaskCreatePerMinute:        30,
@@ -213,8 +168,7 @@ func DefaultRuntimePolicy() RuntimePolicySetting {
 func selfUseRuntimePolicy() RuntimePolicySetting {
 	value := DefaultRuntimePolicy()
 	value.Resource = RuntimeResourcePolicy{
-		AgentHistoryQuota: model.AgentHistoryQuota{AgentHistoryMB: model.MaxAgentHistoryMB, AgentHistoryGlobalMB: model.MaxAgentHistoryGlobalMB},
-		ResourceUploadMB:  maxRuntimeUploadMB, GeneratedFileMB: maxRuntimeUploadMB,
+		ResourceUploadMB: maxRuntimeUploadMB, GeneratedFileMB: maxRuntimeUploadMB,
 		DailyUploadMB: maxRuntimeDataMB, StoredFileGB: maxRuntimeStorageGB, StructuredDataMB: maxRuntimeDataMB,
 		TaskDataGB: maxRuntimeStorageGB, AssetCount: maxRuntimeCount, MtdadaCount: maxRuntimeCount,
 		TaskCount: maxRuntimeCount, APICallLogCount: maxRuntimeCount,
@@ -225,9 +179,6 @@ func selfUseRuntimePolicy() RuntimePolicySetting {
 		ImageTimeoutMinutes: maxRuntimeTimeoutMinutes, TextTimeoutMinutes: maxRuntimeTimeoutMinutes,
 		AudioTimeoutMinutes: maxRuntimeTimeoutMinutes, VideoTimeoutMinutes: maxRuntimeTimeoutMinutes,
 		StoryboardTimeoutMinutes: maxRuntimeTimeoutMinutes, DefaultTimeoutMinutes: maxRuntimeTimeoutMinutes,
-		AgentStepMaxOutputTokens: MaxRuntimeAgentStepOutputTokens, AgentStepTimeoutSeconds: MaxRuntimeAgentStepTimeoutSeconds,
-		AgentMaxSessions:    MaxRuntimeAgentSessions,
-		AgentMaxRunsPerUser: MaxRuntimeAgentSessions,
 	}
 	value.Request = RuntimeRequestPolicy{
 		TaskCreatePerMinute:     maxRuntimeRate,
@@ -371,11 +322,9 @@ func (s *Service) readRuntimePolicy() (*model.SystemSetting, RuntimePolicySettin
 		return nil, value, validateRuntimePolicy(value)
 	}
 	value := DefaultRuntimePolicy()
-	value.Resource.AgentHistoryGlobalMB = 0
 	if strings.TrimSpace(setting.ValueJSON) == "" || json.Unmarshal([]byte(setting.ValueJSON), &value) != nil {
 		return nil, RuntimePolicySetting{}, errors.New("资源与请求策略配置格式无效")
 	}
-	value.Resource.AgentHistoryGlobalMB = value.Resource.EffectiveGlobalMB()
 	if err := validateRuntimePolicy(value); err != nil {
 		return nil, RuntimePolicySetting{}, err
 	}
@@ -384,17 +333,6 @@ func (s *Service) readRuntimePolicy() (*model.SystemSetting, RuntimePolicySettin
 
 func validateRuntimePolicy(value RuntimePolicySetting) error {
 	resource := value.Resource
-	if _, err := resource.AgentHistoryQuota.LimitBytes(); err != nil {
-		return kernel.BadAuthRequest(err.Error())
-	}
-	globalHistoryBytes, err := resource.AgentHistoryQuota.GlobalLimitBytes()
-	if err != nil {
-		return kernel.BadAuthRequest(err.Error())
-	}
-	accountHistoryBytes, _ := resource.AgentHistoryQuota.LimitBytes()
-	if globalHistoryBytes < accountHistoryBytes {
-		return kernel.BadAuthRequest("平台 Agent 热历史容量不能小于每账号 Agent 历史容量")
-	}
 	for label, item := range map[string]int64{
 		"普通资源单文件": resource.ResourceUploadMB,
 		"单个生成资源":  resource.GeneratedFileMB,
@@ -459,18 +397,6 @@ func validateRuntimePolicy(value RuntimePolicySetting) error {
 		if item < 1 || item > maxRuntimeTimeoutMinutes {
 			return kernel.BadAuthRequest(fmt.Sprintf("%s必须是 1-%d 分钟的整数", label, maxRuntimeTimeoutMinutes))
 		}
-	}
-	if task.AgentStepMaxOutputTokens != 0 && (task.AgentStepMaxOutputTokens < MinRuntimeAgentStepOutputTokens || task.AgentStepMaxOutputTokens > MaxRuntimeAgentStepOutputTokens) {
-		return kernel.BadAuthRequest(fmt.Sprintf("Agent 单步输出上限必须是 0 或 %d-%d 的整数 (0 表示不限制)", MinRuntimeAgentStepOutputTokens, MaxRuntimeAgentStepOutputTokens))
-	}
-	if task.AgentStepTimeoutSeconds != 0 && (task.AgentStepTimeoutSeconds < MinRuntimeAgentStepTimeoutSeconds || task.AgentStepTimeoutSeconds > MaxRuntimeAgentStepTimeoutSeconds) {
-		return kernel.BadAuthRequest(fmt.Sprintf("Agent 单步超时必须是 0 或 %d-%d 秒的整数 (0 表示沿用文本任务超时)", MinRuntimeAgentStepTimeoutSeconds, MaxRuntimeAgentStepTimeoutSeconds))
-	}
-	if task.AgentMaxSessions < MinRuntimeAgentSessions || task.AgentMaxSessions > MaxRuntimeAgentSessions {
-		return kernel.BadAuthRequest(fmt.Sprintf("Agent 同时对话上限必须是 %d-%d 的整数", MinRuntimeAgentSessions, MaxRuntimeAgentSessions))
-	}
-	if task.AgentMaxRunsPerUser < 1 || task.AgentMaxRunsPerUser > MaxRuntimeAgentSessions {
-		return kernel.BadAuthRequest("每用户进行中的 Agent 对话数量必须在 1 到 64 之间")
 	}
 	request := value.Request
 	for label, item := range map[string]int{

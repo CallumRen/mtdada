@@ -1,6 +1,6 @@
 import { Select } from "@/components/ui/base/select";
 import type { ModelProtocolDefinition, ProtocolCapability } from "@/lib/model-protocols";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel } from "@/services/api/channel-models";
 import { batchModelGroups, type BatchModelGroupKey } from "./channel-model-batch-edit";
 import { protocolCapabilityLabels } from "./channel-model-protocol-groups";
 import { capabilityTemplateReason, capabilityTemplates } from "./channel-model-templates";

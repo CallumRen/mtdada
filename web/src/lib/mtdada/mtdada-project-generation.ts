@@ -1,7 +1,7 @@
 import { resolvedMediaConfig } from "@/lib/media-settings";
 import { type GenerationTask } from "@/services/api/task-center";
 import { backendProviderConfig, logicalModelIDForConfig, runBackendGenerationTask, type GenerationTaskDependencies } from "@/services/api/generation-task";
-import { configuredModelMatchesCapability, defaultConfig, isRunningHubConfigReady, normalizeModelOptionValue, normalizeRunningHubCapability, type AiConfig, type WorkflowFieldMapping } from "@/stores/use-config-store";
+import { configuredModelMatchesCapability, defaultConfig, normalizeModelOptionValue, type AiConfig } from "@/stores/use-config-store";
 import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { resolveMediaUrl, resolveVideoMediaUrl } from "@/services/file-storage";
 import { resourceIdFromStorageKey } from "@/services/api/resources";
@@ -9,13 +9,6 @@ import { normalizeVideoDuration, normalizeVideoResolution } from "@/lib/video-ge
 import {
     modelCapabilityConfigFor,
     videoDraftCapabilityFor,
-    workflowFieldCurrentValue,
-    workflowFieldHasStoredValue,
-    workflowFieldKey,
-    workflowFieldRandomKey,
-    workflowFieldSubmissionValue,
-    workflowOutputSizeValue,
-    workflowVideoFieldsFromJson,
 } from "@/lib/model-capabilities";
 import { modelRequestOptions, resolveCompatibleModel, resolveModelGenerationDefaults, resolveVideoOperation, type ModelGenerationDefaults, type ModelRequirements } from "@/lib/model-selection";
 import { currentGenerationBatchLimit } from "@/lib/generation-batch-limit";
@@ -23,8 +16,7 @@ import { imageMetadata } from "@/lib/mtdada/mtdada-generation-task-sync";
 import { producedModelCandidateForGeneration } from "@/lib/mtdada/produced-model";
 import { ensureMediaNodeMinimumSize } from "@/lib/mtdada/mtdada-node-size";
 import { interruptFileUpload } from "@/lib/mtdada/mtdada-file-upload";
-import { isMtdadaWorkflowProvider, resolveMtdadaWorkflowProvider } from "@/lib/mtdada/mtdada-workflow";
-import { mtdadaVideoOperation, mtdadaVideoReferenceMode, usesProjectedVideoReferences } from "./mtdada-video-reference-mode";
+import { mtdadaVideoOperation, mtdadaVideoReferenceMode } from "./mtdada-video-reference-mode";
 import { videoRemakeInputIssue } from "./mtdada-video-regeneration";
 import type { MtdadaNodeGenerationMode } from "@/components/mtdada/mtdada-node-prompt-panel";
 import { MtdadaNodeType, type MtdadaAssistantSession, type MtdadaConnection, type MtdadaImageGenerationType, type MtdadaNodeData, type MtdadaNodeMetadata, type MtdadaVideoEditOperation } from "@/types/mtdada";
@@ -42,7 +34,7 @@ export function buildVideoDraftUpgradeConfig(config: AiConfig, node: MtdadaNodeD
     const metadata = node?.metadata;
     const model = resolveMtdadaGenerationModel(config, metadata?.producedModel || metadata?.model, "video");
     if (!model || !videoDraftCapabilityFor(config, model)) throw new Error("原样片模型不可用，无法生成成片");
-    return resolvedMediaConfig({ ...config, model, taskWorkflowProvider: "model", videoDraftMode: false }, "video");
+    return resolvedMediaConfig({ ...config, model, videoDraftMode: false }, "video");
 }
 
 export async function runBackendMtdadaGenerationTask(
@@ -116,7 +108,6 @@ export async function runBackendMtdadaGenerationTask(
 
 export function mtdadaImageReferenceLimitError(config: AiConfig, referenceImages: ReferenceImage[]) {
     // 工作流的参考素材上限由字段映射槽位决定，不能再套用当前普通图片模型的能力表。
-    if ((config.taskWorkflowProvider || "model") !== "model") return "";
     const maxImages = modelCapabilityConfigFor(config, config.model).image?.references.maxImages;
     if (maxImages === undefined || referenceImages.length <= maxImages) return "";
     return `当前图片模型最多支持 ${maxImages} 张参考图，当前已连接 ${referenceImages.length} 张。请移除多余连线后重试`;
@@ -233,7 +224,6 @@ export function audioExtension(mimeType?: string) {
 
 export function buildImageGenerationMetadata(type: MtdadaImageGenerationType, config: AiConfig, count: number, references: ReferenceImage[]): MtdadaNodeMetadata {
     return {
-        ...generationWorkflowMetadata(config),
         generationType: type,
         model: config.model,
         producedModelCandidate: producedModelCandidateForGeneration(config),
@@ -272,7 +262,6 @@ export function nodeReferenceImage(node: MtdadaNodeData): ReferenceImage | null 
 
 export function buildAudioGenerationMetadata(config: AiConfig): MtdadaNodeMetadata {
     return {
-        ...generationWorkflowMetadata(config),
         model: config.model,
         producedModelCandidate: producedModelCandidateForGeneration(config),
         audioMode: config.audioMode,
@@ -373,13 +362,11 @@ export function buildVideoGenerationMetadata(
     );
     if (remakeIssue) throw new Error(remakeIssue);
     // 工作流通道（Config 节点或普通视频节点的回退）按参考图消费媒体，不走模型协议的首尾帧投影。
-    const workflowVideo = config?.taskWorkflowProvider === "runninghub" || (node?.type === MtdadaNodeType.Config && isMtdadaWorkflowProvider(metadata));
     const videoMode = mtdadaVideoReferenceMode(node, referenceImageIds.size > 0);
-    const useFrames = !workflowVideo && (videoMode === undefined || videoMode === "frames" || usesProjectedVideoReferences(node));
+    const useFrames = (videoMode === undefined || videoMode === "frames");
     const startFrame = useFrames ? requireConnectedVideoFrame(metadata?.videoStartFrameNodeId, "首帧", referenceImageIds) : undefined;
     const endFrame = useFrames ? requireConnectedVideoFrame(metadata?.videoEndFrameNodeId, "尾帧", referenceImageIds) : undefined;
     return {
-        ...(config ? generationWorkflowMetadata(config) : {}),
         videoEditOperation: resolveVideoEditOperation(node, context),
         videoCameraMoveId: metadata?.videoCameraMoveId,
         videoCameraMovePrompt: metadata?.videoCameraMovePrompt,
@@ -447,60 +434,29 @@ export function getGenerationCount(count: string) {
     return Math.max(1, Math.min(15, currentGenerationBatchLimit(), Math.floor(Math.abs(Number(count)) || 1)));
 }
 
-export function generationWorkflowMetadata(config: AiConfig): Pick<MtdadaNodeMetadata, "workflowProvider" | "runningHubWorkflowId" | "runningHubWorkflowKind"> {
-    const provider = config.taskWorkflowProvider || "model";
-    return {
-        workflowProvider: provider,
-        runningHubWorkflowId: provider === "runninghub" ? config.runningHub.workflowId : undefined,
-        runningHubWorkflowKind: provider === "runninghub" ? config.runningHub.selectedKind : undefined,
-    };
-}
-
 export function buildGenerationConfig(config: AiConfig, node: MtdadaNodeData | undefined, mode: MtdadaNodeGenerationMode, requirements?: ModelRequirements, displayOnly = false, referenceImage?: ImageDimensions): AiConfig {
     const generationSpec = node ? readNodeGenerationSpec(node) : undefined;
     const selection = generationSpec?.mode === mode ? generationSpec.modelSelection : undefined;
     const selectedModel = resolveGenerationSelection(config, selection);
     if (selection && !selectedModel && !displayOnly) throw new Error("节点选择的模型或渠道已不可用，请重新选择模型后生成");
     if (node && generationSpec?.mode === mode) node = { ...node, metadata: { ...node.metadata, ...generationSpecMetadata(generationSpec) } };
-    const configNodeWorkflow = mode !== "text" && node?.type === MtdadaNodeType.Config && resolveMtdadaWorkflowProvider(node.metadata) === "runninghub";
     const defaultModel = mode === "image" ? config.imageModel : mode === "video" ? config.videoModel : mode === "audio" ? config.audioModel : config.textModel;
     const fallbackModel = mode === "image" ? defaultConfig.imageModel : mode === "video" ? defaultConfig.videoModel : mode === "audio" ? defaultConfig.audioModel : defaultConfig.textModel;
     const storedModel = resolveMtdadaGenerationModel(config, selectedModel || node?.metadata?.model, mode);
     if (selection && selectedModel && !storedModel && !displayOnly) throw new Error("节点选择的模型不支持当前生成模式，请重新选择");
     const preferredModel = storedModel || resolveMtdadaGenerationModel(config, defaultModel, mode) || fallbackModel;
-    // 普通视频节点在渠道没有可用视频模型、而 RunningHub 工作流四要素就绪时回退到工作流通道，
-    // 与 Config 节点共用同一条已验证的提交链路；否则「生成」按钮只能在配置门禁处死路跳设置页。
-    const workflowProvider = configNodeWorkflow || (mode === "video" && !preferredModel && isRunningHubConfigReady(config)) ? "runninghub" : "model";
     // 图生图未明确选择尺寸时按参考图比例生成；随后的路由与默认值都把它当作节点选择。
-    if (mode === "image" && workflowProvider === "model" && node) node = withReferenceImageSize(config, node, preferredModel, referenceImage);
+    if (mode === "image" && node) node = withReferenceImageSize(config, node, preferredModel, referenceImage);
     // 先合并节点上的实时选择，再做兼容性匹配。否则路由只看到全局默认值，节点改过的时长、分辨率或布尔能力无法参与分流。
-    const workflowParameters = node?.metadata?.workflowParameters || {};
-    const runningHubWorkflowId = node?.metadata?.runningHubWorkflowId?.trim() || config.runningHub.workflowId.trim();
-    const selectedRunningHubWorkflow =
-        workflowProvider === "runninghub"
-            ? config.runningHub.workflows.find((item) => item.workflowId.trim() === runningHubWorkflowId && (!node?.metadata?.runningHubWorkflowKind || (item.kind === "app" ? "app" : "workflow") === node.metadata.runningHubWorkflowKind))
-            : undefined;
-    const selectedWorkflowFields = workflowProvider === "runninghub" ? (selectedRunningHubWorkflow?.fields?.length ? selectedRunningHubWorkflow.fields : workflowVideoFieldsFromJson(selectedRunningHubWorkflow?.workflowJson)) : [];
-    const workflowOutputSize = workflowProvider === "model" ? "" : workflowOutputSizeValue(selectedWorkflowFields, workflowParameters);
-    const workflowParameterValue = (source: string) => {
-        const value = workflowParameters[`source:${source}`];
-        return value === undefined || value === null ? undefined : String(value);
-    };
     const requestedConfig: AiConfig = {
         ...config,
-        quality: node?.metadata?.quality ?? workflowParameterValue("quality") ?? config.quality ?? defaultConfig.quality,
-        imageResolution: node?.metadata?.imageResolution ?? workflowParameterValue("imageResolution") ?? config.imageResolution ?? defaultConfig.imageResolution,
-        imageParameters: node?.metadata?.imageParameters ?? workflowParameterValue("imageParameters") ?? config.imageParameters ?? "{}",
-        size: workflowProvider === "model" ? (node?.metadata?.size ?? config.size ?? defaultConfig.size) : workflowOutputSize || node?.metadata?.size || config.size || defaultConfig.size,
+        quality: node?.metadata?.quality ?? config.quality ?? defaultConfig.quality,
+        imageResolution: node?.metadata?.imageResolution ?? config.imageResolution ?? defaultConfig.imageResolution,
+        imageParameters: node?.metadata?.imageParameters ?? config.imageParameters ?? "{}",
+        size: node?.metadata?.size ?? config.size ?? defaultConfig.size,
         transparentBackground: node?.metadata?.transparentBackground ?? config.transparentBackground ?? defaultConfig.transparentBackground,
-        videoSeconds:
-            workflowProvider === "model"
-                ? normalizeVideoDuration(node?.metadata?.seconds ?? workflowParameterValue("videoSeconds") ?? config.videoSeconds ?? defaultConfig.videoSeconds)
-                : String(node?.metadata?.seconds ?? workflowParameterValue("videoSeconds") ?? config.videoSeconds ?? defaultConfig.videoSeconds),
-        vquality:
-            workflowProvider === "model"
-                ? normalizeVideoResolution(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality)
-                : String(node?.metadata?.vquality ?? workflowParameterValue("vquality") ?? config.vquality ?? defaultConfig.vquality),
+        videoSeconds: normalizeVideoDuration(node?.metadata?.seconds ?? config.videoSeconds ?? defaultConfig.videoSeconds),
+        vquality: normalizeVideoResolution(node?.metadata?.vquality ?? config.vquality ?? defaultConfig.vquality),
         videoGenerateAudio: node?.metadata?.generateAudio ?? config.videoGenerateAudio ?? defaultConfig.videoGenerateAudio,
         videoWatermark: node?.metadata?.watermark ?? config.videoWatermark ?? defaultConfig.videoWatermark,
         videoArkPrivateAssetUpload: node?.metadata?.arkPrivateAssetUpload ?? config.videoArkPrivateAssetUpload ?? defaultConfig.videoArkPrivateAssetUpload,
@@ -517,10 +473,9 @@ export function buildGenerationConfig(config: AiConfig, node: MtdadaNodeData | u
     // 当前模型保持用户选择；图片/视频旧参数在共同配置层按目标能力适配。
     const liveOptions = modelRequestOptions(requestedConfig, mode);
     const baseRequirements = requirements?.capability ? { ...requirements, options: { ...liveOptions, ...(requirements.options || {}) } } : { capability: mode, options: liveOptions };
-    const model = workflowProvider === "model" ? resolveCompatibleModel(config, preferredModel, imageSize ? { ...baseRequirements, imageSize } : baseRequirements) || preferredModel : preferredModel;
+    const model = resolveCompatibleModel(config, preferredModel, imageSize ? { ...baseRequirements, imageSize } : baseRequirements) || preferredModel;
     const generationDefaults: Partial<ModelGenerationDefaults> =
-        workflowProvider === "model"
-            ? resolveModelGenerationDefaults(
+        resolveModelGenerationDefaults(
                   config,
                   model,
                   mode === "image" ? "image" : mode === "video" ? "video" : undefined,
@@ -552,30 +507,11 @@ export function buildGenerationConfig(config: AiConfig, node: MtdadaNodeData | u
                       videoGenerateAudio: requestedConfig.videoGenerateAudio,
                       videoWatermark: requestedConfig.videoWatermark,
                   },
-              )
-            : {};
+        );
     const modeCapability = mode === "video" || mode === "audio" ? mode : "image";
-    const runningHubCapability = normalizeRunningHubCapability(selectedRunningHubWorkflow?.capability, normalizeRunningHubCapability(config.runningHub.capability));
-    const runningHub = {
-        ...config.runningHub,
-        enabled: workflowProvider === "runninghub" && config.runningHub.enabled,
-        selectedKind: selectedRunningHubWorkflow?.kind === "app" ? ("app" as const) : ("workflow" as const),
-        workflowId: runningHubWorkflowId,
-        capability: runningHubCapability,
-        workflows:
-            workflowProvider === "runninghub"
-                ? config.runningHub.workflows.map((item) =>
-                      item.workflowId.trim() === runningHubWorkflowId && (!node?.metadata?.runningHubWorkflowKind || (item.kind === "app" ? "app" : "workflow") === node.metadata.runningHubWorkflowKind)
-                          ? { ...item, fields: applyWorkflowParameterValues(item.fields?.length ? item.fields : (workflowVideoFieldsFromJson(item.workflowJson) as WorkflowFieldMapping[]), workflowParameters) }
-                          : item,
-                  )
-                : config.runningHub.workflows,
-    };
-    const draft = mode === "video" && workflowProvider === "model" && node?.metadata?.videoDraftMode ? videoDraftCapabilityFor(config, model) : undefined;
+    const draft = mode === "video" && node?.metadata?.videoDraftMode ? videoDraftCapabilityFor(config, model) : undefined;
     const result: AiConfig = {
         ...requestedConfig,
-        taskWorkflowProvider: workflowProvider,
-        runningHub,
         model,
         quality: generationDefaults.quality ?? requestedConfig.quality,
         imageResolution: generationDefaults.imageResolution ?? requestedConfig.imageResolution,
@@ -590,7 +526,7 @@ export function buildGenerationConfig(config: AiConfig, node: MtdadaNodeData | u
         videoArkPrivateAssetUpload: requestedConfig.videoArkPrivateAssetUpload,
         count: generationDefaults.count || requestedConfig.count,
     };
-    return workflowProvider === "model" ? resolvedMediaConfig(result, mode) : result;
+    return resolvedMediaConfig(result, mode);
 }
 
 export function resolveMtdadaGenerationModel(config: AiConfig, model: string | undefined, mode: MtdadaNodeGenerationMode): string {
@@ -600,27 +536,6 @@ export function resolveMtdadaGenerationModel(config: AiConfig, model: string | u
     return configuredModelMatchesCapability(config, normalized, mode) ? normalized : "";
 }
 
-function applyWorkflowParameterValues(fields: WorkflowFieldMapping[] | undefined, values: Record<string, unknown>) {
-    if (!fields?.length || !Object.keys(values).length) return fields;
-    return fields.map((field) => {
-        const key = workflowFieldKey(field);
-        const randomKey = workflowFieldRandomKey(field);
-        const hasValue = workflowFieldHasStoredValue(field, values);
-        const hasRandom = Object.prototype.hasOwnProperty.call(values, randomKey);
-        if (!hasValue && !hasRandom) return field;
-        const value = workflowFieldSubmissionValue(field, workflowFieldCurrentValue(field, values));
-        // 画布动态参数按具体字段覆盖，不能继续走 aspectRatio/quality 等全局来源，
-        // 否则同一工作流中的两个同类参数会被折叠成同一个值。
-        return {
-            ...field,
-            ...(hasValue ? { fieldValue: value, value } : {}),
-            source: "",
-            sourceAutomatic: false,
-            sourceFromUpstream: false,
-            randomEnabled: hasRandom ? values[randomKey] === true : hasValue ? false : field.randomEnabled,
-        };
-    });
-}
 
 // 与首次生成同一来源：模型能力声明了参考音频上限才带参考音频，不按协议 ID 或模型名判断。
 export function supportsVideoReferenceAudio(config: AiConfig) {

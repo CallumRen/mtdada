@@ -179,8 +179,6 @@ func (s *Service) AdminLogicalModels(actor *model.User) ([]AdminLogicalModel, er
 		}
 		admin, buildErr := s.buildAdminLogicalModel(item, graph, systemChannelByID)
 		if buildErr != nil {
-			// Keep invalid entries visible for repair without hiding healthy stage
-			// models from the ecommerce administrator's model catalog.
 			result = append(result, AdminLogicalModel{
 				PublicLogicalModel: PublicLogicalModel{ID: item.ID, Code: item.Code, Name: item.Name, Capability: item.Capability, Available: false},
 				Enabled:            item.Enabled,
@@ -221,7 +219,7 @@ func (s *Service) buildAdminLogicalModel(item model.LogicalModel, graph *reposit
 		if structurallyAvailable {
 			projectionRoutes = append(projectionRoutes, cachedLogicalRoute{Route: route, CapabilitySpec: capabilitySpec, ChannelModel: channelModel})
 		}
-		billingAvailable := item.PricePolicy != "unified" || item.BillingMode != "token" || supportsTokenBilling(item.Capability, channelModel.Protocol)
+		billingAvailable := item.PricePolicy != "unified" || item.BillingMode != "token" || supportsTokenBilling(item.Capability)
 		available := structurallyAvailable && billingAvailable && (item.PricePolicy != "channel" || channelModel.PriceConfigured)
 		admin.Routes = append(admin.Routes, AdminLogicalRoute{ID: route.ID, ChannelModelID: channelModel.ID, ChannelID: channelModel.ChannelID, ChannelModelKey: channelModel.ModelKey, ChannelModelName: channelModel.DisplayName, Enabled: route.Enabled, Priority: route.Priority, Weight: route.Weight, Available: available, structurallyAvailable: structurallyAvailable, CapabilitySpec: capabilitySpec})
 	}
@@ -606,18 +604,7 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 }
 
 func supportsLogicalModelTokenBilling(capability string, enabledRouteProtocols []model.ChannelInterfaceType) bool {
-	if capability == "text" {
-		return true
-	}
-	if capability != "video" || len(enabledRouteProtocols) == 0 {
-		return false
-	}
-	for _, protocol := range enabledRouteProtocols {
-		if !supportsTokenBilling(capability, protocol) {
-			return false
-		}
-	}
-	return true
+	return capability == "text" || (capability == "video" && len(enabledRouteProtocols) > 0)
 }
 
 func normalizeLogicalDefaults(spec CapabilitySpec, defaults map[string]any) (map[string]any, error) {
@@ -717,20 +704,7 @@ func capabilitySpecWithPriceTiers(spec CapabilitySpec, channelModel model.Channe
 		}
 	}
 	if !hasResolutionWildcard && len(resolutions) > 0 {
-		if channelModel.Protocol == "autodl-comfyui" {
-			if declared, ok := spec.Options["vquality"]; ok {
-				allowed := make([]any, 0, len(resolutions))
-				for _, value := range resolutions {
-					if matchOptionConstraint("vquality", declared, value) {
-						allowed = append(allowed, value)
-					}
-				}
-				resolutions = allowed
-			}
-		}
-		if len(resolutions) > 0 {
-			result.Options["vquality"] = OptionConstraint{Values: resolutions}
-		}
+		result.Options["vquality"] = OptionConstraint{Values: resolutions}
 	}
 	if !hasDurationWildcard && len(durations) > 0 {
 		result.Options["videoSeconds"] = OptionConstraint{Values: durations}

@@ -45,23 +45,22 @@ func TestProviderPollingDeadlineDefaultsToOneHour(t *testing.T) {
 	}
 }
 
-func TestOnlyResumableNewAPIChannel2VideoDeadlinesStayRunning(t *testing.T) {
-	svc := &Service{}
-	// Only validate policy here; a public IP keeps SSRF checks without external DNS.
-	input, err := json.Marshal(mtdadaGenerationInput{Mode: "video", Config: providerConfig{BaseURL: "https://93.184.216.34", InterfaceType: string(model.ChannelInterfaceNewAPIChannel2)}})
+func TestOnlyResumableVideoDeadlinesStayRunning(t *testing.T) {
+	svc, db := newMediaRecoveryTestService(t)
+	input, err := json.Marshal(mtdadaGenerationInput{Mode: "video", Config: seedPollingChannel(t, db, "video", "newapi", "sora-2", "https://93.184.216.34")})
 	if err != nil {
 		t.Fatal(err)
 	}
 	startedAt := time.Now()
 	base := model.Task{ID: "task-1", Type: "mtdada_video", ProviderRequestID: "provider-task-1", StartedAt: &startedAt}
 	if !svc.shouldDeferVideoProviderTask(base, string(input), context.DeadlineExceeded) {
-		t.Fatal("resumable NewAPI Channel 2 deadline should remain running")
+		t.Fatal("resumable deadline should remain running")
 	}
 	pendingErr := providerStatePendingError{TaskID: base.ProviderRequestID, Cause: providerHTTPError{StatusCode: 400, Body: `{"code":"task_not_exist"}`}}
 	if !svc.shouldDeferVideoProviderTask(base, string(input), pendingErr) {
-		t.Fatal("resumable NewAPI Channel 2 provider sync delay should remain running")
+		t.Fatal("resumable provider sync delay should remain running")
 	}
-	expiredStartedAt := startedAt.Add(-newAPIChannel2TaskSyncMaxAge - time.Second)
+	expiredStartedAt := startedAt.Add(-providerTaskSyncMaxAge - time.Second)
 	expiredTask := model.Task{ID: base.ID, Type: base.Type, ProviderRequestID: base.ProviderRequestID, StartedAt: &expiredStartedAt}
 	if svc.shouldDeferVideoProviderTask(expiredTask, string(input), pendingErr) {
 		t.Fatal("provider sync delay must stop after the bounded synchronization window")
@@ -96,11 +95,11 @@ func TestOnlyResumableNewAPIChannel2VideoDeadlinesStayRunning(t *testing.T) {
 // 声明式视频插件恢复时只回查原任务、不会再次 create，声明了 poll 就要在单次执行时限后继续回查，
 // 而不是判“等待超时”；总等待时长仍受分离式回查的上限约束。
 func TestDeclarativeVideoDeadlinesResumeByDeclaredPoll(t *testing.T) {
-	svc := &Service{}
+	svc, db := newMediaRecoveryTestService(t)
 	startedAt := time.Now()
 	task := model.Task{ID: "task-1", Type: "mtdada_video", ProviderRequestID: "provider-task-1", StartedAt: &startedAt}
 	for _, interfaceType := range []string{string(model.ChannelInterfaceNewAPIVideo), "kling-video", "minimax-video", "dashscope-wan-video"} {
-		input, err := json.Marshal(mtdadaGenerationInput{Mode: "video", Config: providerConfig{BaseURL: "https://93.184.216.34", InterfaceType: interfaceType}})
+		input, err := json.Marshal(mtdadaGenerationInput{Mode: "video", Config: seedPollingChannel(t, db, "video", interfaceType, "model-video", "https://93.184.216.34")})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -116,14 +115,10 @@ func TestDeclarativeVideoDeadlinesResumeByDeclaredPoll(t *testing.T) {
 }
 
 func TestResumableImageProviderDeadlineOnlyForAsyncProtocols(t *testing.T) {
-	svc := &Service{}
+	svc, db := newMediaRecoveryTestService(t)
 	imageInput, err := json.Marshal(mtdadaGenerationInput{
-		Mode: "image",
-		Config: providerConfig{
-			BaseURL:       "https://93.184.216.34",
-			APIKey:        "test-key",
-			InterfaceType: string(model.ChannelInterfaceVolcengineJiMengImage),
-		},
+		Mode:   "image",
+		Config: seedPollingChannel(t, db, "image", "volcengine-jimeng-image", "image", "https://93.184.216.34"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -135,12 +130,8 @@ func TestResumableImageProviderDeadlineOnlyForAsyncProtocols(t *testing.T) {
 	}
 
 	syncInput, err := json.Marshal(mtdadaGenerationInput{
-		Mode: "image",
-		Config: providerConfig{
-			BaseURL:       "https://93.184.216.34",
-			APIKey:        "test-key",
-			InterfaceType: string(model.ChannelInterfaceOpenAIImage),
-		},
+		Mode:   "image",
+		Config: seedPollingChannel(t, db, "image", "openai-image", "gpt-image-2", "https://93.184.216.34"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +155,7 @@ func TestResumableVideoDeadlineUsesResolvedSystemChannelProtocol(t *testing.T) {
 	}
 	channelModel := model.ChannelModel{
 		ID: "model-video", ChannelID: channel.ID, ModelKey: "video-model", Capability: "video",
-		Protocol: model.ChannelInterfaceNewAPIChannel2, Enabled: true, PriceConfigured: true,
+		Protocol: model.ChannelInterfaceNewAPIVideo, Enabled: true, PriceConfigured: true,
 	}
 	if err := db.Create(&channel).Error; err != nil {
 		t.Fatal(err)
@@ -193,15 +184,6 @@ func TestRuntimePolicyDefaultsAndSelfUseModeValidate(t *testing.T) {
 	}
 	if selfUse.Task.WorkerConcurrency != 999 || selfUse.Resource.ResourceUploadMB != 999 {
 		t.Fatalf("self-use maxima = worker %d, upload %d", selfUse.Task.WorkerConcurrency, selfUse.Resource.ResourceUploadMB)
-	}
-}
-
-func TestRuntimePolicyRejectsExplicitPoolBelowAccountLimit(t *testing.T) {
-	policy := defaultRuntimePolicy()
-	policy.Resource.AgentHistoryMB = 50000
-	policy.Resource.AgentHistoryGlobalMB = 8192
-	if err := validateRuntimePolicy(policy); err == nil {
-		t.Fatal("explicit pool below account limit was accepted")
 	}
 }
 
@@ -280,4 +262,17 @@ func TestRuntimePolicyBackfillsRecycleBinRetentionForLegacyJSON(t *testing.T) {
 	if policy.Resource.RecycleBinRetentionDays != 30 {
 		t.Fatalf("legacy recycle bin retention = %d, want 30", policy.Resource.RecycleBinRetentionDays)
 	}
+}
+
+func seedPollingChannel(t *testing.T, db *gorm.DB, capability, protocolID, modelKey, baseURL string) providerConfig {
+	t.Helper()
+	channel := model.ModelChannel{ID: newID(), UserID: "admin", Scope: model.ChannelScopeSystem, Enabled: true, Name: protocolID, BaseURL: baseURL, APIKey: "channel-key", APIFormat: "openai"}
+	item := model.ChannelModel{ID: newID(), ChannelID: channel.ID, ModelKey: modelKey, Capability: capability, Protocol: model.ChannelInterfaceType(protocolID), Enabled: true, PriceConfigured: true}
+	if err := db.Create(&channel).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&item).Error; err != nil {
+		t.Fatal(err)
+	}
+	return providerConfig{ChannelID: channel.ID, BaseURL: channel.BaseURL, APIKey: channel.APIKey, Model: modelKey, InterfaceType: protocolID}
 }

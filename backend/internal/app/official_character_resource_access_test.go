@@ -14,7 +14,7 @@ import (
 
 func TestPersonalCharacterRetainsOfficialResourcesAfterUnpublish(t *testing.T) {
 	t.Skip("官方角色另存和下架后共享资源权限暂缓")
-	svc, db := newProjectWorkbenchReadTestService(t)
+	svc, db := newAppTestService(t)
 	svc.dataDir = t.TempDir()
 	if err := os.MkdirAll(filepath.Join(svc.dataDir, "resources"), 0700); err != nil {
 		t.Fatal(err)

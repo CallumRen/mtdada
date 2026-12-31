@@ -130,7 +130,7 @@ func TestProviderResponseBusinessFailureKeepsNonHTTPCodesAsFailures(t *testing.T
 	}
 }
 
-func TestProviderFailureDetailsReadsAPIMartNestedTaskError(t *testing.T) {
+func TestProviderFailureDetailsReadsNestedTaskError(t *testing.T) {
 	code, message := providerFailureDetails(map[string]any{
 		"code": float64(200),
 		"data": map[string]any{

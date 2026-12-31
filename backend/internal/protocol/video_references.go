@@ -13,14 +13,7 @@ type VideoReferenceContract struct {
 	Token                string          `json:"token,omitempty"`
 	Models               map[string]int  `json:"models,omitempty"`
 	MaxImagesByOperation map[string]*int `json:"maxImagesByOperation,omitempty"`
-	DramaTailFrame       string          `json:"dramaTailFrame,omitempty"`
 }
-
-const (
-	DramaTailFrameOmni      = "omni-first-frame"
-	DramaTailFrameReference = "reference-image"
-	DramaTailFrameParallel  = "parallel-only"
-)
 
 type videoImageSlot struct {
 	value, mediaID, role, token string
@@ -58,11 +51,6 @@ var videoReferenceReaders = map[string]videoReferenceReader{
 }
 
 func (rule VideoReferenceContract) valid() bool {
-	switch rule.DramaTailFrame {
-	case "", DramaTailFrameOmni, DramaTailFrameReference, DramaTailFrameParallel:
-	default:
-		return false
-	}
 	for operation, limit := range rule.MaxImagesByOperation {
 		if operation == "" || limit != nil && *limit < 0 {
 			return false
@@ -77,13 +65,6 @@ func (rule VideoReferenceContract) valid() bool {
 		return rule.Token == ""
 	}
 	return videoReferenceReaders[rule.Layout] != nil && strings.Count(rule.Token, "{n}") == 1
-}
-
-func (rule *VideoReferenceContract) DramaTailFrameMode(model string) string {
-	if rule == nil || len(rule.Models) > 0 && rule.Models[model] == 0 && rule.DramaTailFrame != DramaTailFrameParallel {
-		return ""
-	}
-	return rule.DramaTailFrame
 }
 
 func (rule *VideoReferenceContract) CheckNumbering(provider, model string) error {

@@ -5,7 +5,7 @@ export type ChannelWebsite = {
     id: string;
     name: string;
     baseUrl: string;
-    apiFormat: "openai" | "gemini";
+    apiFormat: "openai";
     proxyUrl: string;
     headers: ChannelHeader[];
     keyCount: number;

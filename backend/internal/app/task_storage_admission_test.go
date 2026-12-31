@@ -63,7 +63,7 @@ func TestRequireStoredFileCapacityForTaskChecksDailyUploadHeadroom(t *testing.T)
 		{name: "one byte above maximum file remains", used: dailyLimit - generatedFileBytes - 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			svc, db := newTimelineTaskTestService(t)
+			svc, db := newAppTestService(t)
 			if err := db.Create(&model.UserDailyUploadUsage{ID: userID + ":" + day, UserID: userID, Day: day, Bytes: test.used}).Error; err != nil {
 				t.Fatalf("seed daily upload usage: %v", err)
 			}
@@ -89,7 +89,7 @@ func TestRequireStoredFileCapacityForTaskChecksAssetQuota(t *testing.T) {
 		{name: "structured storage full", configure: func(policy *RuntimePolicySetting) { policy.Resource.StructuredDataMB = 1 }, payload: strings.Repeat("x", int(megabytes(1))+1), wantErr: "账号画布和素材数据已达到"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			svc, db := newTimelineTaskTestService(t)
+			svc, db := newAppTestService(t)
 			policy := defaultRuntimePolicy()
 			test.configure(&policy)
 			if err := db.Create(&model.Asset{ID: "asset-admission-test", UserID: "usr-admission-asset", PayloadJSON: test.payload}).Error; err != nil {
@@ -104,7 +104,7 @@ func TestRequireStoredFileCapacityForTaskChecksAssetQuota(t *testing.T) {
 }
 
 func TestRequireStoredFileCapacityForTaskSkipsFileQuotasForText(t *testing.T) {
-	svc, db := newTimelineTaskTestService(t)
+	svc, db := newAppTestService(t)
 	policy := defaultRuntimePolicy()
 	policy.Resource.AssetCount = 1
 	userID := "usr-admission-text"

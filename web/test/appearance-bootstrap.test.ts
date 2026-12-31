@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { resolve } from "node:path";
 
 import { appearanceLogoURL, brandStudioLabel, localizeBuiltInBrand, normalizePublicAppearance } from "../src/stores/use-appearance-store";
 import { moduleGroupSource } from "./helpers/module-group-source";
@@ -162,3 +163,10 @@ test("changing language preserves admin overrides", () => {
     expect(english.seoTitle).toBe("Custom title");
     expect(english.authHeroTitle).toBe("Custom hero");
 });
+
+test("admin appearance loads and saves the current settings", () => {
+    const result = Bun.spawnSync([process.execPath, "test", "./test/fixtures/admin-appearance.harness.tsx"], { cwd: resolve(import.meta.dir, ".."), timeout: 30000 });
+    const output = new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr);
+    expect(result.exitCode, output).toBe(0);
+    expect(output).toContain("1 pass");
+}, 30000);

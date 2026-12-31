@@ -8,6 +8,7 @@ import (
 	"mtdada/backend/internal/auth"
 	"mtdada/backend/internal/model"
 	"mtdada/backend/internal/sms"
+	"time"
 )
 
 type SMSChannelRequest = sms.ChannelRequest
@@ -16,15 +17,42 @@ type VerificationRequest = auth.VerificationRequest
 type VerificationConfirm = auth.VerificationConfirm
 
 func (s *Service) newSMSDomain() *sms.Service {
-	return sms.New(s.repo, authHost{svc: s}, func(id string) (bool, error) {
-		items := s.Plugins()
-		runtime, exists := runtimePluginByID(items, id)
-		if !exists || runtime.Status != "enabled" {
-			return false, nil
+	return sms.New(s.repo, authHost{svc: s}, s.smsProviderEnabled)
+}
+
+func (s *Service) smsProviderEnabled(id string) (bool, error) {
+	state, err := s.repo.PluginPlatformState(id)
+	return state != nil && state.Available, err
+}
+
+func (s *Service) AdminSMSProviders(actor *model.User) (map[string]bool, error) {
+	if err := s.RequireAdmin(actor); err != nil {
+		return nil, err
+	}
+	result := map[string]bool{}
+	for _, provider := range []string{sms.Aliyun, sms.Tencent} {
+		enabled, err := s.smsProviderEnabled(sms.PluginID(provider))
+		if err != nil {
+			return nil, err
 		}
-		state, err := s.pluginStateForUser(nil, id, items)
-		return state.EffectiveEnabled, err
-	})
+		result[provider] = enabled
+	}
+	return result, nil
+}
+
+func (s *Service) SetSMSProviderEnabled(actor *model.User, provider string, enabled bool) error {
+	if err := s.RequireAdmin(actor); err != nil {
+		return err
+	}
+	id := sms.PluginID(provider)
+	if id == "" {
+		return fmt.Errorf("不支持的短信服务商")
+	}
+	now := time.Now()
+	if err := s.repo.SavePluginPlatformState(&model.PluginPlatformState{PluginID: id, Available: enabled, UpdatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}); err != nil {
+		return err
+	}
+	return s.appendAdminAudit(actor, "sms.provider.update", "sms_provider", provider, "更新短信服务商状态", map[string]any{"enabled": enabled})
 }
 func (s *Service) smsDomain() *sms.Service {
 	if s.sms != nil {

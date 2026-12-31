@@ -39,16 +39,12 @@ test("announcement editor preserves image and pinned fields through edit and sav
     expect(safetySource).toContain("pinned?: boolean");
 });
 
-test("plugin upload owns native drops and price availability text remains readable", async () => {
-    const [pluginSource, adminCss] = await Promise.all([Bun.file(new URL("../src/pages/plugins/plugin-documentation-modals.tsx", import.meta.url)).text(), Bun.file(new URL("../src/styles/admin-ui.css", import.meta.url)).text()]);
+test("official protocol availability and price controls remain accessible", async () => {
+    const [pluginSource, adminCss] = await Promise.all([Bun.file(new URL("../src/pages/admin/plugins/plugins-page.tsx", import.meta.url)).text(), Bun.file(new URL("../src/styles/admin-ui.css", import.meta.url)).text()]);
     const toggleCss = sourceSection(adminCss, ".admin-price-tier-toggle span {", ".admin-model-editor-add-tier.ant-btn {");
 
-    expect(pluginSource).toContain("event.preventDefault()");
-    expect(pluginSource).toContain("onDragOver={(event)");
-    expect(pluginSource).toContain("onDrop={handlePluginDrop}");
-    expect(pluginSource).toContain("点击选择插件文件，也可拖拽到此处");
-    expect(pluginSource).toContain("释放文件以上传插件");
-    expect(pluginSource).toContain("isDraggingPlugin");
+    expect(pluginSource).toContain("setPluginPlatformAvailability(item.manifest.id, available)");
+    expect(pluginSource).not.toContain("handlePluginDrop");
     expect(compactSource(adminCss)).toContain(".admin-price-tier-controls { margin-left: auto;");
     expect(toggleCss).toContain("overflow-wrap: anywhere;");
     expect(toggleCss).toContain("white-space: normal;");
@@ -79,7 +75,7 @@ test("model editor presents protocols in a searchable inline radio browser inste
 test("channel model fetch requires explicit selection before import", async () => {
     const [componentSource, apiSource, adminCssSource] = await Promise.all([
         Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text(),
-        Bun.file(new URL("../src/services/api/wallet.ts", import.meta.url)).text(),
+        Bun.file(new URL("../src/services/api/channel-models.ts", import.meta.url)).text(),
         Bun.file(new URL("../src/styles/admin-ui.css", import.meta.url)).text(),
     ]);
     const component = compactSource(componentSource);
@@ -106,7 +102,7 @@ test("channel model fetch requires explicit selection before import", async () =
 });
 
 test("channel model manager supports bounded atomic batch deletion", async () => {
-    const [componentSource, apiSource] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text(), Bun.file(new URL("../src/services/api/wallet.ts", import.meta.url)).text()]);
+    const [componentSource, apiSource] = await Promise.all([Bun.file(new URL("../src/pages/admin/components/channel-model-manager.tsx", import.meta.url)).text(), Bun.file(new URL("../src/services/api/channel-models.ts", import.meta.url)).text()]);
     const component = compactSource(componentSource);
 
     expect(apiSource).toContain("http.post<{ deleted: number }>(`/admin/channels/${encodeURIComponent(channelId)}/models/batch-delete`, { modelIds })");
@@ -169,7 +165,7 @@ test("admin navigation keeps one sidebar entry per page inside collapsible group
     expect(compacted).toContain('className="admin-nav-group-toggle" aria-expanded={expanded}');
     // 不再用页头页签合并页面：页签入口不易发现，切换时还会触发懒加载白屏。
     expect(compacted).not.toContain("admin-page-tabs");
-    for (const path of ["/admin/logs", "/admin/login-logs", "/admin/users", "/admin/user-groups", "/admin/agent-lessons", "/admin/settings/system-update"]) {
+    for (const path of ["/admin/logs", "/admin/login-logs", "/admin/users", "/admin/user-groups", "/admin/channels", "/admin/settings/features", "/admin/plugins"]) {
         expect(compacted).toContain(`path: "${path}"`);
     }
     // 后台页面保持按路由懒加载，进入后台时不预取全部页面代码。
@@ -179,7 +175,7 @@ test("admin navigation keeps one sidebar entry per page inside collapsible group
 
 test("high impact feature shutdowns require confirmation", async () => {
     const source = await Bun.file(new URL("../src/pages/admin/components/feature-availability-panel.tsx", import.meta.url)).text();
-    expect(source).toContain('title: "关闭用户积分功能？"');
+    expect(source).not.toContain("creditsEnabled");
     expect(source).toContain('title: "关闭前台模型功能？"');
     expect(source).toContain("onChange={requestFeatureChange}");
 });
@@ -199,13 +195,12 @@ test("admin settings use full-width summaries without selected-card side stripes
 });
 
 test("task-first settings reveal dependent configuration only after the primary choice", async () => {
-    const [storageSource, emailSource, accessSource, featureSource, appearanceSource, welcomeSource, drawingSource, arkSource, interceptionSource, thirdPartySource, cssSource] = await Promise.all([
+    const [storageSource, emailSource, accessSource, featureSource, appearanceSource, drawingSource, arkSource, interceptionSource, thirdPartySource, cssSource] = await Promise.all([
         Promise.resolve(moduleGroupSource("pages/admin/settings/storage-settings-page.tsx")),
         Bun.file(new URL("../src/pages/admin/components/email-settings-panel.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/components/access-settings-panel.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/components/feature-availability-panel.tsx", import.meta.url)).text(),
         Promise.resolve(moduleGroupSource("pages/admin/settings/appearance-settings-page.tsx")),
-        Bun.file(new URL("../src/pages/admin/settings/components/welcome-setting.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/settings/drawing-engine-settings-page.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/settings/ark-private-assets-settings-page.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/settings/response-interception-settings-page.tsx", import.meta.url)).text(),
@@ -226,15 +221,10 @@ test("task-first settings reveal dependent configuration only after the primary 
     expect(accessSource).toContain('title="1. 是否允许创建新账号"');
     expect(accessSource).toContain('title="2. 是否开放 Linux.do 登录"');
 
-    // 功能开放按前台位置分组；子开关在上级关闭时不可切换，跨组依赖在行内提示。
     expect(featureSource).toContain('title: "创作功能"');
-    expect(featureSource).toContain('title: "插件与记录"');
-    expect(featureSource).toContain('title: "模型与计费"');
+    for (const key of ["imageWorkbenchEnabled", "videoWorkbenchEnabled", "taskCenterEnabled", "frontendModelsEnabled"]) expect(featureSource).toContain(key);
     expect(featureSource).toContain('disabled={savingKey !== null || state === "blocked"}');
-    expect(featureSource).toContain('requires: [{ key: "imageWorkbenchEnabled"');
-    expect(appearanceSource).toContain("<WelcomeSetting />");
-    expect(welcomeSource).toContain("<strong>启用欢迎页</strong>");
-    expect(welcomeSource).toContain("updateAdminFeatureAvailability({ welcomeEnabled: value })");
+    expect(appearanceSource).not.toContain("<WelcomeSetting />");
 
     expect(drawingSource).toContain('title="1. 选择新建绘图默认编辑器"');
     expect(drawingSource).toContain('title="2. 配置 tldraw 授权（按需）"');
@@ -247,7 +237,6 @@ test("task-first settings reveal dependent configuration only after the primary 
     expect(arkSource).toContain('title="3. 开放用户素材组"');
     expect(arkSource).toContain('aria-label="开放真人素材库，保存修改后生效"');
     expect(arkSource).toContain('aria-label="开放虚拟素材组，保存修改后生效"');
-    expect(arkSource).toContain('title="4. 素材组收费"');
 
     expect(interceptionSource).toContain('title="1. 是否替换用户可见的上游错误"');
     expect(interceptionSource).toContain('title="2. 配置替换规则与优先级"');
@@ -270,10 +259,7 @@ test("task-first settings reveal dependent configuration only after the primary 
 });
 
 test("admin tables keep requested filters and actions in the intended positions", async () => {
-    const [storageSource, creditSource] = await Promise.all([
-        Bun.file(new URL("../src/pages/admin/components/storage-resources-panel.tsx", import.meta.url)).text(),
-        Bun.file(new URL("../src/pages/admin/components/credit-operations-panel.tsx", import.meta.url)).text(),
-    ]);
+    const storageSource = await Bun.file(new URL("../src/pages/admin/components/storage-resources-panel.tsx", import.meta.url)).text();
 
     const storageToolbar = sourceSection(storageSource, "toolbar={", "toolbarActiveFilters=");
     expect(storageToolbar).toContain('className="admin-storage-resource-filters"');
@@ -284,9 +270,6 @@ test("admin tables keep requested filters and actions in the intended positions"
     expect(storageToolbar).toContain('aria-label="筛选资源类型"');
     expect(storageToolbar).toContain('aria-label="筛选资源状态"');
     expect(storageToolbar).toContain('aria-label="筛选存储类型"');
-
-    const operationColumn = sourceSection(creditSource, 'title: "操作"', "const hasFilters");
-    expect(operationColumn).toContain('fixed: "right"');
 });
 
 test("请求日志按记录时间展示，在排障视图直接显示作品尺寸、执行和结果", async () => {
@@ -312,24 +295,21 @@ test("请求日志按记录时间展示，在排障视图直接显示作品尺�
     expect(processing).not.toContain("生成 1 张图片");
 });
 
-test("request logs display user credit billing independently from upstream cost", async () => {
+test("request logs show upstream cost without personal wallet fields", async () => {
     const { getLogColumns } = await import("../src/pages/admin/logs/log-columns");
 
-    for (const view of ["billing", "all"] as const) {
+    for (const view of ["usage", "all"] as const) {
         const columns = getLogColumns(
             view,
             () => {},
             () => {},
         );
-        const log = { billable: true, billingAvailable: true, billingReservedMicrocredits: 3_000_000, creditCostMicrocredits: 500_000 };
+        const log = { creditCostMicrocredits: 500_000 };
         const render = (key: string, patch: Partial<ApiCallLog> = {}) => renderToStaticMarkup(columns.find((column) => column.key === key)!.render!(undefined, { ...log, ...patch } as ApiCallLog, 0) as ReactNode);
-        expect(render("reserved")).toBe("3");
+        expect(columns.map((column) => column.key)).not.toContain("reserved");
         expect(render("cost")).toBe("0.5");
-        expect(render("settled")).toContain("—");
-        expect(render("settled", { billingSettledMicrocredits: 0 })).toBe("0");
-        expect(render("reserved", { billingAvailable: false })).toContain("—");
-        expect(render("billingStatus", { billingAvailable: false })).toContain("未扣积分");
-        expect(render("billingStatus", { billable: false })).toContain("不计费");
+        expect(render("cost", { creditCostMicrocredits: undefined, creditCostConfigured: true })).toBe("待核算");
+        expect(render("cost", { creditCostMicrocredits: 0 })).toBe("0");
     }
 });
 
@@ -430,17 +410,16 @@ test("admin console tokens and shell stay isolated from the user workspace", asy
     expect(chrome).toContain(".admin-drawer .ant-drawer-content");
     expect(globals).not.toContain("/* 管理端专用视觉收口：不覆盖创作端 workspace 的导航、状态和图表样式。 */");
 
-    const [overlays, userDetail, prompts, payments, modelEditor] = await Promise.all([
+    const [overlays, userDetail, prompts, modelEditor] = await Promise.all([
         Bun.file(new URL("../src/pages/admin/ui/overlays.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/components/admin-user-detail-drawer.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/storyboard-prompts/storyboard-prompts-page.tsx", import.meta.url)).text(),
-        Bun.file(new URL("../src/pages/admin/payments/payments-page.tsx", import.meta.url)).text(),
         Bun.file(new URL("../src/pages/admin/components/channel-model-editor.tsx", import.meta.url)).text(),
     ]);
     expect(overlays).toContain('rootClassName={cn("admin-drawer"');
     expect(overlays).toContain('rootClassName={cn("admin-modal-root"');
     expect(overlays).not.toContain("@/components/ui/product");
-    for (const source of [userDetail, prompts, payments, modelEditor]) {
+    for (const source of [userDetail, prompts, modelEditor]) {
         expect(source).not.toContain("@/components/ui/product");
         expect(source).not.toContain("AppDrawer");
         expect(source).not.toContain("AppModal");

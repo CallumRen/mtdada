@@ -19,10 +19,6 @@ func isSeedanceVideoConfig(config providerConfig) bool {
 	return strings.Contains(modelName, "seedance") || strings.Contains(modelName, "doubao-seedance") || isArkPlanVideoConfig(config)
 }
 
-func isGrokVideoConfig(config providerConfig) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(config.Model)), "grok")
-}
-
 func isArkPlanVideoConfig(config providerConfig) bool {
 	if !strings.Contains(strings.ToLower(config.BaseURL), "/api/plan/v3") {
 		return false

@@ -7,13 +7,11 @@ import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { MTDADA_BUILTIN_PRESETS, type MtdadaPromptPreset } from "@/lib/prompts";
 import { useActiveTheme } from "@/stores/mtdada/use-mtdada-theme-store";
 import type { MtdadaGenerationMode } from "@/types/mtdada";
-import type { MtdadaResourceReference } from "@/lib/mtdada/mtdada-resource-references";
 
 export type { MtdadaPromptPreset };
 
 export function MtdadaPresetPicker({
     mode,
-    skillReferences = [],
     open,
     onOpenChange,
     onSelect,
@@ -23,7 +21,6 @@ export function MtdadaPresetPicker({
     shiftIntoViewport = false,
 }: {
     mode: MtdadaGenerationMode;
-    skillReferences?: MtdadaResourceReference[];
     open?: boolean;
     onOpenChange?: (open: boolean) => void;
     onSelect: (preset: MtdadaPromptPreset) => void;
@@ -44,22 +41,9 @@ export function MtdadaPresetPicker({
         onOpenChange?.(next);
     };
     const presets = useMemo(() => {
-        const skills = skillReferences.flatMap((reference): MtdadaPromptPreset[] => {
-            if (!reference.skill) return [];
-            return [
-                {
-                    id: `skill:${reference.skill.skillId}`,
-                    name: reference.skill.skillName,
-                    description: reference.skill.description || reference.skill.instruction || "已加入技能",
-                    prompt: `@${reference.skill.skillName} `,
-                    modes: ["text", "image", "video", "audio"],
-                    source: "skill",
-                },
-            ];
-        });
         const normalized = query.trim().toLowerCase();
-        return [...MTDADA_BUILTIN_PRESETS.filter((preset) => preset.modes.includes(mode)), ...skills].filter((preset) => !normalized || `${preset.name} ${preset.description}`.toLowerCase().includes(normalized));
-    }, [mode, query, skillReferences]);
+        return MTDADA_BUILTIN_PRESETS.filter((preset) => preset.modes.includes(mode)).filter((preset) => !normalized || `${preset.name} ${preset.description}`.toLowerCase().includes(normalized));
+    }, [mode, query]);
 
     const content = (
         <div data-mtdada-no-zoom className="mtdada-preset-picker-menu w-[var(--panel-width-compact)] max-w-[calc(100vw-24px)]" onMouseDown={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()}>
@@ -70,7 +54,7 @@ export function MtdadaPresetPicker({
                 allowClear
                 size="small"
                 prefix={<Search className="size-3.5" />}
-                placeholder="搜索预设或已加入技能"
+                placeholder="搜索预设"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
             />
@@ -93,7 +77,7 @@ export function MtdadaPresetPicker({
                                 <span className="flex items-center gap-2 text-xs font-semibold" style={{ color: theme.node.text }}>
                                     <span className="truncate">{preset.name}</span>
                                     <span className="shrink-0 text-[var(--fs-micro)] font-medium" style={{ color: theme.accent.primary }}>
-                                        {preset.source === "skill" ? "技能" : "预设"}
+                                        预设
                                     </span>
                                 </span>
                                 <span className="mt-0.5 block truncate text-[var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>

@@ -183,7 +183,7 @@ func (s *Service) SaveChannel(actor *model.User, id string, req ChannelRequest) 
 		return nil, err
 	}
 	if req.Enabled && !enabled {
-		return nil, kernel.BadAuthRequest("请先在插件管理启用对应短信插件")
+		return nil, kernel.BadAuthRequest("请先启用对应短信服务商")
 	}
 	encoded, _ := json.Marshal(req.Templates)
 	row.Name, row.Provider, row.Enabled, row.Priority, row.DailyLimit = req.Name, req.Provider, req.Enabled, req.Priority, req.DailyLimit

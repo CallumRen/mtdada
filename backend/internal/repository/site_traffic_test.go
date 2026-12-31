@@ -131,7 +131,7 @@ func TestSiteTrafficCurrentPageScopeExcludesLegacyWithoutChangingStoredRows(t *t
 				add("tools_image", "page_view", "", "shared", "image", from.Add(time.Minute))
 				add("tools_video", "page_view", "", "shared", "video", to.Add(-time.Minute))
 				add("tools_video", "page_view", "", "shared", "video", to.Add(-30*time.Second))
-				add("tools_video", "action", "open_ecommerce", "shared", "video", to.Add(-30*time.Second))
+				add("tools_video", "action", "open_create", "shared", "video", to.Add(-30*time.Second))
 				add("mtdada", "action", "open_create", "action-only", "action-only", to.Add(-time.Second))
 			}
 			if accepted, err := repo.InsertSiteTrafficEvents(events); err != nil || accepted != int64(len(events)) {
@@ -191,11 +191,11 @@ func TestSiteTrafficCurrentPageScopeExcludesLegacyWithoutChangingStoredRows(t *t
 					},
 					Actions: []SiteTrafficAction{
 						{Action: "open_create", Page: "mtdada", Count: 1, Visitors: 1},
-						{Action: "open_ecommerce", Page: "tools_video", Count: 1, Visitors: 1},
+						{Action: "open_create", Page: "tools_video", Count: 1, Visitors: 1},
 					},
 					Heatmap: []SiteTrafficHourPageViews{{HourNumber: hour, PageViews: 1}, {HourNumber: hour + 2, PageViews: 2}},
 					FeatureTrend: []SiteTrafficDailyActionCounts{
-						{DayNumber: day, Action: "open_create", Count: 1}, {DayNumber: day, Action: "open_ecommerce", Count: 1},
+						{DayNumber: day, Action: "open_create", Count: 2},
 					},
 					PageEngagement: []SiteTrafficPageEngagementCounts{
 						{Page: "mtdada"}, {Page: "tools_image", Visits: 1}, {Page: "tools_video", Visits: 1, EngagedVisits: 1},
@@ -350,7 +350,7 @@ func TestSiteTrafficInsightsReturnReadErrors(t *testing.T) {
 	}
 }
 
-func TestSiteTrafficInsightGroupsKeepAbsoluteBeijingHoursAndSevenActions(t *testing.T) {
+func TestSiteTrafficInsightGroupsKeepAbsoluteBeijingHoursAndCurrentActions(t *testing.T) {
 	repo, _ := siteTrafficRepositoryFixture(t)
 	from := time.Date(2026, 11, 8, 0, 0, 0, 0, time.FixedZone("Asia/Shanghai", 28800))
 	monday := from.AddDate(0, 0, 1)
@@ -365,7 +365,7 @@ func TestSiteTrafficInsightGroupsKeepAbsoluteBeijingHoursAndSevenActions(t *test
 	add(monday.Add(time.Second), "page_view", "")
 	add(from.Add(-time.Second), "page_view", "")
 	add(to, "page_view", "")
-	actions := []string{"open_create", "new_mtdada", "open_ecommerce", "creation_submit_text", "creation_submit_image", "creation_submit_video", "creation_submit_agent"}
+	actions := []string{"open_create", "new_mtdada", "creation_submit_text", "creation_submit_image", "creation_submit_video"}
 	for _, action := range actions {
 		add(monday.Add(-time.Second), "action", action)
 		add(monday, "action", action)
@@ -383,7 +383,7 @@ func TestSiteTrafficInsightGroupsKeepAbsoluteBeijingHoursAndSevenActions(t *test
 		result.Heatmap[1].HourNumber != (monday.Unix()+28800)/3600 || result.Heatmap[0].PageViews != 1 || result.Heatmap[1].PageViews != 2 {
 		t.Fatalf("absolute UTC+8 hour groups = %+v", result.Heatmap)
 	}
-	if len(result.FeatureTrend) != 14 {
+	if len(result.FeatureTrend) != 2*len(actions) {
 		t.Fatalf("day/action groups = %+v", result.FeatureTrend)
 	}
 	seen := make(map[int64]map[string]int64)
@@ -426,18 +426,17 @@ func TestSiteTrafficPageEngagementUsesMeasuredSamePagePairsOnly(t *testing.T) {
 		}
 		want[page] = counts
 	}
-	for _, page := range []string{"inspirations", "create", "mtdada_list", "assets", "history", "ecommerce", "ecommerce_pipeline", "drama", "skills", "referral", "tools_image", "tools_video"} {
+	for _, page := range []string{"create", "mtdada_list", "assets", "history", "tools_image", "tools_video"} {
 		pair(page, "open_create", true)
-		pair(page, "open_ecommerce", true)
 	}
-	for _, page := range []string{"inspirations", "mtdada_list", "mtdada"} {
+	for _, page := range []string{"create", "mtdada_list", "mtdada"} {
 		pair(page, "new_mtdada", true)
 	}
-	for _, action := range []string{"creation_submit_text", "creation_submit_image", "creation_submit_video", "creation_submit_agent"} {
+	for _, action := range []string{"creation_submit_text", "creation_submit_image", "creation_submit_video"} {
 		pair("create", action, true)
 	}
 	for _, invalid := range [][2]string{
-		{"create", "new_mtdada"}, {"assets", "creation_submit_text"}, {"mtdada", "open_create"}, {"mtdada", "open_ecommerce"},
+		{"assets", "creation_submit_text"}, {"mtdada", "open_create"},
 		{"history", "new_mtdada"},
 	} {
 		pair(invalid[0], invalid[1], false)
@@ -445,7 +444,7 @@ func TestSiteTrafficPageEngagementUsesMeasuredSamePagePairsOnly(t *testing.T) {
 	// 历史非法pair仍留作夹具，但旧页面现在应整页排除，而非返回零参与度。
 	for _, legacy := range [][2]string{
 		{"welcome", "open_create"}, {"plugins", "open_create"}, {"share", "new_mtdada"}, {"library", "open_create"},
-		{"runninghub", "open_ecommerce"}, {"other", "creation_submit_agent"}, {"tools", "open_create"},
+		{"runninghub", "open_create"}, {"other", "open_create"}, {"tools", "open_create"},
 		{"auth", "open_create"}, {"account", "open_create"},
 	} {
 		add("legacy-"+legacy[0], legacy[0], "page_view", "", from)
@@ -457,10 +456,10 @@ func TestSiteTrafficPageEngagementUsesMeasuredSamePagePairsOnly(t *testing.T) {
 		counts.Visits++
 		want["create"] = counts
 	}
-	add("cross-page", "inspirations", "action", "new_mtdada", from)
+	add("cross-page", "mtdada_list", "action", "new_mtdada", from)
 	add("action-before", "create", "action", "creation_submit_text", from.Add(-time.Second))
 	add("action-at-end", "create", "action", "creation_submit_image", to)
-	add("action-only", "create", "action", "creation_submit_agent", from)
+	add("action-only", "create", "action", "creation_submit_text", from)
 	add("pv-before", "create", "page_view", "", from.Add(-time.Second))
 	add("pv-before", "create", "action", "creation_submit_video", from)
 	if _, err := repo.InsertSiteTrafficEvents(events); err != nil {

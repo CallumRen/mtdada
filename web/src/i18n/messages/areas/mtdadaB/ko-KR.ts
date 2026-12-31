@@ -158,7 +158,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         projectionAfterLabel: "장면 추론: 3초 후",
         projectionAfterDesc: "3초 후 프레임을 생성합니다",
         previsLabel: "프리비즈 스테이지 생성",
-        previsDesc: "Agent가 현재 이미지를 인식해 편집 가능한 3D 프리비즈 스테이지로 재현합니다",
+        previsDesc: "이미지를 분석하여 편집 가능한 3D 장면으로 재구성합니다",
         storyboardLabel: "스토리보드",
         storyboardDesc: "기본 15초, 6컷으로 컷 밖 설명이 포함된 연속 스토리 컷을 생성합니다",
         storyboardPlaceholder: "10–15초 동안 누가 어디에서 무엇을 하고, 마지막에 무엇이 달라지는지 설명하세요. 캐릭터 4면도나 장소 참고 이미지를 첨부해 4–8개의 연속 컷을 만들 수 있습니다.",
@@ -329,7 +329,6 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
     },
     textDetection: {
         unsupported: "현재 텍스트 모델은 이미지 입력을 지원하지 않습니다. 설정에서 이미지 인식이 가능한 텍스트 모델을 선택하세요",
-        price: "회당 약 {{credits}} 크레딧",
     },
     portraitTexture: {
         title: "질감 조정",

@@ -30,10 +30,10 @@ describe("video generation resolution options", () => {
     });
 
     test("按协议限制实际可选档位", () => {
-        expect(defaultModelCapabilityConfig("newapi-channel-2").video?.resolutions).toEqual(["480p", "720p", "1080p", "1440p", "2160p"]);
+        expect(defaultModelCapabilityConfig("dashscope-kling-video", "kling/kling-v4-video-generation").video?.resolutions).toEqual(["720p", "1080p", "4k"]);
         expect(defaultModelCapabilityConfig("volcengine-ark-video").video?.resolutions).toEqual(["480p", "720p", "1080p"]);
         expect(defaultModelCapabilityConfig("volcengine-jimeng-video").video?.resolutions).toEqual(["720p"]);
-        expect(defaultModelCapabilityConfig("gemini-veo").video?.resolutions).toEqual(["720p", "1080p"]);
+        expect(defaultModelCapabilityConfig("dashscope-kling-video", "kling/kling-v4.5-preview-video-generation").video?.resolutions).toEqual(["480p", "1080p"]);
     });
 
     test("火山方舟默认开启全模态参考模式", () => {

@@ -1,14 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { Select } from "@/components/ui/base/select";
 import { listVideoProcessingModels } from "@/lib/mtdada/mtdada-video-processing";
-import { videoDepthQuoteRequest, videoDepthSourceError, type VideoDepthParams } from "@/lib/mtdada/mtdada-video-depth";
+import { videoDepthSourceError, type VideoDepthParams } from "@/lib/mtdada/mtdada-video-depth";
 import { MEDIAKIT_DEPTH_MAX_SOURCE_SECONDS, modelCapabilityConfigFor } from "@/lib/model-capabilities";
-import { modelQuoteDescription } from "@/lib/model-pricing";
-import { quoteModel, type LogicalModelQuote } from "@/services/api/logical-models";
 import { modelDisplayName, type AiConfig } from "@/stores/use-config-store";
-import { useUserStore } from "@/stores/use-user-store";
 import type { MtdadaNodeData } from "@/types/mtdada";
 
 type Props = { node: MtdadaNodeData; open: boolean; config: AiConfig; onClose: () => void; onConfirm: (params: VideoDepthParams) => void };
@@ -18,30 +15,11 @@ export function MtdadaVideoDepthDialog(props: Props) {
 }
 
 function DepthEditor({ node, config, onClose, onConfirm }: Props) {
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const models = useMemo(() => listVideoProcessingModels(config, "depth"), [config]);
     const [model, setModel] = useState(models[0] || "");
-    const [quote, setQuote] = useState<LogicalModelQuote | null>(null);
-    const [quoteError, setQuoteError] = useState("");
     const maxSeconds = modelCapabilityConfigFor(config, model).video?.processing?.maxSourceSeconds || MEDIAKIT_DEPTH_MAX_SOURCE_SECONDS;
     const sourceError = videoDepthSourceError(node, maxSeconds);
     const ready = Boolean(models.includes(model) && !sourceError);
-    const quoteRequest = useMemo(() => (ready ? videoDepthQuoteRequest(config, { model }, node.metadata?.durationMs) : undefined), [ready, config, model, node.metadata?.durationMs]);
-
-    useEffect(() => {
-        setQuote(null);
-        setQuoteError("");
-        if (!creditsEnabled || !quoteRequest) return;
-        const controller = new AbortController();
-        quoteModel(quoteRequest, controller.signal)
-            .then(({ quote: next }) => {
-                if (!controller.signal.aborted) setQuote(next);
-            })
-            .catch((error: unknown) => {
-                if (!controller.signal.aborted) setQuoteError(error instanceof Error ? error.message : "无法获取积分报价");
-            });
-        return () => controller.abort();
-    }, [creditsEnabled, quoteRequest]);
 
     return (
         <AppModal
@@ -51,11 +29,10 @@ function DepthEditor({ node, config, onClose, onConfirm }: Props) {
             width={520}
             onCancel={onClose}
             okText="开始处理"
-            okButtonProps={{ disabled: !ready || (creditsEnabled && (!quote || Boolean(quoteError))) }}
+            okButtonProps={{ disabled: !ready }}
             onOk={() => ready && onConfirm({ model })}
             footer={(_, { OkBtn, CancelBtn }) => (
                 <div className="flex items-center justify-between gap-3">
-                    <span className="text-left text-xs text-muted-foreground">{creditsEnabled ? (quote ? modelQuoteDescription(quote) : quoteError || (quoteRequest ? "正在计算积分…" : "源视频时长未知，无法报价")) : ""}</span>
                     <div className="flex shrink-0 gap-2">
                         <CancelBtn />
                         <OkBtn />
@@ -77,12 +54,6 @@ function DepthEditor({ node, config, onClose, onConfirm }: Props) {
                     {sourceError}
                 </p>
             ) : null}
-            {quoteError ? (
-                <p role="alert" className="mt-3 text-sm text-destructive">
-                    {quoteError}
-                </p>
-            ) : null}
-            {creditsEnabled ? <p className="mt-4 text-xs text-muted-foreground">按秒计费时按源视频时长预扣，完成后按实际输出时长结算，多退少补。</p> : null}
         </AppModal>
     );
 }

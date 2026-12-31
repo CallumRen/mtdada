@@ -26,10 +26,8 @@ type ModelChannel struct {
 	ProxyURL   string `json:"proxyUrl" gorm:"size:512"`
 	ModelsJSON string `json:"modelsJson" gorm:"type:text"`
 	// RetiredModelsJSON 记录已被一个模型家族吸收的上游 SKU，防止目录拉取时重新创建重复记录。
-	RetiredModelsJSON string `json:"-" gorm:"type:text"`
-	HeadersJSON       string `json:"-" gorm:"type:text"`
-	// CatalogProviderID 记录渠道由哪个目录服务商一键接入；空表示自定义渠道。只用于来源展示。
-	CatalogProviderID string         `json:"catalogProviderId" gorm:"size:64;not null;default:'';index"`
+	RetiredModelsJSON string         `json:"-" gorm:"type:text"`
+	HeadersJSON       string         `json:"-" gorm:"type:text"`
 	CreatedAt         time.Time      `json:"createdAt"`
 	UpdatedAt         time.Time      `json:"updatedAt"`
 	DeletedAt         gorm.DeletedAt `json:"-" gorm:"index"`
@@ -70,8 +68,6 @@ type ChannelModel struct {
 	CapabilityConfigJSON string         `json:"-" gorm:"type:text"`
 	CapabilityVersion    int64          `json:"capabilityVersion"`
 	CapabilityConfig     map[string]any `json:"capabilityConfig,omitempty" gorm:"-"`
-	// CatalogModelKey 记录来自服务商目录的推荐模型 key，便于排查来源。
-	CatalogModelKey string `json:"catalogModelKey" gorm:"size:120;not null;default:''"`
 	// ReferenceVideoBilling 仅对视频模型生效：开启后挂参考视频的请求按价格档的“带参考视频”价格计费，
 	// 按秒模式把后端实测的参考视频秒数计入数量，Token 模式把参考视频计入公式用量；关闭时参考视频不计费。
 	ReferenceVideoBilling bool `json:"referenceVideoBilling" gorm:"not null;default:false"`

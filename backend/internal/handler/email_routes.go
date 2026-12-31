@@ -51,38 +51,4 @@ func registerEmailRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, gin.H{"sent": true})
 	})
-	r.GET("/auth/notification-settings", func(c *gin.Context) {
-		actor, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		result, err := svc.UserNotificationSettings(actor)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, gin.H{"settings": result})
-	})
-	r.PUT("/auth/notification-settings", func(c *gin.Context) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
-		actor, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		var req struct {
-			ConsumptionReportEnabled *bool `json:"consumptionReportEnabled"`
-		}
-		if err := c.ShouldBindJSON(&req); err != nil || req.ConsumptionReportEnabled == nil {
-			failService(c, service.BadAuthRequest("请提供 consumptionReportEnabled"))
-			return
-		}
-		result, err := svc.UpdateUserNotificationSettings(actor, *req.ConsumptionReportEnabled)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, gin.H{"settings": result})
-	})
 }

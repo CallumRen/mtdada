@@ -17,10 +17,9 @@ type MtdadaEditLeaseRequest struct {
 }
 
 type MtdadaSyncStatus struct {
-	Revision   int64                           `json:"revision"`
-	ServerTime time.Time                       `json:"serverTime"`
-	Leases     []model.MtdadaEditLease         `json:"leases"`
-	Agent      *repository.MtdadaAgentActivity `json:"agent"`
+	Revision   int64                   `json:"revision"`
+	ServerTime time.Time               `json:"serverTime"`
+	Leases     []model.MtdadaEditLease `json:"leases"`
 }
 
 func (s *Service) UserMtdadaSyncStatus(userID, mtdadaID string) (MtdadaSyncStatus, error) {
@@ -36,8 +35,7 @@ func (s *Service) UserMtdadaSyncStatus(userID, mtdadaID string) (MtdadaSyncStatu
 	if err != nil {
 		return MtdadaSyncStatus{}, err
 	}
-	agent, err := s.repo.MtdadaAgentActivity(userID, mtdadaID)
-	return MtdadaSyncStatus{Revision: project.Revision, ServerTime: now, Leases: leases, Agent: agent}, err
+	return MtdadaSyncStatus{Revision: project.Revision, ServerTime: now, Leases: leases}, nil
 }
 
 func (s *Service) ChangeUserMtdadaEditLease(userID, mtdadaID string, req MtdadaEditLeaseRequest) (map[string]any, error) {

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -67,7 +68,7 @@ func TestVideoPollContinuesAfterConnectionResetAndEOF(t *testing.T) {
 
 	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
 		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "grok-video"},
+		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "sora-2"},
 	})
 	if err != nil {
 		t.Fatalf("runVideoTask() error = %v, want polling to continue after transient transport errors", err)
@@ -86,12 +87,17 @@ func TestVideoPollClassifiesTransportInterruptions(t *testing.T) {
 	transport := func(cause error) error {
 		return &url.Error{Op: "Get", URL: "https://provider.example/v1/videos/1", Err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", cause)}}
 	}
-	for name, err := range map[string]error{
+	transient := map[string]error{
 		"reset":   transport(syscall.ECONNRESET),
 		"aborted": transport(syscall.ECONNABORTED),
 		"pipe":    transport(syscall.EPIPE),
 		"eof":     &url.Error{Op: "Get", URL: "https://provider.example/v1/videos/1", Err: io.EOF},
-	} {
+	}
+	if runtime.GOOS == "windows" {
+		transient["WSAECONNRESET"] = transport(syscall.Errno(10054))
+		transient["WSAECONNABORTED"] = transport(syscall.Errno(10053))
+	}
+	for name, err := range transient {
 		if retry, notFound := retryableVideoPollError(context.Background(), err); !retry || notFound {
 			t.Errorf("%s: retry=%v notFound=%v, want transient", name, retry, notFound)
 		}

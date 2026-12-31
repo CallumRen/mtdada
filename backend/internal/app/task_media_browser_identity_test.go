@@ -19,7 +19,7 @@ func TestGeneratedAssetBrowserIdentity(t *testing.T) {
 	if runner == "" {
 		t.Skip("设置 MTDADA_TEST_GENERATION_BROWSER_RUNNER 运行跨端行为测试")
 	}
-	for _, scenario := range []string{"open", "reopen", "reopen-synced", "agent-live", "agent-reopen", "agent-reopen-edited", "agent-without-id", "reopen-edited", "remote-absent", "remote-unavailable", "edit-before-get", "edit-disjoint", "edit-conflict", "edit-during-get", "edit-category", "edit-source", "edit-display-url", "edit-metadata", "edit-video", "edit-audio", "edit-resource-conflict"} {
+	for _, scenario := range []string{"open", "reopen", "reopen-synced", "reopen-edited", "remote-absent", "remote-unavailable", "edit-before-get", "edit-disjoint", "edit-conflict", "edit-during-get", "edit-category", "edit-source", "edit-display-url", "edit-metadata", "edit-video", "edit-audio", "edit-resource-conflict"} {
 		t.Run(scenario, func(t *testing.T) {
 			s, db := newMediaRecoveryTestService(t)
 			task := seedMediaTask(t, db, providerConfig{})
@@ -54,37 +54,7 @@ func TestGeneratedAssetBrowserIdentity(t *testing.T) {
 			if err != nil || len(assets) != 1 {
 				t.Fatalf("backend assets: %d, %v", len(assets), err)
 			}
-			var project json.RawMessage
-			if strings.HasPrefix(scenario, "agent-") {
-				// 使用真实 Agent 完成写回；成功节点不经过前端 recovery materializer。
-				doc := map[string]any{"id": "image-mtdada", "title": "画布", "revision": 1, "createdAt": time.Now(), "updatedAt": time.Now(), "nodes": []any{map[string]any{"id": "image-node", "type": "image", "title": "图片", "position": map[string]int{"x": 0, "y": 0}, "width": 320, "height": 240, "metadata": map[string]any{"taskId": task.ID, "status": "loading"}}}, "connections": []any{}, "chatSessions": []any{}, "activeChatId": nil, "viewport": map[string]int{"x": 0, "y": 0, "k": 1}, "directorScenes": []any{}}
-				raw, _ := json.Marshal(doc)
-				mtdada := model.MtdadaProject{ID: "image-mtdada", UserID: task.UserID, Title: "画布", PayloadJSON: string(raw)}
-				if err := s.repo.UpsertMtdadaProject(&mtdada); err != nil {
-					t.Fatal(err)
-				}
-				policy, err := s.RuntimePolicy()
-				if err != nil {
-					t.Fatal(err)
-				}
-				if _, err := completeCloudAgentMediaNode(s.repo, task.UserID, mtdada.ID, "image-node", completed, policy); err != nil {
-					t.Fatal(err)
-				}
-				written, err := s.repo.MtdadaProjectForUser(task.UserID, mtdada.ID)
-				if err != nil {
-					t.Fatal(err)
-				}
-				project = json.RawMessage(written.PayloadJSON)
-				writtenDoc, err := creationDocument(written.PayloadJSON)
-				if err != nil {
-					t.Fatal(err)
-				}
-				meta := creationMaps(writtenDoc["nodes"])[0]["metadata"].(map[string]any)
-				if meta["status"] != "success" || meta["assetId"] != assets[0].ID {
-					t.Errorf("Agent writeback identity: %v; registered=%s", meta, assets[0].ID)
-				}
-			}
-			if scenario == "reopen-edited" || scenario == "agent-reopen-edited" {
+			if scenario == "reopen-edited" {
 				var payload map[string]any
 				if err := json.Unmarshal([]byte(assets[0].PayloadJSON), &payload); err != nil {
 					t.Fatal(err)
@@ -112,9 +82,6 @@ func TestGeneratedAssetBrowserIdentity(t *testing.T) {
 				}
 			}
 			devices := 1
-			if scenario == "agent-reopen" || scenario == "agent-reopen-edited" {
-				devices = 2
-			}
 			for device := 1; device <= devices; device++ {
 				remote, err := s.repo.Assets(task.UserID)
 				if err != nil {
@@ -124,7 +91,7 @@ func TestGeneratedAssetBrowserIdentity(t *testing.T) {
 				for _, asset := range remote {
 					remotePayloads = append(remotePayloads, json.RawMessage(asset.PayloadJSON))
 				}
-				input, err := json.Marshal(map[string]any{"scenario": scenario, "task": taskForOutput(*completed), "asset": json.RawMessage(assets[0].PayloadJSON), "project": project, "remoteAssets": remotePayloads})
+				input, err := json.Marshal(map[string]any{"scenario": scenario, "task": taskForOutput(*completed), "asset": json.RawMessage(assets[0].PayloadJSON), "remoteAssets": remotePayloads})
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -1,4 +1,3 @@
-import { workspaceTeamId } from "./workspace-routes";
 
 const ACTIVE_USER_SCOPE_KEY = "mtdada:active-user-scope";
 const GUEST_SCOPE = "guest";
@@ -116,7 +115,7 @@ export function isUserScopedPersistenceSuppressed() {
 
 export function getActiveUserScope() {
     ensureSessionWindow();
-    return workspaceTeamId ? `${activeUserScope}:team:${workspaceTeamId}` : activeUserScope;
+    return activeUserScope;
 }
 
 export function setActiveUserScope(userId?: string | null, expectedSession?: UserSessionSnapshot) {

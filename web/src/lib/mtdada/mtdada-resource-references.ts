@@ -4,11 +4,10 @@ import { mtdadaNodeVideoPreviewUrl, mtdadaVideoAssetPreviewUrl } from "@/lib/mtd
 import { nodeGenerationPrompt } from "@/lib/mtdada/generation-contract";
 import { writeMtdadaNodePrompt } from "@/lib/mtdada/mtdada-node-prompt";
 import { getNodeResourceKind } from "@/lib/mtdada/node-registry";
-import type { Skill } from "@/services/api/skills";
 import type { Asset, AssetCategory } from "@/stores/use-asset-store";
 import { MtdadaNodeType, type MtdadaConnection, type MtdadaNodeData, type MtdadaNodeTypeId } from "@/types/mtdada";
 
-export type MtdadaResourceKind = "image" | "video" | "audio" | "text" | "skill" | "character" | "tool";
+export type MtdadaResourceKind = "image" | "video" | "audio" | "text" | "character" | "tool";
 
 export type MtdadaResourceReference = {
     id: string;
@@ -32,7 +31,6 @@ export type MtdadaResourceReference = {
     pendingGeneration?: boolean;
     generationState?: "ungenerated" | "generating";
     sourceType?: MtdadaNodeTypeId;
-    skill?: Skill;
     assetId?: string;
     category?: AssetCategory;
     mentionToken?: string;
@@ -47,10 +45,6 @@ export type MtdadaResourceReference = {
     /** 仅 kind === "tool" 时使用，lucide 图标名称。 */
     toolIcon?: string;
 };
-
-export function mtdadaSkillMentionToken(skillId: string) {
-    return `@[skill:${skillId}]`;
-}
 
 export function mtdadaToolMentionToken(toolId: number, label: string, type: string, icon: string) {
     return `@[tool:${type}:${toolId}:${encodeURIComponent(label)}:${icon}]`;
@@ -160,7 +154,6 @@ export function overwriteSameTypeToolMention(prompt: string, reference: MtdadaRe
 
 export function mtdadaResourceMentionToken(reference: MtdadaResourceReference) {
     if (reference.mentionToken) return reference.mentionToken;
-    if (reference.kind === "skill" && reference.skill?.skillId) return mtdadaSkillMentionToken(reference.skill.skillId);
     if (reference.kind === "tool" && reference.toolId != null) return mtdadaToolMentionToken(reference.toolId, reference.label, reference.toolType ?? "nine_grid", reference.toolIcon ?? "Grid3x3");
     if (reference.assetId) return `@[asset:${reference.assetId}]`;
     return `@${reference.label}`;
@@ -168,7 +161,7 @@ export function mtdadaResourceMentionToken(reference: MtdadaResourceReference) {
 
 export function normalizeMtdadaNodeMentionTokens(prompt: string, references: MtdadaResourceReference[]) {
     const normalized = references.reduce((value, reference) => {
-        if (!reference.nodeId || reference.assetId || reference.kind === "skill" || reference.kind === "tool") return value;
+        if (!reference.nodeId || reference.assetId || reference.kind === "tool") return value;
         return value.split(mtdadaNodeMentionToken(reference.nodeId)).join(`@${reference.label}`);
     }, prompt);
     const active = references.filter((reference) => reference.active && !reference.assetId);
@@ -183,7 +176,7 @@ export function normalizeMtdadaNodeMentionTokens(prompt: string, references: Mtd
 export function autoMentionMtdadaResourceReferences(prompt: string, references: MtdadaResourceReference[]) {
     const referenceByName = new Map<string, MtdadaResourceReference | null>();
     references
-        .filter((reference) => reference.active && !reference.assetId && reference.kind !== "skill" && reference.kind !== "tool")
+        .filter((reference) => reference.active && !reference.assetId && reference.kind !== "tool")
         .forEach((reference, index) => {
             mtdadaResourceMentionNames(reference, index, true).forEach((name) => {
                 if (!referenceByName.has(name)) {
@@ -227,7 +220,7 @@ export function findMtdadaResourceAutoLinkMatch(prompt: string, cursor: number, 
     if (/@(?:\[[^\]]*|[^\s@,.;:!?，。；：！？、)\]}】）]*)$/u.test(prefix)) return null;
     const aliases = new Map<string, MtdadaResourceReference | null>();
     references
-        .filter((reference) => reference.active && !reference.assetId && reference.kind !== "skill" && reference.kind !== "tool")
+        .filter((reference) => reference.active && !reference.assetId && reference.kind !== "tool")
         .forEach((reference, index) => {
             mtdadaResourceMentionNames(reference, index, true).forEach((name) => {
                 if (!aliases.has(name)) aliases.set(name, reference);
@@ -282,7 +275,7 @@ const MTDADA_RESOURCE_MENTION_BOUNDARY = /(?:$|\s|[,.!?;:，。！？；：、)\
 
 function mtdadaResourceReferenceMentionTokens(reference: MtdadaResourceReference) {
     const tokens = [mtdadaResourceMentionToken(reference), `@${reference.label}`];
-    if (reference.nodeId && !reference.assetId && reference.kind !== "skill" && reference.kind !== "tool") tokens.push(mtdadaNodeMentionToken(reference.nodeId));
+    if (reference.nodeId && !reference.assetId && reference.kind !== "tool") tokens.push(mtdadaNodeMentionToken(reference.nodeId));
     return [...new Set(tokens.filter(Boolean))];
 }
 
@@ -336,7 +329,7 @@ export function applyMtdadaConnectionPromptSync(previousNodes: MtdadaNodeData[],
 }
 
 function mtdadaNodeBoundReferences(references: MtdadaResourceReference[]) {
-    return references.filter((reference) => reference.nodeId && !reference.assetId && reference.kind !== "skill" && reference.kind !== "tool");
+    return references.filter((reference) => reference.nodeId && !reference.assetId && reference.kind !== "tool");
 }
 
 function mtdadaReferenceIdentityChanged(previousReferences: MtdadaResourceReference[], nextReferences: MtdadaResourceReference[]) {
@@ -587,7 +580,7 @@ function labelResourceNodes(nodes: MtdadaNodeData[], active: boolean) {
         if (!kind) return [];
         const label = nextLabel(node.type === MtdadaNodeType.Drawing ? "drawing" : kind);
         const hasMediaContent = Boolean(node.metadata?.content || node.metadata?.storageKey || node.metadata?.previewContent || node.metadata?.drawingPreviewUrl);
-        const generationState = !hasMediaContent && kind !== "text" && kind !== "skill" && kind !== "character" ? (node.metadata?.status === "loading" ? "generating" : "ungenerated") : undefined;
+        const generationState = !hasMediaContent && kind !== "text" && kind !== "character" ? (node.metadata?.status === "loading" ? "generating" : "ungenerated") : undefined;
         return [
             {
                 id: node.id,

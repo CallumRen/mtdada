@@ -7,4 +7,3 @@ export { consumeGenerationTaskMessage, generationTaskMaterializedStorageKeys, ge
 export { applyGenerationConsumerEffect } from "@/services/generation-consumer-dedupe";
 export { beginGenerationConsumer, runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
 export { recoverCreationTextTask } from "@/services/creation-text-task-recovery";
-export { skillRuntime } from "@/services/skill-runtime";

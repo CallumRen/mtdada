@@ -117,21 +117,15 @@ func buildSiteTrafficInsights(aggregates *repository.SiteTrafficAggregates, from
 		pages[page.Page] = page
 	}
 	for _, page := range []string{
-		"inspirations", "create", "mtdada_list", "mtdada", "assets", "history", "ecommerce", "ecommerce_pipeline", "drama",
-		"skills", "referral", "tools_image", "tools_video",
+		"create", "mtdada_list", "mtdada", "assets", "history", "tools_image", "tools_video",
 	} {
 		counts := pages[page]
 		point := SiteTrafficPageEngagement{Page: page, Measurement: "supported", Visits: counts.Visits}
-		switch page {
-		case "auth":
-			point.Measurement = "unsupported"
-		default:
-			engaged := counts.EngagedVisits
-			point.EngagedVisits = &engaged
-			if counts.Visits > 0 {
-				rate := float64(engaged) / float64(counts.Visits)
-				point.Rate = &rate
-			}
+		engaged := counts.EngagedVisits
+		point.EngagedVisits = &engaged
+		if counts.Visits > 0 {
+			rate := float64(engaged) / float64(counts.Visits)
+			point.Rate = &rate
 		}
 		result.PageEngagement = append(result.PageEngagement, point)
 	}

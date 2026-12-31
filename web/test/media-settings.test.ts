@@ -1,6 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import axios from "axios";
-import { requestGeneration } from "../src/services/api/image";
 import { defaultModelCapabilityConfig, modelCapabilityConfigFor } from "../src/lib/model-capabilities";
 import { preserveVideoSettings, preserveImageSettings, videoSettingIssues, imageSettingIssues, mediaSettingIssues, resolvedMediaConfig } from "../src/lib/media-settings";
 import { projectImageParameters } from "../src/lib/image-parameters";
@@ -46,75 +44,7 @@ function videoConfig() {
 }
 
 describe("媒体模型切换兼容设置", () => {
-    for (const protocol of ["grok-image", "agnes-image"] as const) {
-        for (const protocolSource of ["model", "channel"] as const) {
-            test(`${protocol} 历史 quality 档位在 ${protocolSource} 协议下切换后报价与提交一致`, () => {
-                const capabilityConfig = defaultModelCapabilityConfig(protocol);
-                const channel = createModelChannel({
-                    id: "legacy",
-                    scope: "system",
-                    interfaceType: protocolSource === "channel" ? protocol : "openai-image",
-                    models: ["A", "B"],
-                    modelCosts: ["A", "B"].map((model) => ({ model, capability: "image", protocol: protocolSource === "model" ? protocol : undefined, capabilityConfig, billingMode: "fixed_request", unitPriceMicrocredits: 0 })),
-                });
-                const config = { ...defaultConfig, channels: [channel], model: "legacy::A", imageModel: "legacy::A", size: "16:9", quality: "1k", count: "1", imageResolution: undefined, imageParameters: "{}" } as AiConfig;
-                for (const imageResolution of [undefined, "auto"]) {
-                    const original: MtdadaNodeData = {
-                        id: "legacy",
-                        type: MtdadaNodeType.Image,
-                        title: "原图",
-                        position: { x: 0, y: 0 },
-                        width: 300,
-                        height: 200,
-                        metadata: { model: config.model, size: "16:9", quality: "1k", imageResolution, count: 1, content: "old.png" },
-                    };
-                    const switched = applyNodeConfigPatch(original, { model: "legacy::B" });
-                    const ui = buildNodeConfig(config, switched, "image", { capability: "image" });
-                    expect(ui).toMatchObject({ size: "16:9", quality: "auto", imageResolution: "1k" });
-                    expect(switched.metadata?.content).toBe("old.png");
-                    const raw = { ...config, model: "legacy::B", imageResolution } as AiConfig;
-                    expect(mediaSettingIssues(raw, "image")).toEqual([]);
-                    const quote = modelQuoteRequest(raw, raw.model, "image")!;
-                    const submitted = backendProviderConfig(raw, "image");
-                    expect(quote.intent.options).toMatchObject({ size: submitted.size, imageResolution: submitted.imageResolution });
-                    expect(submitted).toMatchObject({ imageResolution: "1k", interfaceType: protocol });
-                    expect(modelQuoteRequest(ui, ui.model, "image")?.intent.options).toEqual(quote.intent.options);
-                }
-                const explicit = { ...config, model: "legacy::B", imageResolution: "2K" };
-                expect(backendProviderConfig(explicit, "image").imageResolution).toBe("2k");
-                expect(modelQuoteRequest(explicit, explicit.model, "image")?.intent.options?.imageResolution).toBe("2k");
-                const invalid = { ...explicit, imageResolution: "8k" };
-                expect(preserveImageSettings(capabilityConfig.image!, invalid, protocol).imageResolution).toBe(capabilityConfig.image!.resolution.default);
-                expect(modelQuoteRequest(invalid, invalid.model, "image")?.intent.options?.imageResolution).toBe(capabilityConfig.image!.resolution.default);
-                expect(backendProviderConfig(invalid, "image").imageResolution).toBe(capabilityConfig.image!.resolution.default);
-                expect(mediaSettingIssues({ ...config, quality: "9k" }, "image")).toEqual([]);
-            });
-        }
-    }
-    test("历史 quality 映射限定已声明协议，Grok 实际请求保留 1K 而不是默认 2K", async () => {
-        const capabilityConfig = defaultModelCapabilityConfig("grok-image");
-        expect(preserveImageSettings(capabilityConfig.image!, { quality: "1k" }, "openai-image").imageResolution).toBe(capabilityConfig.image!.resolution.default);
-        const channel = createModelChannel({ id: "legacy", scope: "system", models: ["grok"], modelCosts: [{ model: "grok", capability: "image", protocol: "grok-image", capabilityConfig, billingMode: "fixed_request", unitPriceMicrocredits: 0 }] });
-        const config = { ...defaultConfig, channels: [channel], model: "legacy::grok", quality: "1k", imageResolution: undefined, size: "16:9", count: "1", imageParameters: "{}" } as AiConfig;
-        const original = axios.request;
-        const bodies: unknown[] = [];
-        axios.request = (async (input: { data: unknown }) => {
-            bodies.push(input.data);
-            return { data: { data: [{ b64_json: "abc" }] } };
-        }) as typeof original;
-        try {
-            const quote = modelQuoteRequest(config, config.model, "image")!;
-            await requestGeneration(config, "图片");
-            expect(bodies).toEqual([expect.objectContaining({ resolution: quote.intent.options?.imageResolution, aspect_ratio: "16:9" })]);
-            expect(quote.intent.options?.imageResolution).toBe("1k");
-            await requestGeneration({ ...config, imageResolution: "8k" }, "图片");
-            expect(bodies).toHaveLength(2);
-            expect(bodies[1]).toMatchObject({ resolution: capabilityConfig.image!.resolution.default });
-        } finally {
-            axios.request = original;
-        }
-    });
-    test("图片直连提交使用与报价相同的明确尺寸映射，旧扩展参数不发送", async () => {
+    test("图片任务提交使用与报价相同的明确尺寸映射，旧扩展参数不发送", async () => {
         const image = projectImageParameters(defaultModelCapabilityConfig().image!, [
             { name: "size", label: "尺寸", type: "string", values: ["1024x1024", "1536x1024"], default: "1024x1024", encoding: "pixels" },
             { name: "imageResolution", label: "分辨率", type: "string", values: ["1k"], default: "1k" },
@@ -128,24 +58,11 @@ describe("媒体模型切换兼容设置", () => {
             modelCosts: [{ model: "B", capability: "image", billingMode: "fixed_request", unitPriceMicrocredits: 0, capabilityConfig: { version: 1, image } }],
         });
         const config = { ...defaultConfig, channels: [channel], model: "direct::B", size: "3:2", imageResolution: "1k", quality: "auto", count: "1", transparentBackground: "false", imageParameters: "{}" };
-        const original = axios.request;
-        const bodies: unknown[] = [];
-        axios.request = (async (input: { data: unknown }) => {
-            bodies.push(input.data);
-            return { data: { data: [{ b64_json: "abc" }] } };
-        }) as typeof original;
-        try {
-            const quote = modelQuoteRequest(config, config.model, "image")!;
-            await requestGeneration(config, "图片");
-            expect(bodies).toHaveLength(1);
-            expect(bodies[0]).toMatchObject({ size: quote.intent.options?.size });
-            expect(quote.intent.options?.size).toBe("1536x1024");
-            await requestGeneration({ ...config, imageParameters: '{"old_style":"film"}' }, "图片");
-            expect(bodies).toHaveLength(2);
-            expect(bodies[1]).toEqual(bodies[0]);
-        } finally {
-            axios.request = original;
-        }
+        const quote = modelQuoteRequest(config, config.model, "image")!;
+        const submission = backendProviderConfig(config, "image");
+        expect(submission.size).toBe(quote.intent.options?.size);
+        expect(quote.intent.options?.size).toBe("1536x1024");
+        expect(backendProviderConfig({ ...config, imageParameters: '{"old_style":"film"}' }, "image")).toEqual(submission);
     });
     test("A→B→A 与同值重选保持原设置，同批显式新值优先", () => {
         const original: MtdadaNodeData = {

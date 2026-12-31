@@ -1,5 +1,5 @@
 import { useUserStore } from "@/stores/use-user-store";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { listGenerationTasks, type GenerationTask } from "@/services/api/task-center";
@@ -24,7 +24,7 @@ export function useMtdadaWorkspaceTasks(projectId: string, enabled: boolean) {
         refetchInterval: (current) => {
             const data = current.state.data;
             if (!data?.length) return 10_000;
-            const hasActive = data.some((task) => (task.status === "queued" || task.status === "running") && !isInternalAgentTask(task));
+            const hasActive = data.some((task) => (task.status === "queued" || task.status === "running"));
             return hasActive ? 3_000 : 10_000;
         },
         refetchOnWindowFocus: true,
@@ -50,12 +50,11 @@ export function useMtdadaWorkspaceTasks(projectId: string, enabled: boolean) {
         };
     }, [enabled, projectId, query.refetch, queryClient, userId]);
 
-    // 任务面板隐藏 Agent 内部任务；历史面板消费全量 allTasks。
-    const tasks = useMemo(() => (query.data || []).filter((task) => !isInternalAgentTask(task)), [query.data]);
+    const tasks = query.data || [];
 
     return {
         tasks,
-        allTasks: query.data || [],
+        allTasks: tasks,
         error: query.error,
         loading: query.isLoading,
         refreshing: query.isFetching,
@@ -63,8 +62,4 @@ export function useMtdadaWorkspaceTasks(projectId: string, enabled: boolean) {
         syncing: query.isFetching && !query.data,
         refetch: query.refetch,
     };
-}
-
-function isInternalAgentTask(task: GenerationTask) {
-    return task.operation?.startsWith("cloud_agent") === true;
 }

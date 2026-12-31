@@ -24,67 +24,6 @@ import (
 	"mtdada/backend/internal/platform"
 )
 
-func postGeminiJSON(ctx context.Context, config providerConfig, path string, body interface{}, target interface{}) error {
-	data, err := json.Marshal(body)
-	if err != nil {
-		return fmt.Errorf("序列化上游请求失败：%w", err)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, geminiVeoURL(config.BaseURL, path), bytes.NewReader(data))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("x-goog-api-key", config.APIKey)
-	req.Header.Set("Content-Type", "application/json")
-	ApplyOutboundHeaders(req, config.Headers)
-	return doJSON(req, target)
-}
-
-func deleteGeminiCachedContent(ctx context.Context, config providerConfig, resourceName string) error {
-	if err := validateGeminiCachedContentName(resourceName); err != nil {
-		return err
-	}
-	suffix := strings.TrimPrefix(strings.TrimSpace(resourceName), "cachedContents/")
-	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, geminiVeoURL(config.BaseURL, "/cachedContents/"+suffix), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("x-goog-api-key", config.APIKey)
-	ApplyOutboundHeaders(req, config.Headers)
-	_, _, err = doBinary(req)
-	if err == nil {
-		return nil
-	}
-	var httpErr providerHTTPError
-	if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
-		return nil
-	}
-	return err
-}
-
-func getGeminiJSON(ctx context.Context, config providerConfig, path string, target interface{}) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, geminiVeoURL(config.BaseURL, path), nil)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("x-goog-api-key", config.APIKey)
-	ApplyOutboundHeaders(req, config.Headers)
-	return doJSON(req, target)
-}
-
-func getGeminiBinary(ctx context.Context, config providerConfig, rawURL string) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, "", err
-	}
-	req.Header.Set("x-goog-api-key", config.APIKey)
-	ApplyOutboundHeaders(req, config.Headers)
-	return doBinary(req)
-}
-
-func geminiVeoURL(baseURL string, path string) string {
-	return apiURLWithDefaultPrefix(baseURL, path, "/v1beta")
-}
-
 func postStreamingBinary(ctx context.Context, config providerConfig, path string, body interface{}, onChunk func(string, []byte)) ([]byte, string, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
@@ -117,15 +56,6 @@ func postJSON(ctx context.Context, config providerConfig, path string, body inte
 }
 
 func applyProviderAuth(req *http.Request, config providerConfig) {
-	if config.APIFormat == "claude" {
-		req.Header.Set("x-api-key", config.APIKey)
-		req.Header.Set("anthropic-version", "2023-06-01")
-		return
-	}
-	if config.APIFormat == "gemini" {
-		req.Header.Set("x-goog-api-key", config.APIKey)
-		return
-	}
 	req.Header.Set("Authorization", "Bearer "+config.APIKey)
 }
 
@@ -453,9 +383,6 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		metadata.Service.syncProviderTaskProgress(metadata.TaskID, responseBody)
 	}
 	apiFormat := "openai"
-	if req.Header.Get("x-goog-api-key") != "" {
-		apiFormat = "gemini"
-	}
 	callLog := model.ApiCallLog{
 		APICallProtocol: metadata.Protocol,
 		UserID:          metadata.UserID, TraceID: metadata.TraceID, RequestID: metadata.RequestID, ChannelID: metadata.ChannelID, TaskID: metadata.TaskID, BillingOrderID: metadata.BillingOrderID,
@@ -609,25 +536,8 @@ func ChannelAPIURL(baseURL string, path string) string {
 	return apiURL(baseURL, path)
 }
 
-// ChannelAPIURLForProtocol 把协议默认版本收敛在传输边界：Gemini 默认 v1beta，
-// OpenAI 兼容协议默认 v1；baseURL 或 path 中显式出现的版本始终优先。
 func ChannelAPIURLForProtocol(baseURL string, path string, interfaceType model.ChannelInterfaceType) string {
-	if interfaceType == model.ChannelInterfaceAgnesVideo && strings.HasPrefix(strings.TrimSpace(path), "/agnesapi") {
-		base, err := url.Parse(strings.TrimSpace(baseURL))
-		requestPath, pathErr := url.Parse(strings.TrimSpace(path))
-		if err == nil && pathErr == nil && base.Scheme != "" && base.Host != "" && strings.HasPrefix(requestPath.Path, "/") {
-			base.Path = requestPath.Path
-			base.RawPath = requestPath.RawPath
-			base.RawQuery = requestPath.RawQuery
-			base.Fragment = ""
-			return base.String()
-		}
-	}
-	defaultPrefix := "/v1"
-	if interfaceType == model.ChannelInterfaceGeminiVeo || interfaceType == model.ChannelInterfaceGeminiImage {
-		defaultPrefix = "/v1beta"
-	}
-	return apiURLWithDefaultPrefix(baseURL, path, defaultPrefix)
+	return apiURLWithDefaultPrefix(baseURL, path, "/v1")
 }
 
 var channelAPIPrefixes = []string{"/api/plan/v3", "/api/v3", "/api/v1", "/v1beta", "/v1", "/v2", "/v3"}

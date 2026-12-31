@@ -10,7 +10,6 @@ const AUTH_VIEW_PATHS: Record<AuthView, string> = {
     recovery: "/forgot-password",
 };
 
-const REFERRAL_CODE_STORAGE_KEY = "mtdada:referral-code";
 
 export function authViewFromPath(pathname: string): AuthView | null {
     const entry = (Object.entries(AUTH_VIEW_PATHS) as Array<[AuthView, string]>).find(([, path]) => path === pathname);
@@ -47,18 +46,4 @@ export function authDialogLanding(next: string) {
     const target = safeAuthNext(next);
     const pathname = target.split(/[?#]/)[0] || "/";
     return isPublicAuthLanding(pathname) ? target : "/";
-}
-
-/** 推广码只存会话级缓存：用户从推广链接进入后切换登录与注册仍能归属，关闭浏览器后失效。 */
-export function rememberReferralCode(value: string | null | undefined) {
-    const code = (value || "").trim();
-    if (code) window.sessionStorage.setItem(REFERRAL_CODE_STORAGE_KEY, code);
-}
-
-export function readReferralCode() {
-    return window.sessionStorage.getItem(REFERRAL_CODE_STORAGE_KEY) || "";
-}
-
-export function clearReferralCode() {
-    window.sessionStorage.removeItem(REFERRAL_CODE_STORAGE_KEY);
 }

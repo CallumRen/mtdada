@@ -15,6 +15,15 @@ func TestProtocolUpstreamCatalog(t *testing.T) {
 	}
 	plugins := map[string]string{}
 	for _, plugin := range svc.Plugins() {
+		if len(plugin.Manifest.Contributes.Providers) == 0 {
+			if plugin.Manifest.UpstreamKind != "" {
+				t.Errorf("non-provider package %s classified as %q", plugin.Manifest.ID, plugin.Manifest.UpstreamKind)
+			}
+			continue
+		}
+		if plugin.Source != PluginOriginOfficial || plugin.Manifest.UpstreamKind != upstreamOfficial {
+			t.Errorf("unexpected package %s: source=%q upstream=%q", plugin.Manifest.ID, plugin.Source, plugin.Manifest.UpstreamKind)
+		}
 		plugins[plugin.Manifest.ID] = plugin.Manifest.UpstreamKind
 	}
 	providers := map[string]string{}
@@ -25,22 +34,25 @@ func TestProtocolUpstreamCatalog(t *testing.T) {
 	for _, row := range workbench {
 		rows[row.ProviderID] = row.UpstreamKind
 	}
-	for _, example := range []struct{ pluginID, providerID, want string }{
-		{"volcengine-ark-seedream", "volcengine-ark-image", upstreamOfficial},
-		{"kling-v4-official", "kling-v4-official", upstreamOfficial},
-		{"kimi-chat", "kimi-chat", upstreamOfficial},
-		{"async-audio", "async-audio", upstreamRelay},
-		{"pika-via-fal", "pika-via-fal", upstreamRelay},
-		{"dashscope-minimax-video", "dashscope-minimax-video", upstreamRelay},
+
+	if len(plugins) != 30 {
+		t.Fatalf("expected 30 official provider packages, got %d", len(plugins))
+	}
+	for _, example := range []struct{ pluginID, providerID string }{
+		{"volcengine-ark-seedream", "volcengine-ark-image"},
+		{"volcengine-jimeng-video", "volcengine-jimeng-video"},
+		{"kling-v4-official", "kling-v4-official"},
+		{"minimax-image", "minimax-image"},
+		{"openai-images", "openai-image"},
+		{"dashscope-minimax-video", "dashscope-minimax-video"},
+		{"dashscope-vidu-image", "dashscope-vidu-image"},
+		{"dashscope-kling-video", "dashscope-kling-video"},
 	} {
-		if plugins[example.pluginID] != example.want || providers[example.providerID] != example.want || rows[example.providerID] != example.want {
-			t.Errorf("%s: plugin=%q catalog=%q workbench=%q, want %q", example.pluginID, plugins[example.pluginID], providers[example.providerID], rows[example.providerID], example.want)
+		if plugins[example.pluginID] != upstreamOfficial || providers[example.providerID] != upstreamOfficial || rows[example.providerID] != upstreamOfficial {
+			t.Errorf("%s: plugin=%q catalog=%q workbench=%q, want official", example.pluginID, plugins[example.pluginID], providers[example.providerID], rows[example.providerID])
 		}
 	}
-	if kind, exists := plugins[PaymentPluginWeChatNative]; !exists || kind != "" {
-		t.Errorf("payment plugin upstream = %q (exists=%t)", kind, exists)
-	}
-	for _, pair := range [][2]string{{"new-official-sounding-plugin", PluginOriginOfficial}, {"openai-images", PluginOriginUploaded}, {"openai-images", ""}} {
+	for _, pair := range [][2]string{{"unlisted-provider", PluginOriginOfficial}, {"openai-images", ""}} {
 		if got := protocolUpstreamKind(pair[0], pair[1]); got != upstreamRelay {
 			t.Errorf("uncurated plugin %q from %q: got %q", pair[0], pair[1], got)
 		}

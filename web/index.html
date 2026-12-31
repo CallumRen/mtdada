@@ -22,13 +22,6 @@
         <link rel="apple-touch-icon" href="/apple-touch-icon-precomposed.png" />
         <title>马蹄哒哒</title>
         <!--site-metadata:end-->
-        <script>
-            // 标签栏跟随浏览器配色，先于应用主题选择透明图标。
-            (() => {
-                const icon = document.querySelector('link[rel="icon"][data-dark-href]');
-                if (icon && window.matchMedia?.("(prefers-color-scheme: dark)").matches) icon.href = icon.dataset.darkHref;
-            })();
-        </script>
         <style>
             /* Fix layer order before production chunks can register utilities ahead of base. */
             @layer theme, base, components, utilities;
@@ -113,6 +106,13 @@
                 }
             }
         </style>
+        <script>
+            // 标签栏跟随浏览器配色，先于应用主题选择透明图标。
+            (() => {
+                const icon = document.querySelector('link[rel="icon"][data-dark-href]');
+                if (icon && window.matchMedia?.("(prefers-color-scheme: dark)").matches) icon.href = icon.dataset.darkHref;
+            })();
+        </script>
         <script>
             try {
                 var s = JSON.parse(localStorage.getItem("mtdada:theme_store") || "{}");

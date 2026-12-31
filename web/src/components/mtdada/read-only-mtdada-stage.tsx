@@ -438,7 +438,6 @@ export function ReadOnlyMtdadaStage({
                 onAngle={unauthorized}
                 onLighting={unauthorized}
                 onPanorama={unauthorized}
-                onPrevis={unauthorized}
                 onViewImage={unauthorized}
                 onExtractVideoFrames={unauthorized}
                 onExtractAudioFromVideo={unauthorized}

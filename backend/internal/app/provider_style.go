@@ -4,13 +4,10 @@
 package app
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-
-	"gorm.io/gorm"
 )
 
 type styleExecutionPlanDocument struct {
@@ -24,7 +21,7 @@ type styleExecutionPlanDocument struct {
 	Prompt          string `json:"prompt"`
 }
 
-func (s *Service) applyGenerationStyleProfile(userID string, taskProjectID string, input *mtdadaGenerationInput) error {
+func applyGenerationStyleProfile(input *mtdadaGenerationInput) error {
 	styleProfileJSON := metadataString(input.Metadata, "styleProfileJson")
 	if strings.TrimSpace(styleProfileJSON) == "" {
 		return nil
@@ -35,30 +32,6 @@ func (s *Service) applyGenerationStyleProfile(userID string, taskProjectID strin
 	var profile styleProfileDocument
 	if err := json.Unmarshal([]byte(styleProfileJSON), &profile); err != nil {
 		return fmt.Errorf("项目画风执行配置解析失败：%w", err)
-	}
-	storedProfileJSON, storedPresetID, belongsToProject, err := s.taskProjectStyleProfile(userID, taskProjectID)
-	if err != nil {
-		return fmt.Errorf("读取项目画风失败：%w", err)
-	}
-	if belongsToProject {
-		if strings.TrimSpace(storedProfileJSON) == "" {
-			// 旧项目只有 preset ID，允许画布把该预设编译为结构化快照；仍需锁定同一预设，不能借降级路径换画风。
-			if strings.TrimSpace(storedPresetID) == "" || strings.TrimSpace(profile.PresetID) != strings.TrimSpace(storedPresetID) {
-				return errors.New("项目画风已发生变化，请返回项目列表后重新打开当前项目再生成")
-			}
-		} else {
-			matches, compareErr := equivalentStyleProfileJSON(styleProfileJSON, storedProfileJSON)
-			if compareErr != nil {
-				return errors.New("项目画风配置暂时无法读取，请在项目设置中重新保存画风后重试")
-			}
-			if !matches {
-				// 项目画风可能在另一个页面更新；保存路径以服务端快照为准，生成时自动采用最新版本。
-				validatedStoredProfileJSON, validateErr := validateStyleProfileJSON(storedProfileJSON)
-				if validateErr != nil || json.Unmarshal([]byte(validatedStoredProfileJSON), &profile) != nil {
-					return errors.New("项目画风配置暂时无法读取，请在项目设置中重新保存画风后重试")
-				}
-			}
-		}
 	}
 	// 执行计划是前端为即时预览生成的派生数据。平台模型入队后可能改选真实供应线路，
 	// 因此后端必须以最终模型重新编译，不能要求用户手动“刷新配置”来同步内部路由。
@@ -85,53 +58,6 @@ func reconcileGenerationStylePrompt(prompt string, previousStylePrompt string, c
 		return content
 	}
 	return strings.TrimSpace(content + "\n\n【项目画风执行规范】\n" + current)
-}
-
-func (s *Service) taskProjectStyleProfile(userID string, mtdadaOrProjectID string) (string, string, bool, error) {
-	id := strings.TrimSpace(mtdadaOrProjectID)
-	if id == "" {
-		return "", "", false, nil
-	}
-	if mtdada, err := s.repo.MtdadaProjectForUser(userID, id); err == nil {
-		if strings.TrimSpace(mtdada.ProjectID) == "" {
-			return "", "", false, nil
-		}
-		project, projectErr := s.repo.ProjectForUser(userID, mtdada.ProjectID)
-		if projectErr != nil {
-			return "", "", true, projectErr
-		}
-		return project.StyleProfileJSON, project.StylePresetID, true, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return "", "", false, err
-	}
-	project, err := s.repo.ProjectForUser(userID, id)
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", "", false, nil
-		}
-		return "", "", false, err
-	}
-	return project.StyleProfileJSON, project.StylePresetID, true, nil
-}
-
-func equivalentStyleProfileJSON(left string, right string) (bool, error) {
-	var leftValue interface{}
-	if err := json.Unmarshal([]byte(left), &leftValue); err != nil {
-		return false, err
-	}
-	var rightValue interface{}
-	if err := json.Unmarshal([]byte(right), &rightValue); err != nil {
-		return false, err
-	}
-	leftCanonical, err := json.Marshal(leftValue)
-	if err != nil {
-		return false, err
-	}
-	rightCanonical, err := json.Marshal(rightValue)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(leftCanonical, rightCanonical), nil
 }
 
 func decodeStyleExecutionPlan(value interface{}) (styleExecutionPlanDocument, error) {

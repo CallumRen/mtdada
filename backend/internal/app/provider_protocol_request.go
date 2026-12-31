@@ -119,22 +119,6 @@ func protocolRequestFromInput(input mtdadaGenerationInput) protocol.GenerationRe
 			}
 		}
 	}
-	if input.Mode == "image" && input.Config.InterfaceType == string(model.ChannelInterfaceGrokImage) {
-		options := make(map[string]any)
-		for name, value := range request.ProviderOptions[input.Config.InterfaceType] {
-			options[name] = value
-		}
-		if responseFormat := grokImageResponseFormat(input.ImageCapability); responseFormat != "" {
-			options["response_format"] = responseFormat
-		} else {
-			delete(options, "response_format")
-		}
-		if len(options) > 0 {
-			request.ProviderOptions[input.Config.InterfaceType] = options
-		} else {
-			delete(request.ProviderOptions, input.Config.InterfaceType)
-		}
-	}
 	if input.Mode == "image" && input.Config.InterfaceType == string(model.ChannelInterfaceOpenAIImage) {
 		options := make(map[string]any)
 		for name, value := range request.ProviderOptions[input.Config.InterfaceType] {

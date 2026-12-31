@@ -27,7 +27,6 @@ type mtdadaGenerationInput struct {
 	TextHistory      []providerTextMessage  `json:"textHistory"`
 	Mask             *providerMedia         `json:"mask"`
 	Metadata         map[string]interface{} `json:"metadata"`
-	AgentRequests    *agentToolRequests     `json:"agentRequests"`
 	TextOptions      mtdadaTextOptions      `json:"textOptions"`
 	ImageCapability  *ImageCapabilityConfig `json:"-"`
 	StreamText       bool                   `json:"-"` // 分镜请求使用上游 SSE 保活；最终结构仍在流结束后统一校验。
@@ -46,25 +45,13 @@ type mtdadaTextOptions struct {
 	Stream *bool `json:"stream"`
 	// ThinkingLevel 是请求的思考档位（off/minimal/low/medium/high/max）或意图（auto/deep）；
 	// 空值等同 auto。实际档位按模型能力归一，见 resolveThinkingLevel。
-	ThinkingLevel string `json:"thinkingLevel,omitempty"`
-	// MaxOutputTokens 是本次调用的输出上限（思考 + 正文 + 工具参数）。
-	// 画布 Agent 的每一步都带上限：不设时上游按"剩余上下文"放行，思考模型可以把单步
-	// 拖到几分钟（实测 output_tokens 正好吃满可用预算、正文与工具调用皆空）；0 表示不限制。
-	MaxOutputTokens int `json:"maxOutputTokens,omitempty"`
-}
-
-type agentToolRequests struct {
-	Canonical      *canonicalAgentRequest `json:"canonical,omitempty"`
-	Responses      map[string]interface{} `json:"responses"`
-	ChatCompletion map[string]interface{} `json:"chatCompletion"`
-	Claude         map[string]interface{} `json:"claude"`
-	Gemini         map[string]interface{} `json:"gemini"`
+	ThinkingLevel   string `json:"thinkingLevel,omitempty"`
+	MaxOutputTokens int    `json:"maxOutputTokens,omitempty"`
 }
 
 type providerTextMessage struct {
-	Role               string `json:"role"`
-	Content            string `json:"content"`
-	AgentContextSource string `json:"agentContextSource,omitempty"`
+	Role    string `json:"role"`
+	Content string `json:"content"`
 }
 
 type providerConfig struct {
@@ -104,13 +91,6 @@ type providerConfig struct {
 	AudioDialect          string                  `json:"audioDialect"`
 	SystemPrompt          string                  `json:"systemPrompt"`
 	CapabilityConfig      *ModelCapabilityConfig  `json:"capabilityConfig"`
-	WorkflowID            string                  `json:"workflowId"`
-	WebappID              string                  `json:"webappId"`
-	WorkflowJSON          map[string]interface{}  `json:"workflowJson"`
-	WorkflowFields        []WorkflowField         `json:"workflowFields"`
-	RunningHubUseWallet   bool                    `json:"runningHubUseWallet"`
-	RunningHubWalletKey   string                  `json:"runningHubWalletApiKey"`
-	RunningHubUploadKey   string                  `json:"runningHubUploadApiKey"`
 }
 
 const providerHTTPTimeout = 5 * time.Minute
@@ -143,7 +123,7 @@ type imageResponse struct {
 	Msg   string                   `json:"msg"`
 }
 
-func (s *Service) processMtdadaGenerationTask(ctx context.Context, userID string, taskProjectID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
+func (s *Service) processMtdadaGenerationTask(ctx context.Context, userID string, taskType string, fallbackPrompt string, rawInput string) (map[string]interface{}, error) {
 	var input mtdadaGenerationInput
 	if err := json.Unmarshal([]byte(rawInput), &input); err != nil {
 		return nil, fmt.Errorf("任务输入解析失败：%w", err)
@@ -188,9 +168,6 @@ func (s *Service) processMtdadaGenerationTask(ctx context.Context, userID string
 	ctx = withProtocolRegistry(ctx, config.registry)
 	ctx = s.withGenerationSnapshot(ctx, userID, input)
 	if input.Mode == "text" && input.Config.CapabilityConfig != nil && input.Config.CapabilityConfig.Text != nil {
-		// The same capability contract drives provider output limits, billing
-		// estimates and Agent context budgeting. Never silently fall back to a
-		// transport-specific fixed token count when the model declares one.
 		input.MaxOutputTokens = input.Config.CapabilityConfig.Text.MaxOutputTokens
 	}
 	var textPublisher *taskTextStreamPublisher
@@ -201,42 +178,12 @@ func (s *Service) processMtdadaGenerationTask(ctx context.Context, userID string
 	}
 	if input.Mode == "text" && strings.HasPrefix(taskType, "mtdada_text") && input.StreamText {
 		textPublisher = newTaskTextStreamPublisher(s, userID, taskExecutionID(ctx))
-		if input.AgentRequests != nil {
-			textPublisher = newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "assistant_delta")
-			reasoningPublisher := newCloudAgentStreamPublisher(s, userID, taskExecutionID(ctx), "reasoning_delta")
-			input.OnReasoningDelta = reasoningPublisher.Publish
-			defer reasoningPublisher.Close()
-		}
 		input.OnTextDelta = textPublisher.Publish
 		defer textPublisher.Close()
 	}
-	if isWorkflowProviderInterface(input.Config.InterfaceType) {
-		if err := s.RequireWorkflowPluginForInterface(input.Config.InterfaceType); err != nil {
-			return nil, err
-		}
-		if err := validateWorkflowProviderPromptLength(input); err != nil {
-			return nil, err
-		}
-		if err := validateWorkflowProviderConfig(input.Mode, input.Config); err != nil {
-			return nil, err
-		}
-		// 工作流参数由工作流字段定义校验，普通模型能力配置不能覆盖它们。
-		if resumedProviderRequestID(ctx) == "" {
-			if err := s.hydrateGenerationMedia(userID, &input, providerMediaHydrationPolicy{}); err != nil {
-				return nil, err
-			}
-		}
-		return s.runWorkflowProviderTask(ctx, input)
-	}
 	if input.Mode == "image" && input.Metadata != nil {
-		if err := s.applyGenerationStyleProfile(userID, taskProjectID, &input); err != nil {
+		if err := applyGenerationStyleProfile(&input); err != nil {
 			return nil, err
-		}
-	}
-	if input.Config.APIFormat == "gemini" && input.Config.InterfaceType != string(model.ChannelInterfaceGeminiVeo) && input.Config.InterfaceType != string(model.ChannelInterfaceGeminiImage) {
-		_, hasDeclarativeAgent := agentProtocolAdapterForContext(ctx, input.Config.InterfaceType)
-		if input.AgentRequests == nil || !hasDeclarativeAgent {
-			return nil, errors.New("后端任务队列暂不支持该 Gemini 调用格式，请选择已安装的 Gemini 协议插件")
 		}
 	}
 	if strings.TrimSpace(input.Config.BaseURL) == "" || strings.TrimSpace(input.Config.APIKey) == "" || strings.TrimSpace(input.Config.Model) == "" {
@@ -247,12 +194,6 @@ func (s *Service) processMtdadaGenerationTask(ctx context.Context, userID string
 	}
 	if adapter, ok := protocolAdapterForContext(ctx, input.Config.InterfaceType); ok && protocolAuthUsesSecretKey(adapter.Metadata().Auth) && strings.TrimSpace(input.Config.SecretKey) == "" {
 		return nil, fmt.Errorf("%s 协议缺少 Secret Key，请在渠道中配置后重试", adapter.Metadata().Name)
-	}
-	if input.Config.ChannelID == "" && (input.Mode == "image" || input.Mode == "video") {
-		input.Config.CapabilityConfig, err = customMediaCapability(input.Mode, input.Config, config.registry)
-		if err != nil {
-			return nil, err
-		}
 	}
 	switch input.Mode {
 	case "image":
@@ -295,23 +236,7 @@ func (s *Service) processMtdadaGenerationTask(ctx context.Context, userID string
 		}
 		return result, taskErr
 	case "text":
-		if input.AgentRequests != nil {
-			input, err = resolveAgentResourcePlaceholders(input, true)
-			if err != nil {
-				return nil, err
-			}
-			return runAgentToolTask(ctx, input)
-		}
-		var result map[string]interface{}
-		var taskErr error
-		if draft, ok := ecommercePlanningBatchable(input); ok {
-			result, taskErr = runEcommercePlanningBatches(ctx, input, draft)
-		} else {
-			result, taskErr = runTextTask(ctx, input)
-		}
-		if taskErr == nil {
-			taskErr = s.validateEcommerceWorkbenchResult(userID, input, result)
-		}
+		result, taskErr := runTextTask(ctx, input)
 		if taskErr == nil && promptTemplateOperation != "" {
 			taskErr = validatePromptTemplateResult(promptTemplateOperation, result)
 		}
@@ -337,7 +262,7 @@ type providerMediaHydrationPolicy struct {
 func providerMediaHydrationPolicyFor(ctx context.Context, input mtdadaGenerationInput) providerMediaHydrationPolicy {
 	policy := providerMediaHydrationPolicy{preferURL: providerPrefersMediaURLs(input.Config.InterfaceType, input)}
 	switch strings.TrimSpace(input.Config.InterfaceType) {
-	case string(model.ChannelInterfaceNewAPIVideo), string(model.ChannelInterfaceNewAPIChannel1), string(model.ChannelInterfaceNewAPIChannel2), string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkSeedance25), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo), string(model.ChannelInterfaceMiniMaxVideo):
+	case string(model.ChannelInterfaceNewAPIVideo), string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkSeedance25), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo), string(model.ChannelInterfaceMiniMaxVideo):
 		policy.requireURL = true
 		policy.preferURL = true
 	}
@@ -360,16 +285,13 @@ func providerPrefersMediaURLs(interfaceType string, input mtdadaGenerationInput)
 		return false
 	}
 	switch strings.TrimSpace(interfaceType) {
-	case string(model.ChannelInterfaceChatCompletion), string(model.ChannelInterfaceOpenAIResponse), string(model.ChannelInterfaceClaudeAPI),
-		string(model.ChannelInterfaceGrokImage), string(model.ChannelInterfaceVolcengineArkImage), string(model.ChannelInterfaceVolcengineArkAgentPlanImage),
-		string(model.ChannelInterfaceXAIVideo), string(model.ChannelInterfaceNovitaVideo),
+	case string(model.ChannelInterfaceChatCompletion), string(model.ChannelInterfaceOpenAIResponse), string(model.ChannelInterfaceVolcengineArkImage), string(model.ChannelInterfaceVolcengineArkAgentPlanImage),
 		string(model.ChannelInterfaceMiniMaxVideo), string(model.ChannelInterfaceNewAPIVideo),
-		string(model.ChannelInterfaceNewAPIChannel1), string(model.ChannelInterfaceNewAPIChannel2),
 		string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkSeedance25), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo),
 		string(model.ChannelInterfaceDoubaoStreamingTTS):
 		return true
 	}
-	if isGrokVideoConfig(input.Config) || isSeedanceVideoConfig(input.Config) || isArkPlanVideoConfig(input.Config) {
+	if isSeedanceVideoConfig(input.Config) || isArkPlanVideoConfig(input.Config) {
 		return true
 	}
 	return false
@@ -377,20 +299,12 @@ func providerPrefersMediaURLs(interfaceType string, input mtdadaGenerationInput)
 
 func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task) (providerConfig, error) {
 	config.registry = s.protocolRegistry()
-	if isRunningHubInterface(config.InterfaceType) && strings.TrimSpace(config.BaseURL) == "" {
-		config.BaseURL = "https://www.runninghub.cn"
-	}
 	channelID := strings.TrimSpace(config.ChannelID)
 	if channelID == "" {
 		channelID = systemChannelIDFromBaseURL(config.BaseURL)
 	}
 	if channelID == "" {
-		if _, err := ValidateOutboundURL(config.BaseURL); err != nil {
-			return providerConfig{}, err
-		}
-		headers, err := NormalizeOutboundHeaders(config.Headers)
-		config.Headers = headers
-		return config, err
+		return providerConfig{}, InvalidModelSelection("请选择系统渠道模型")
 	}
 	channel, err := s.SystemChannel(channelID)
 	if err != nil {
@@ -497,10 +411,6 @@ func (s *Service) resolveProviderConfig(config providerConfig, task *model.Task)
 // 同一系统渠道可以挂载不同协议的模型，因此渠道级 APIFormat 只能作为协议缺失时的兼容值。
 func channelAPIFormatForProtocol(channelDefault string, protocol model.ChannelInterfaceType) string {
 	switch protocol {
-	case model.ChannelInterfaceGeminiVeo, model.ChannelInterfaceGeminiImage:
-		return "gemini"
-	case model.ChannelInterfaceClaudeAPI:
-		return "claude"
 	case "":
 		return strings.TrimSpace(channelDefault)
 	default:

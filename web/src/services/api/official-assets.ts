@@ -8,7 +8,6 @@
 //   GET  /official-assets                        用户列表（只看已发布）
 //   GET  /official-assets/:id                   用户详情
 //   POST /official-assets/:id/import            导入个人库（路径 A）
-//   POST /official-assets/:id/import-to-project 导入当前项目（路径 A）
 //   GET  /official-assets/:id/reference         直接引用载荷（路径 B，读取端）
 //   POST /admin/official-assets                 管理员新建（默认 draft）
 //   GET  /admin/official-assets                 管理员全状态列表
@@ -196,11 +195,6 @@ export async function fetchOfficialAsset(id: string, signal?: AbortSignal) {
 /** 路径 A：导入个人素材库。重复导入返回已存在资产（alreadyImported=true），不新建。 */
 export async function importOfficialAssetToLibrary(id: string) {
     return http.post<OfficialAssetImportResult>(`/official-assets/${encodeURIComponent(id)}/import`, {});
-}
-
-/** 路径 A：导入当前项目。重复导入同一项目返回已存在资产，不重复建链接。 */
-export async function importOfficialAssetToProject(id: string, projectId: string) {
-    return http.post<OfficialAssetImportResult>(`/official-assets/${encodeURIComponent(id)}/import-to-project`, { projectId });
 }
 
 /** 路径 B 读取端：只返回引用载荷，不建资产记录。画布是否接受该载荷待 Mac 核对。 */

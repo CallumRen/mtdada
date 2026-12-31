@@ -64,78 +64,16 @@
     font-weight: 600;
 }
 
-.workspace-account-card-meta,
-.workspace-account-card-wallet-label {
+.workspace-account-card-meta {
     color: var(--user-ink-muted);
     font-size: var(--fs-caption);
 }
 
-.workspace-account-card-wallet {
-    display: grid;
-    gap: var(--space-2);
-    padding: var(--space-3) var(--space-2);
-    border-bottom: 1px solid var(--user-border);
-}
-
-.workspace-account-card-wallet-label {
-    padding-inline: var(--space-2);
-    font-weight: 500;
-}
-
-.workspace-account-card-wallet > button {
-    display: flex;
-    width: 100%;
-    min-width: 0;
-    align-items: center;
-    gap: var(--space-3);
-    padding: var(--space-2);
-    border: 1px solid var(--user-border-strong);
-    border-radius: var(--r-md);
-    color: var(--user-ink);
-    text-align: start;
-    transition:
-        background var(--user-motion),
-        border-color var(--user-motion);
-}
-
-.workspace-account-card-wallet > button:not(:disabled):hover {
-    border-color: var(--user-ink-muted);
-    background: var(--user-surface-muted);
-}
-
-.workspace-account-card-wallet-icon {
-    display: grid;
-    width: var(--space-8);
-    height: var(--space-8);
-    flex-shrink: 0;
-    place-items: center;
-    border-radius: var(--r-md);
-    background: var(--user-ink);
-    color: var(--user-surface-raised);
-}
-
-.workspace-account-card-balance {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-}
-
-.workspace-account-card-wallet svg,
 .workspace-account-card-actions svg {
     width: var(--user-icon-size);
     height: var(--user-icon-size);
     flex-shrink: 0;
     stroke-width: var(--user-button-icon-stroke);
-}
-
-.workspace-account-card-wallet > button > svg {
-    margin-inline-start: auto;
-    color: var(--user-ink-muted);
-}
-
-.workspace-account-card-wallet > .workspace-topbar-account-space-credits {
-    min-height: 44px;
-    font-size: var(--fs-label);
 }
 
 .workspace-account-card-actions {
@@ -204,7 +142,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .workspace-account-card-wallet > button,
     .workspace-account-card-actions > :is(a, button) {
         transition: none;
     }

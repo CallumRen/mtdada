@@ -1,5 +1,3 @@
-// 普通文本任务的流式解析与增量推送（文本节点、提示词优化等非 Agent 场景）。
-
 package app
 
 import (
@@ -16,7 +14,7 @@ func requestTextProvider(ctx context.Context, config providerConfig, path string
 	if err := postJSON(ctx, config, path, body, &payload); err != nil {
 		return providerTextResult{}, err
 	}
-	parsed, err := parseAgentToolPayload(payload, protocol)
+	parsed, err := parseTextPayload(payload, protocol)
 	if err != nil {
 		return providerTextResult{}, err
 	}
@@ -33,8 +31,8 @@ func postStreamingText(ctx context.Context, config providerConfig, path string, 
 }
 
 func postStreamingTextResult(ctx context.Context, config providerConfig, path string, body map[string]interface{}, protocol string, onDelta func(string)) (providerTextResult, error) {
-	// 文本创作与 Agent 共用同一套 SSE 解析，确保正文、推理摘要和供应商错误语义一致。
-	parsed, err := postStreamingAgent(ctx, config, path, body, protocol, onDelta)
+
+	parsed, err := postTextStream(ctx, config, path, body, protocol, onDelta)
 	if err != nil {
 		return providerTextResult{}, err
 	}
@@ -46,17 +44,6 @@ func postStreamingTextResult(ctx context.Context, config providerConfig, path st
 }
 
 func extractTextPayload(payload map[string]interface{}, protocol string) string {
-	if protocol == "claude-api" {
-		content, _ := payload["content"].([]interface{})
-		var result strings.Builder
-		for _, item := range content {
-			record, _ := item.(map[string]interface{})
-			if stringField(record, "type") == "text" {
-				result.WriteString(stringField(record, "text"))
-			}
-		}
-		return result.String()
-	}
 	if protocol == "responses" {
 		text := stringField(payload, "output_text")
 		if text == "" {

@@ -77,8 +77,7 @@ export function createSiteTrafficCollector(browser: Window, send: typeof collect
             auth &&
             ((page === "tools_image" && !auth.features.imageWorkbenchEnabled) ||
                 (page === "tools_video" && !auth.features.videoWorkbenchEnabled) ||
-                (page === "history" && !auth.features.taskCenterEnabled) ||
-                (page === "drama" && !auth.features.shortDramaEnabled))
+                (page === "history" && !auth.features.taskCenterEnabled))
         )
             return null;
         return page ? { pathname, page } : null;

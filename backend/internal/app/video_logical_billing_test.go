@@ -47,7 +47,7 @@ func TestUnifiedVideoQuoteAndTaskUseResolvedProviderGeneration(t *testing.T) {
 	if routed.PriceTier != nil || input["config"].(map[string]any)["providerModelKey"] != upstream {
 		t.Fatalf("unified route did not preserve its provider model: %#v", input)
 	}
-	order, err := svc.taskBillingOrder("quote-user", &model.Task{
+	order, err := svc.quoteTestTask("quote-user", &model.Task{
 		ID: "aliased-video-task", Type: "mtdada_video", LogicalModelID: logical.ID,
 		LogicalModelRevisionID: revision.ID, RouteID: route.ID, ChannelModelID: channelModel.ID,
 	}, input)

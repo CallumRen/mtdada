@@ -1,8 +1,8 @@
 import type { MtdadaResourceReference } from "@/lib/mtdada/mtdada-resource-references";
 import { generationInputMentionLabel, type NodeGenerationInput } from "./mtdada-node-generation";
 
-export function composerReferences(inputs: NodeGenerationInput[], skills: MtdadaResourceReference[]): MtdadaResourceReference[] {
-    const media = inputs.map((input): MtdadaResourceReference => {
+export function composerReferences(inputs: NodeGenerationInput[]): MtdadaResourceReference[] {
+    return inputs.map((input): MtdadaResourceReference => {
         const label = generationInputMentionLabel(input, inputs);
         return {
             id: `composer:${input.nodeId}`,
@@ -16,7 +16,6 @@ export function composerReferences(inputs: NodeGenerationInput[], skills: Mtdada
             previewUrl: input.sourceKind === "drawing" ? undefined : input.image?.dataUrl || input.previewUrl,
         };
     });
-    return [...skills.map((skill) => ({ ...skill, active: true, mentionToken: `@${skill.label}` })), ...media];
 }
 
 export function insertComposerPreset(value: string, start: number, end: number, prompt: string): { text: string; caret: number } {

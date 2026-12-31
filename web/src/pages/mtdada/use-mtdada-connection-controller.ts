@@ -19,11 +19,9 @@ import { mtdadaImageNodeDimensions } from "@/lib/mtdada/mtdada-reference-image-s
 import { imageNodeSizeFromRatio } from "@/lib/mtdada/mtdada-node-size";
 import { createMtdadaDrawingFromImage } from "@/lib/mtdada/mtdada-drawing-storage";
 import { isDrawingEngineAvailable, type MtdadaDrawingEngine } from "@/lib/mtdada/mtdada-drawing-engine";
-import { normalizeRunningHubCapability, type AiConfig } from "@/stores/use-config-store";
+import { type AiConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { MtdadaNodeType, type MtdadaConnection, type MtdadaNodeData, type MtdadaNodeMetadata, type ConnectionHandle, type ContextMenuState, type Position, type ViewportTransform } from "@/types/mtdada";
-import { workflowProviderPluginEnabled } from "@/lib/plugins/builtin/workflows";
-import { usePluginStore } from "@/stores/use-plugin-store";
 
 type UseMtdadaConnectionControllerOptions = {
     projectId: string;
@@ -66,13 +64,6 @@ const CONNECTION_SNAP_RADIUS = 56;
 const BATCH_PRESS_GUARD_MS = 500;
 const NODE_STATUS_IDLE = "idle" as const;
 
-function selectRunningHubWorkflow(config: AiConfig) {
-    const capability = normalizeRunningHubCapability(config.runningHub.capability);
-    return config.runningHub.workflows.find((item) => item.workflowId.trim() === config.runningHub.workflowId.trim()
-        && (item.kind === "app" ? "app" : "workflow") === config.runningHub.selectedKind)
-        || config.runningHub.workflows.find((item) => normalizeRunningHubCapability(item.capability, capability) === capability)
-        || config.runningHub.workflows[0];
-}
 
 export function useMtdadaConnectionController({
     projectId,
@@ -98,7 +89,6 @@ export function useMtdadaConnectionController({
 }: UseMtdadaConnectionControllerOptions) {
     const { message } = App.useApp();
     const tldrawLicenseKey = useUserStore((state) => state.drawingEngine.tldrawLicenseKey);
-    const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
     const [connectingParams, setConnectingParams] = useState<ConnectionHandle | null>(null);
     const [connectionTargetNodeId, setConnectionTargetNodeId] = useState<string | null>(null);
     const [connectionApproach, setConnectionApproach] = useState<MtdadaConnectionApproach>(null);
@@ -261,7 +251,7 @@ export function useMtdadaConnectionController({
         setContextMenu(null);
     }, [config, connectionsRef, message, nodesRef, onBatchCellConnect, setConnections, setContextMenu, setNodes]);
 
-    const createConnectedNode = useCallback(async (type: MtdadaNodeType.Image | MtdadaNodeType.Text | MtdadaNodeType.Script | MtdadaNodeType.BatchTable | MtdadaNodeType.Video | MtdadaNodeType.Audio | MtdadaNodeType.Drawing | MtdadaNodeType.Config | MtdadaNodeType.MediaConversion, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
+    const createConnectedNode = useCallback(async (type: MtdadaNodeType.Image | MtdadaNodeType.Text | MtdadaNodeType.Script | MtdadaNodeType.BatchTable | MtdadaNodeType.Video | MtdadaNodeType.Audio | MtdadaNodeType.Drawing | MtdadaNodeType.Config | MtdadaNodeType.MediaConversion, pending: PendingConnectionCreate) => {
         const nodeType = type;
         if (nodeType === MtdadaNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
             message.error(translate("mtdadaPage.connection.tldrawLicenseMissing"));
@@ -286,26 +276,10 @@ export function useMtdadaConnectionController({
         const scriptPrompt = nodeType === MtdadaNodeType.Script
             ? batchSourceNodeIds.length ? batchScriptPrompt : sourceNode?.type === MtdadaNodeType.Text ? (sourceNode.metadata?.content || sourceNode.metadata?.prompt || "").trim() : ""
             : "";
-        const selectedWorkflowProvider = nodeType === MtdadaNodeType.Config
-            ? workflowProvider || (workflowProviderPluginEnabled(runtimeStatuses, "runninghub") ? "runninghub" : undefined)
-            : undefined;
-        if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
-            message.error(translate("mtdadaPage.connection.runningHubDisabled"));
-            closeConnectionCreateMenu();
-            setConnecting(null);
-            return;
-        }
-        const runningHubWorkflow = selectedWorkflowProvider === "runninghub" ? selectRunningHubWorkflow(config) : undefined;
-        const workflowCapability = normalizeRunningHubCapability(runningHubWorkflow?.capability, normalizeRunningHubCapability(config.runningHub.capability));
         const metadata: MtdadaNodeMetadata | undefined = nodeType === MtdadaNodeType.Config
             ? {
-                generationMode: selectedWorkflowProvider ? workflowCapability === "video" ? "video" as const : workflowCapability === "audio" ? "audio" as const : "image" as const : "image" as const,
-                workflowProvider: selectedWorkflowProvider || "model",
+                generationMode: "image",
                 status: NODE_STATUS_IDLE,
-                ...(selectedWorkflowProvider === "runninghub" ? {
-                    workflowTitle: translate("mtdadaPage.connection.runningHubWorkflow"),
-                    ...(runningHubWorkflow ? { runningHubWorkflowId: runningHubWorkflow.workflowId, runningHubWorkflowKind: runningHubWorkflow.kind === "app" ? "app" as const : "workflow" as const } : {}),
-                } : {})
               }
             : nodeType === MtdadaNodeType.Drawing
             ? { drawingEngine: defaultDrawingEngine }
@@ -343,7 +317,6 @@ export function useMtdadaConnectionController({
             const model = input ? audioModelForConnectionInput(config, input) : audioModelForConnectionInput(config, { textCount: 0, imageCount: 0, videoCount: 0, audioCount: 0, characterCount: 0 });
             if (model) newNode.metadata = { ...newNode.metadata, model, generationMode: "audio" };
         }
-        if (nodeType === MtdadaNodeType.Config && selectedWorkflowProvider) newNode.title = translate("mtdadaPage.connection.runningHubWorkflow");
         if (storyboardRow) newNode.title = translate("mtdadaPage.storyboard.shotVideoTitle", { shot: storyboardRow.shotNumber });
         if (batchSourceNodeIds.length && nodeType === MtdadaNodeType.Drawing) {
             message.error(translate("mtdadaPage.connection.batchNoDrawing"));
@@ -441,13 +414,10 @@ export function useMtdadaConnectionController({
         else if (nodeType !== MtdadaNodeType.Text && nodeType !== MtdadaNodeType.BatchTable && nodeType !== MtdadaNodeType.Audio && nodeType !== MtdadaNodeType.MediaConversion) setDialogNodeId(newNode.id);
         closeConnectionCreateMenu();
         setConnecting(null);
-    }, [closeConnectionCreateMenu, config, connectionsRef, defaultDrawingEngine, message, nodesRef, projectId, runtimeStatuses, setConnecting, setConnections, setDialogNodeId, setDrawingNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, tldrawLicenseKey]);
+    }, [closeConnectionCreateMenu, config, connectionsRef, defaultDrawingEngine, message, nodesRef, projectId, setConnecting, setConnections, setDialogNodeId, setDrawingNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, tldrawLicenseKey]);
 
-    const getConnectionCreateDisabledReason = useCallback((type: MtdadaNodeType.Image | MtdadaNodeType.Text | MtdadaNodeType.Script | MtdadaNodeType.BatchTable | MtdadaNodeType.Video | MtdadaNodeType.Audio | MtdadaNodeType.Drawing | MtdadaNodeType.Config | MtdadaNodeType.MediaConversion, pending: PendingConnectionCreate, workflowProvider?: "runninghub") => {
+    const getConnectionCreateDisabledReason = useCallback((type: MtdadaNodeType.Image | MtdadaNodeType.Text | MtdadaNodeType.Script | MtdadaNodeType.BatchTable | MtdadaNodeType.Video | MtdadaNodeType.Audio | MtdadaNodeType.Drawing | MtdadaNodeType.Config | MtdadaNodeType.MediaConversion, pending: PendingConnectionCreate) => {
         const nodeType = type;
-        if (nodeType === MtdadaNodeType.Config) {
-            if (workflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, workflowProvider)) return translate("mtdadaPage.connection.runningHubDisabled");
-        }
         if (pending.batchSourceNodeIds?.length) {
             if (nodeType === MtdadaNodeType.Drawing || nodeType === MtdadaNodeType.Config) return translate("mtdadaPage.connection.batchTypeUnsupported");
             const pendingNode: MtdadaNodeData = { id: "__pending-connection-node__", type: nodeType, title: "", position: pending.position, width: getNodeSpec(nodeType).width, height: getNodeSpec(nodeType).height };
@@ -465,7 +435,7 @@ export function useMtdadaConnectionController({
         const pendingNode: MtdadaNodeData = pendingAudioModel ? { ...basePendingNode, metadata: { model: pendingAudioModel, generationMode: "audio" } } : basePendingNode;
         const pendingNodes = [...nodesRef.current, pendingNode];
         return mtdadaConnectionError(config, pendingNodes, connectionsRef.current, connection);
-    }, [config, connectionsRef, nodesRef, runtimeStatuses]);
+    }, [config, connectionsRef, nodesRef]);
 
     const getConnectionDropTarget = useCallback((clientX: number, clientY: number, current: ConnectionHandle): ConnectionDropTarget => {
         const cell = batchCellAtPoint(clientX, clientY);

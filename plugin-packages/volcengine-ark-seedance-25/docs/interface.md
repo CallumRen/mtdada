@@ -20,8 +20,6 @@
 
 ## 统一字段映射
 
-短剧只带上一段尾帧时使用首帧模式和 `adaptive` 画幅。同时带人物或场景图时使用全模态参考，上一段尾帧是第一张普通参考图。
-
 | 统一字段 | 类型 | 必填 | 官方字段 | 说明 |
 | --- | --- | --- | --- | --- |
 | `model` | string | 是 | `model` | Seedance 2.5 模型 ID 或 Endpoint ID。 |
@@ -124,7 +122,7 @@ Draft 创建必须使用 `draft=true` 与 `resolution=480p`。正式升级请求
   "apiVersion": "mtdada.plugin/v2",
   "id": "volcengine-ark-seedance-25",
   "name": "火山方舟 Seedance 2.5 官方视频生成",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "author": "Volcengine / 马蹄哒哒",
   "description": "火山方舟官方 /api/v3 视频生成接口，支持 Seedance 2.5 的文本、图片、视频和音频全模态输入。",
   "permissions": [
@@ -147,8 +145,7 @@ Draft 创建必须使用 `draft=true` 与 `resolution=480p`。正式升级请求
         "id": "volcengine-ark-seedance-25",
         "videoReferences": {
           "layout": "content",
-          "token": "参考图{n}",
-          "dramaTailFrame": "reference-image"
+          "token": "参考图{n}"
         },
         "label": "火山方舟 Seedance 2.5 官方视频生成",
         "capabilities": [

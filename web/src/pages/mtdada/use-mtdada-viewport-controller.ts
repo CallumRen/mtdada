@@ -6,27 +6,7 @@ import { applyMtdadaLiveViewport, setMtdadaGestureActive } from "@/lib/mtdada/mt
 import { getMtdadaNodesBounds, viewportAtScale, viewportForBounds, type MtdadaViewportSize } from "@/lib/mtdada/mtdada-viewport";
 import { MtdadaNodeType, type MtdadaNodeData, type ContextMenuState, type Position, type ViewportTransform } from "@/types/mtdada";
 import { useMtdadaViewportTransition } from "./use-mtdada-viewport-transition";
-import { unobscuredMtdadaArea, viewportForAgentNodes } from "@/lib/mtdada/mtdada-viewport";
-import { agentFocusDuration, mtdadaNodesVisibleInArea, interpolateCameraViewport, type AgentMtdadaFocus } from "@/lib/mtdada/agent-mtdada-focus";
-
-/** 同一批 Agent 增量的合并窗口。 */
-const AGENT_FOCUS_COALESCE_MS = 160;
-/** 用户最近一次平移/缩放后的静默期，期间只轻闪不移动镜头。 */
-const AGENT_FOCUS_USER_IDLE_MS = 2500;
-const AGENT_FOCUS_PULSE_MS = 1400;
-const AGENT_FOCUS_PULSE_LIMIT = 12;
-
-// 用户正在画布里的输入框、富文本或节点提示词里打字时，移动镜头会把光标所在面板挪走。
-function agentFocusEditingInside(container: HTMLElement) {
-    const active = container.ownerDocument.activeElement;
-    if (!(active instanceof HTMLElement) || !container.contains(active)) return false;
-    return active.isContentEditable || active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement;
-}
-
 type UseMtdadaViewportControllerOptions = {
-    agentFocus: AgentMtdadaFocus | null;
-    /** false 时 Agent 改动只轻闪节点，不移动镜头（HUD 上的"镜头跟随 Agent"开关）。 */
-    agentFollowCamera?: boolean;
     containerRef: { current: HTMLDivElement | null };
     size: MtdadaViewportSize;
     viewportRef: { current: ViewportTransform };
@@ -40,8 +20,6 @@ type UseMtdadaViewportControllerOptions = {
 };
 
 export function useMtdadaViewportController({
-    agentFocus,
-    agentFollowCamera = true,
     containerRef,
     size,
     viewportRef,
@@ -86,107 +64,6 @@ export function useMtdadaViewportController({
     );
 
     const { cancelViewportTransition, transitionViewportTo } = useMtdadaViewportTransition(viewportRef, previewViewport, commitViewport);
-
-    // Agent 镜头跟随：Agent 新建或操作节点后，平滑飞到这些节点并轻闪提示。
-    // 同一批 SSE 增量会连续到达，先短暂合并再移动一次；用户刚操作过视口或正在拖拽/输入时不抢镜头。
-    const lastUserViewportInputRef = useRef(0);
-    const handledAgentFocusRef = useRef<AgentMtdadaFocus | null>(null);
-    const pendingAgentFocusRef = useRef<{ nodeIds: Set<string>; created: boolean } | null>(null);
-    const agentFollowCameraRef = useRef(agentFollowCamera);
-    agentFollowCameraRef.current = agentFollowCamera;
-    const agentFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const pulseTimersRef = useRef(new Map<HTMLElement, ReturnType<typeof setTimeout>>());
-
-    const pulseAgentNodes = useCallback(
-        (nodes: MtdadaNodeData[]) => {
-            const container = containerRef.current;
-            if (!container) return;
-            for (const node of nodes.slice(0, AGENT_FOCUS_PULSE_LIMIT)) {
-                const element = container.querySelector<HTMLElement>(`[data-node-id="${CSS.escape(node.id)}"]`);
-                if (!element) continue;
-                const previous = pulseTimersRef.current.get(element);
-                if (previous) clearTimeout(previous);
-                // 先移除再强制回流，连续操作同一节点时动画能重新播放。
-                delete element.dataset.agentFocusPulse;
-                void element.offsetWidth;
-                element.dataset.agentFocusPulse = "true";
-                pulseTimersRef.current.set(
-                    element,
-                    setTimeout(() => {
-                        delete element.dataset.agentFocusPulse;
-                        pulseTimersRef.current.delete(element);
-                    }, AGENT_FOCUS_PULSE_MS),
-                );
-            }
-        },
-        [containerRef],
-    );
-
-    const runAgentFocusRef = useRef<() => void>(() => {});
-    runAgentFocusRef.current = () => {
-        agentFocusTimerRef.current = null;
-        const pending = pendingAgentFocusRef.current;
-        pendingAgentFocusRef.current = null;
-        const container = containerRef.current;
-        if (!pending || !container || size.width <= 0 || size.height <= 0) return;
-        const nodes = nodesRef.current;
-        const targets = nodes.filter((node) => pending.nodeIds.has(node.id) && !isHiddenBatchChild(node, nodes) && !isNodeHiddenByCollapsedFrame(node, nodes));
-        if (!targets.length) return;
-        const userBusy = container.dataset.mtdadaNodeDragging === "true" || performance.now() - lastUserViewportInputRef.current < AGENT_FOCUS_USER_IDLE_MS || agentFocusEditingInside(container);
-        if (userBusy || !agentFollowCameraRef.current) {
-            pulseAgentNodes(targets);
-            return;
-        }
-        const rect = container.getBoundingClientRect();
-        const panel = container.ownerDocument.querySelector(".mtdada-agent-panel")?.getBoundingClientRect();
-        const area = unobscuredMtdadaArea(size, panel ? { left: panel.left - rect.left, top: panel.top - rect.top, right: panel.right - rect.left, bottom: panel.bottom - rect.top } : undefined);
-        const current = viewportRef.current;
-        // 仅更新的节点已在视野内时只轻闪，不移动镜头。
-        if (!pending.created && mtdadaNodesVisibleInArea(targets, current, area)) {
-            pulseAgentNodes(targets);
-            return;
-        }
-        const target = viewportForAgentNodes(targets, current, area);
-        if (!target) return;
-        if (pending.created) {
-            setSelectedNodeIds(new Set(targets.map((node) => node.id)));
-            setSelectedConnectionId(null);
-            setContextMenu(null);
-            setDialogNodeId(null);
-        }
-        const anchor = { x: (area.left + area.right) / 2, y: (area.top + area.bottom) / 2 };
-        transitionViewportTo(target, {
-            duration: agentFocusDuration(current, target, size),
-            interpolate: (from, to, progress) => interpolateCameraViewport(from, to, progress, anchor, size),
-            onComplete: () => pulseAgentNodes(targets),
-        });
-    };
-
-    useEffect(() => {
-        if (!agentFocus || handledAgentFocusRef.current === agentFocus) return;
-        handledAgentFocusRef.current = agentFocus;
-        const pending = pendingAgentFocusRef.current;
-        // 合并窗口内新建优先：已有新建批次时，后续纯更新不再扩大取景范围。
-        if (!pending || (agentFocus.created && !pending.created)) {
-            pendingAgentFocusRef.current = { nodeIds: new Set(agentFocus.nodes.map((node) => node.id)), created: agentFocus.created };
-        } else if (agentFocus.created || !pending.created) {
-            for (const node of agentFocus.nodes) pending.nodeIds.add(node.id);
-        }
-        if (agentFocusTimerRef.current) clearTimeout(agentFocusTimerRef.current);
-        agentFocusTimerRef.current = setTimeout(() => runAgentFocusRef.current(), AGENT_FOCUS_COALESCE_MS);
-    }, [agentFocus]);
-
-    useEffect(() => {
-        const pulseTimers = pulseTimersRef.current;
-        return () => {
-            if (agentFocusTimerRef.current) clearTimeout(agentFocusTimerRef.current);
-            for (const [element, timer] of pulseTimers) {
-                clearTimeout(timer);
-                delete element.dataset.agentFocusPulse;
-            }
-            pulseTimers.clear();
-        };
-    }, []);
 
     const screenToMtdada = useCallback(
         (clientX: number, clientY: number): Position => {
@@ -309,10 +186,8 @@ export function useMtdadaViewportController({
         transitionViewportTo(viewportAtScale(viewportRef.current, size, 1));
     }, [size, transitionViewportTo, viewportRef]);
 
-    // 这两个入口只由用户的滚轮、拖拽和小地图触发；记录时间供 Agent 镜头跟随避让。
     const handleViewportChange = useCallback(
         (next: ViewportTransform) => {
-            lastUserViewportInputRef.current = performance.now();
             cancelViewportTransition();
             commitViewport(next);
             setContextMenu(null);
@@ -322,7 +197,6 @@ export function useMtdadaViewportController({
 
     const handleViewportPreviewChange = useCallback(
         (next: ViewportTransform) => {
-            lastUserViewportInputRef.current = performance.now();
             cancelViewportTransition();
             viewportRef.current = next;
         },

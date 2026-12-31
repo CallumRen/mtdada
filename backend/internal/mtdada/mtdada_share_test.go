@@ -20,6 +20,11 @@ func TestShareOfficialResourceRequiresMtdadaReferenceAndOfficialAccess(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
+	sqlConn, connErr := db.DB()
+	if connErr != nil {
+		t.Fatal(connErr)
+	}
+	t.Cleanup(func() { _ = sqlConn.Close() })
 	if err = db.AutoMigrate(&model.MtdadaShare{}, &model.MtdadaProject{}, &model.Resource{}, &model.OfficialAsset{}); err != nil {
 		t.Fatal(err)
 	}

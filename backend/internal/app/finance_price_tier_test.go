@@ -63,7 +63,7 @@ func TestImageSpecificationQuoteAgreesWithTaskBilling(t *testing.T) {
 		if err != nil {
 			t.Fatalf("quote %s: %v", tier.ID, err)
 		}
-		order, err := svc.taskBillingOrder("user", &model.Task{ID: "task", Type: "mtdada_image", Operation: "image"}, input)
+		order, err := svc.quoteTestTask("user", &model.Task{ID: "task", Type: "mtdada_image", Operation: "image"}, input)
 		if err != nil {
 			t.Fatalf("billing %s: %v", tier.ID, err)
 		}
@@ -107,7 +107,7 @@ func TestTaskBillingOrderMatchesSystemImagePriceTierFromRequestedSpec(t *testing
 	}
 
 	svc := New(repository.New(db), t.TempDir())
-	order, err := svc.taskBillingOrder("user-1", &model.Task{ID: "task-1", Type: "mtdada_image", Operation: "image"}, map[string]any{
+	order, err := svc.quoteTestTask("user-1", &model.Task{ID: "task-1", Type: "mtdada_image", Operation: "image"}, map[string]any{
 		"mode": "image",
 		"config": map[string]any{
 			"channelId": "channel-1",
@@ -117,9 +117,9 @@ func TestTaskBillingOrderMatchesSystemImagePriceTierFromRequestedSpec(t *testing
 		},
 	})
 	if err != nil {
-		t.Fatalf("taskBillingOrder() error = %v", err)
+		t.Fatalf("quoteTestTask() error = %v", err)
 	}
 	if order == nil || order.PriceTierID != tier.ID || order.AmountMicrocredits != tier.UnitPriceMicrocredits {
-		t.Fatalf("taskBillingOrder() = %#v, want tier %s", order, tier.ID)
+		t.Fatalf("quoteTestTask() = %#v, want tier %s", order, tier.ID)
 	}
 }

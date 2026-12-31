@@ -1,18 +1,13 @@
 import { translate } from "@/i18n";
-import { useCallback, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback, type Dispatch, type SetStateAction } from "react";
 import { App } from "antd";
 
 import type { MtdadaStylePreset } from "@/components/mtdada/mtdada-style-picker-modal";
 import { createMtdadaNode } from "@/lib/mtdada/mtdada-project-domain";
 import { createStyleProfileSnapshot, serializeStyleProfile } from "@/lib/mtdada/style-profile";
-import { updateProject as updateDomainProject } from "@/services/api/projects";
 import { MtdadaNodeType, type MtdadaNodeData, type MtdadaNodeMetadata, type Position } from "@/types/mtdada";
-import { getActiveUserScope } from "@/lib/user-scope";
 
 type UseMtdadaStyleWorkflowOptions = {
-    mtdadaId: string;
-    domainProjectId?: string;
     nodesRef: { current: MtdadaNodeData[] };
     selectedNodeIdsRef: { current: Set<string> };
     getMtdadaCenter: () => Position;
@@ -23,13 +18,8 @@ type UseMtdadaStyleWorkflowOptions = {
     setStylePickerOpen: Dispatch<SetStateAction<boolean>>;
 };
 
-export function useMtdadaStyleWorkflow({ mtdadaId, domainProjectId, nodesRef, selectedNodeIdsRef, getMtdadaCenter, setNodes, setSelectedNodeIds, setSelectedConnectionId, setDialogNodeId, setStylePickerOpen }: UseMtdadaStyleWorkflowOptions) {
+export function useMtdadaStyleWorkflow({ nodesRef, selectedNodeIdsRef, getMtdadaCenter, setNodes, setSelectedNodeIds, setSelectedConnectionId, setDialogNodeId, setStylePickerOpen }: UseMtdadaStyleWorkflowOptions) {
     const { message } = App.useApp();
-    const queryClient = useQueryClient();
-    const liveContext = useRef({ mtdadaId, domainProjectId, mounted: true });
-    liveContext.current = { mtdadaId, domainProjectId, mounted: liveContext.current.mounted };
-    const applyingRef = useRef(false);
-    useEffect(() => { liveContext.current.mounted = true; return () => { liveContext.current.mounted = false; }; }, []);
 
     const applyMtdadaStyle = useCallback(
         (preset: MtdadaStylePreset, profileJson: string) => {
@@ -68,34 +58,16 @@ export function useMtdadaStyleWorkflow({ mtdadaId, domainProjectId, nodesRef, se
         [getMtdadaCenter, message, nodesRef, selectedNodeIdsRef, setDialogNodeId, setNodes, setSelectedConnectionId, setSelectedNodeIds, setStylePickerOpen],
     );
 
-    const persistStyleMutation = useMutation({
-        mutationFn: ({ preset, profileJson }: { preset: MtdadaStylePreset; profileJson: string }) => {
-            if (!domainProjectId) throw new Error(translate("mtdadaPage.style.notLinked"));
-            return updateDomainProject(domainProjectId, { stylePresetId: preset.id, styleProfileJson: profileJson });
-        },
-    });
-
-    const applyMtdadaStyleAsync = useCallback(async (preset: MtdadaStylePreset) => {
-        if (applyingRef.current) throw new Error(translate("mtdadaPage.style.saving"));
-        const scope = getActiveUserScope();
-        applyingRef.current = true;
-        try {
-            const profileJson = serializeStyleProfile(preset.profile || createStyleProfileSnapshot(preset));
-            if (domainProjectId) {
-                await persistStyleMutation.mutateAsync({ preset, profileJson });
-                void queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
-            }
-            if (!liveContext.current.mounted || liveContext.current.mtdadaId !== mtdadaId || liveContext.current.domainProjectId !== domainProjectId || getActiveUserScope() !== scope) throw new Error(translate("mtdadaPage.style.contextChanged"));
-            applyMtdadaStyle(preset, profileJson);
-        } finally { applyingRef.current = false; }
-    }, [mtdadaId, domainProjectId, persistStyleMutation.mutateAsync, queryClient, applyMtdadaStyle]);
-
     const selectMtdadaStyle = useCallback(
         (preset: MtdadaStylePreset) => {
-            void applyMtdadaStyleAsync(preset).catch((error) => message.error(error instanceof Error ? error.message : translate("mtdadaPage.style.saveFailed")));
+            try {
+                applyMtdadaStyle(preset, serializeStyleProfile(preset.profile || createStyleProfileSnapshot(preset)));
+            } catch (error) {
+                message.error(error instanceof Error ? error.message : translate("mtdadaPage.style.saveFailed"));
+            }
         },
-        [applyMtdadaStyleAsync, message],
+        [applyMtdadaStyle, message],
     );
 
-    return { selectMtdadaStyle, applyMtdadaStyleAsync, styleApplying: persistStyleMutation.isPending };
+    return { selectMtdadaStyle };
 }

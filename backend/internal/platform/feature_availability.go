@@ -15,54 +15,17 @@ import (
 const featureAvailabilitySettingKey = "feature_availability"
 
 const (
-	FeatureShortDrama            = "shortDrama"
-	FeatureTaskCenter            = "taskCenter"
-	FeatureCredits               = "credits"
-	FeatureTeams                 = "teams"
-	FeatureCustomChannels        = "customChannels"
-	FeatureFrontendModels        = "frontendModels"
-	FeaturePluginCenter          = "pluginCenter"
-	FeatureSystemPlugins         = "systemPluginsVisibleToUsers"
-	FeatureInspirationSources    = "inspirationSourcesVisible"
-	FeatureTimelineTranscription = "timelineTranscription"
-	FeatureImageWorkbench        = "imageWorkbench"
-	FeatureVideoWorkbench        = "videoWorkbench"
-	FeatureEcommerce             = "ecommerce"
-	FeatureEcommerceVideo        = "ecommerceVideo"
-	FeatureLocalBridge           = "localBridge"
-
-	HomeHallModeInspirations = "inspirations"
-	HomeHallModeDiscover     = "discover"
-	HomeHallModeBoth         = "both"
+	FeatureTaskCenter     = "taskCenter"
+	FeatureFrontendModels = "frontendModels"
+	FeatureImageWorkbench = "imageWorkbench"
+	FeatureVideoWorkbench = "videoWorkbench"
 )
 
-func IsValidHomeHallMode(mode string) bool {
-	switch strings.TrimSpace(mode) {
-	case HomeHallModeInspirations, HomeHallModeDiscover, HomeHallModeBoth:
-		return true
-	default:
-		return false
-	}
-}
-
 type FeatureAvailability struct {
-	WelcomeEnabled               bool   `json:"welcomeEnabled"`
-	ShortDramaEnabled            bool   `json:"shortDramaEnabled"`
-	TaskCenterEnabled            bool   `json:"taskCenterEnabled"`
-	CreditsEnabled               bool   `json:"creditsEnabled"`
-	TeamsEnabled                 bool   `json:"teamsEnabled"`
-	CustomChannelsEnabled        bool   `json:"customChannelsEnabled"`
-	FrontendModelsEnabled        bool   `json:"frontendModelsEnabled"`
-	PluginCenterEnabled          bool   `json:"pluginCenterEnabled"`
-	SystemPluginsVisibleToUsers  bool   `json:"systemPluginsVisibleToUsers"`
-	InspirationSourcesVisible    bool   `json:"inspirationSourcesVisible"`
-	TimelineTranscriptionEnabled bool   `json:"timelineTranscriptionEnabled"`
-	ImageWorkbenchEnabled        bool   `json:"imageWorkbenchEnabled"`
-	VideoWorkbenchEnabled        bool   `json:"videoWorkbenchEnabled"`
-	EcommerceEnabled             bool   `json:"ecommerceEnabled"`
-	EcommerceVideoEnabled        bool   `json:"ecommerceVideoEnabled"`
-	LocalBridgeEnabled           bool   `json:"localBridgeEnabled"`
-	HomeHallMode                 string `json:"homeHallMode"`
+	TaskCenterEnabled     bool `json:"taskCenterEnabled"`
+	FrontendModelsEnabled bool `json:"frontendModelsEnabled"`
+	ImageWorkbenchEnabled bool `json:"imageWorkbenchEnabled"`
+	VideoWorkbenchEnabled bool `json:"videoWorkbenchEnabled"`
 }
 
 type PublicFeatureAvailability struct {
@@ -77,18 +40,6 @@ func DefaultFeatureAvailability() FeatureAvailability {
 		ImageWorkbenchEnabled: true,
 		VideoWorkbenchEnabled: true,
 		TaskCenterEnabled:     true,
-		HomeHallMode:          HomeHallModeInspirations,
-	}
-}
-
-// 内部版仅开放实际随包交付的工作台功能。来自旧库或管理接口的其他开关也不生效。
-func internalFeatures(v FeatureAvailability) FeatureAvailability {
-	return FeatureAvailability{
-		ImageWorkbenchEnabled: v.ImageWorkbenchEnabled,
-		VideoWorkbenchEnabled: v.VideoWorkbenchEnabled,
-		TaskCenterEnabled:     v.TaskCenterEnabled,
-		FrontendModelsEnabled: v.FrontendModelsEnabled,
-		HomeHallMode:          HomeHallModeInspirations,
 	}
 }
 
@@ -115,17 +66,6 @@ func (s *Service) UpdateFeatureAvailability(actor *model.User, value FeatureAvai
 	if err != nil {
 		return nil, err
 	}
-	if strings.TrimSpace(value.HomeHallMode) == "" {
-		value.HomeHallMode = before.HomeHallMode
-		if !IsValidHomeHallMode(value.HomeHallMode) {
-			value.HomeHallMode = HomeHallModeInspirations
-		}
-	} else if !IsValidHomeHallMode(value.HomeHallMode) {
-		return nil, kernel.BadAuthRequest("首页发现板块模式无效")
-	} else {
-		value.HomeHallMode = strings.TrimSpace(value.HomeHallMode)
-	}
-	value = internalFeatures(value)
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
@@ -153,36 +93,14 @@ func (s *Service) FeatureEnabled(feature string) (bool, error) {
 
 func (value FeatureAvailability) Enabled(feature string) (bool, error) {
 	switch feature {
-	case FeatureShortDrama:
-		return value.ShortDramaEnabled, nil
 	case FeatureTaskCenter:
 		return value.TaskCenterEnabled, nil
-	case FeatureCredits:
-		return value.CreditsEnabled, nil
-	case FeatureTeams:
-		return value.TeamsEnabled, nil
-	case FeatureCustomChannels:
-		return value.CustomChannelsEnabled, nil
 	case FeatureFrontendModels:
 		return value.FrontendModelsEnabled, nil
-	case FeaturePluginCenter:
-		return value.PluginCenterEnabled, nil
-	case FeatureSystemPlugins:
-		return value.SystemPluginsVisibleToUsers, nil
-	case FeatureInspirationSources:
-		return value.InspirationSourcesVisible, nil
-	case FeatureTimelineTranscription:
-		return value.TimelineTranscriptionEnabled, nil
 	case FeatureImageWorkbench:
 		return value.ImageWorkbenchEnabled, nil
 	case FeatureVideoWorkbench:
 		return value.VideoWorkbenchEnabled, nil
-	case FeatureEcommerce:
-		return value.EcommerceEnabled, nil
-	case FeatureEcommerceVideo:
-		return value.EcommerceVideoEnabled, nil
-	case FeatureLocalBridge:
-		return value.LocalBridgeEnabled, nil
 	default:
 		return false, errors.New("未知功能开放配置")
 	}
@@ -197,40 +115,14 @@ func (s *Service) RequireFeature(feature string) error {
 		return nil
 	}
 	switch feature {
-	case FeatureShortDrama:
-		return kernel.Forbidden("短剧创作暂未开放")
 	case FeatureTaskCenter:
 		return kernel.Forbidden("任务中心暂未开放")
-	case FeatureCredits:
-		return kernel.Forbidden("积分功能暂未开放")
-	case FeatureTeams:
-		err := kernel.Forbidden("团队空间暂未开放")
-		err.Reason = "team_feature_disabled"
-		return err
-	case FeatureCustomChannels:
-		return kernel.Forbidden("自定义渠道暂未开放")
 	case FeatureFrontendModels:
 		return kernel.Forbidden("前台模型目录暂未开放")
-	case FeaturePluginCenter:
-		return kernel.Forbidden("插件中心暂未开放")
-	case FeatureSystemPlugins:
-		return kernel.Forbidden("系统插件暂未向普通用户展示")
-	case FeatureInspirationSources:
-		return kernel.Forbidden("素材来源说明暂未开放")
-	case FeatureTimelineTranscription:
-		return kernel.Forbidden("字幕转写暂未开放")
 	case FeatureImageWorkbench:
 		return kernel.Forbidden("生图暂未开放")
 	case FeatureVideoWorkbench:
 		return kernel.Forbidden("视频暂未开放")
-	case FeatureEcommerce:
-		return kernel.Forbidden("电商创作暂未开放")
-	case FeatureEcommerceVideo:
-		return kernel.Forbidden("电商视频暂未开放")
-	case FeatureLocalBridge:
-		err := kernel.Forbidden("本地连接功能暂未开放")
-		err.Reason = "bridge_feature_disabled"
-		return err
 	default:
 		return kernel.Forbidden("该功能暂未开放")
 	}
@@ -249,14 +141,11 @@ func (s *Service) readFeatureAvailability() (*model.SystemSetting, FeatureAvaila
 	if strings.TrimSpace(setting.ValueJSON) == "" || json.Unmarshal([]byte(setting.ValueJSON), &value) != nil {
 		return nil, FeatureAvailability{}, errors.New("功能开放配置格式无效")
 	}
-	if !IsValidHomeHallMode(value.HomeHallMode) {
-		value.HomeHallMode = HomeHallModeInspirations
-	}
-	return setting, internalFeatures(value), nil
+	return setting, value, nil
 }
 
 func publicFeatureAvailability(setting *model.SystemSetting, value FeatureAvailability) *PublicFeatureAvailability {
-	result := &PublicFeatureAvailability{FeatureAvailability: internalFeatures(value), Configured: setting != nil}
+	result := &PublicFeatureAvailability{FeatureAvailability: value, Configured: setting != nil}
 	if setting != nil {
 		result.UpdatedBy = setting.UpdatedBy
 		result.UpdatedAt = setting.UpdatedAt

@@ -129,7 +129,7 @@ export function ArkAdminGroupsTab({ onOpenReviews }: { onOpenReviews: () => void
                             key: "delete",
                             label: "删除",
                             danger: true,
-                            confirm: { title: `删除素材组「${group.name}」？`, description: "会同时删除方舟侧的素材组和组内全部素材，用户素材库中已认证的图片会取消认证并恢复原分类。已支付的建组费用不退还。", okText: "删除素材组" },
+                            confirm: { title: `删除素材组「${group.name}」？`, description: "会同时删除方舟侧的素材组和组内全部素材，用户素材库中已认证的图片会取消认证并恢复原分类。", okText: "删除素材组" },
                             onClick: async () => {
                                 try {
                                     await deleteAdminArkGroup(group.id);

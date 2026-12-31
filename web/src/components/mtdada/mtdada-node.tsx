@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import { agentNodeEntranceDelay } from "@/lib/mtdada/agent-mtdada-entrance";
 import {
     AlertCircle,
     BookOpenCheck,
@@ -44,7 +43,6 @@ import { resourceStorageLabel, resourceStorageLocation, resourceStorageTitle } f
 import { useActiveTheme } from "@/stores/mtdada/use-mtdada-theme-store";
 import { MtdadaNodeType, type MtdadaNodeData, type MtdadaNodeTypeId, type Position } from "@/types/mtdada";
 import type { MtdadaResourceReference } from "@/lib/mtdada/mtdada-resource-references";
-import { ART_CRITIQUE_NODE_TYPE } from "@/lib/art-critique/contracts";
 import { getNodeDefinition } from "@/lib/mtdada/node-registry";
 import type { NodeResizeCorner } from "@/lib/mtdada/node-resize-geometry";
 import { useMtdadaNodeResize } from "./use-mtdada-node-resize";
@@ -166,7 +164,7 @@ export const MtdadaNode = React.memo(function MtdadaNode({
     const [titleDraft, setTitleDraft] = useState<string | null>(null);
     const titleEditSettledRef = useRef(false);
     const isEditingTitle = titleDraft !== null;
-    const { download: downloadNode, duplicate: duplicateNode, deleteNode, openMediaVersions, dramaStaleNodeIds, refreshFromDrama } = useMtdadaNodeActions();
+    const { download: downloadNode, duplicate: duplicateNode, deleteNode, openMediaVersions } = useMtdadaNodeActions();
     const hasImageContent = data.type === MtdadaNodeType.Image && Boolean(data.metadata?.content);
     const hasVideoContent = data.type === MtdadaNodeType.Video && Boolean(data.metadata?.content);
     const hasAudioContent = data.type === MtdadaNodeType.Audio && Boolean(data.metadata?.content || data.metadata?.storageKey);
@@ -178,8 +176,7 @@ export const MtdadaNode = React.memo(function MtdadaNode({
     const isBatchRoot = data.type === MtdadaNodeType.Image && Boolean(data.metadata?.isBatchRoot) && (batchCount > 1 || Boolean(data.metadata?.imageLayerGroup));
     const isBatchChild = data.type === MtdadaNodeType.Image && Boolean(data.metadata?.batchRootId);
     const showVersionBadge = !readOnly && Boolean(openMediaVersions) && hasMediaVersionHistory(data);
-    const dramaStale = !readOnly && Boolean(dramaStaleNodeIds?.has(data.id));
-    const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
+    const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge);
     const isActive = isConnectionTarget || isSelected || isFocusRelated;
     const showConnectionRails = !isConnecting && !hideConnectionRails && (hovered || isSelected || isFocusRelated);
     const effectiveRenderLOD: MtdadaNodeRenderLOD = renderLOD === "full" || hovered || isEditingContent || isEditingTitle || mediaActive ? "full" : renderLOD;
@@ -253,8 +250,6 @@ export const MtdadaNode = React.memo(function MtdadaNode({
 
     const connectionTilt = isConnectionTarget && !disableMediaEffects && !dragOffset ? mtdadaConnectionTilt(data, connectionApproach) : undefined;
     useMtdadaConnectionTilt(nodeRef, shellRef, connectionTilt);
-    // 只在挂载时读一次：Agent 刚建的节点带着错开的延迟入场，之后的重渲染不再重放。
-    const [entranceDelay] = useState(() => agentNodeEntranceDelay(data.id));
 
     return (
         <div
@@ -265,7 +260,6 @@ export const MtdadaNode = React.memo(function MtdadaNode({
             data-popover-anchor-container
             data-node-lod={effectiveRenderLOD}
             data-thumbnail={thumbnail || undefined}
-            data-agent-enter={entranceDelay === null ? undefined : "true"}
             className={`node-element absolute flex select-none flex-col ${dragOffset ? "cursor-grabbing" : data.type === MtdadaNodeType.Drawing ? "cursor-pointer" : "cursor-default"} ${isSelected && data.type === MtdadaNodeType.Video ? "z-[var(--z-node-toolbar)]" : isSelected || isFocusRelated || isConnectionTarget ? "z-[var(--z-node-active)]" : "z-[var(--z-node)]"}`}
             style={
                 {
@@ -273,7 +267,6 @@ export const MtdadaNode = React.memo(function MtdadaNode({
                     width: data.width,
                     height: data.height,
                     contain: "layout style",
-                    ...(entranceDelay === null ? {} : { "--agent-enter-delay": `${entranceDelay}ms` }),
                 } as CSSProperties
             }
             onMouseEnter={(event) => {
@@ -450,7 +443,6 @@ export const MtdadaNode = React.memo(function MtdadaNode({
                         {isBatchChild && !data.metadata?.imageLayer && !data.metadata?.layerExtraction && !readOnly ? (
                             <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} />
                         ) : null}
-                        {dramaStale ? <DramaStaleBadge theme={theme} onRefresh={refreshFromDrama ? () => refreshFromDrama(data) : undefined} /> : null}
                         {showVersionBadge ? <MediaVersionBadge node={data} onOpen={() => openMediaVersions?.(data)} /> : null}
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
                     </div>
@@ -633,30 +625,6 @@ function MediaVersionBadge({ node, onOpen }: { node: MtdadaNodeData; onOpen: () 
             <span className="leading-none">
                 {current ? `V${current.number}` : "V–"}/{total}
             </span>
-        </button>
-    );
-}
-
-// 精修画布：短剧侧已有更新的版本（例如流水线重新生成或在制作台上传），点击换成短剧当前的媒体。
-function DramaStaleBadge({ theme, onRefresh }: { theme: MtdadaTheme; onRefresh?: () => void }) {
-    const label = "短剧侧已更新，点击同步最新版本";
-    return (
-        <button
-            type="button"
-            className="mtdada-node-tool-button inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-[length:var(--fs-tiny)] font-semibold disabled:cursor-default"
-            style={{ background: theme.toolbar.panel, borderColor: "color-mix(in srgb, var(--status-warning) 45%, transparent)", color: theme.node.text }}
-            title={label}
-            aria-label={label}
-            disabled={!onRefresh}
-            onClick={(event) => {
-                event.stopPropagation();
-                onRefresh?.();
-            }}
-            onMouseDown={(event) => event.stopPropagation()}
-            onPointerDown={(event) => event.stopPropagation()}
-        >
-            <span className="size-1.5 rounded-full" style={{ background: "var(--status-warning)" }} aria-hidden />
-            <span className="leading-none">短剧已更新</span>
         </button>
     );
 }
@@ -887,7 +855,6 @@ function nodeTypeIcon(node: MtdadaNodeData) {
     if (type === MtdadaNodeType.Script) return Clapperboard;
     if (type === MtdadaNodeType.Config) return Settings2;
     if (type === MtdadaNodeType.Skill) return BookOpenCheck;
-    if (type === ART_CRITIQUE_NODE_TYPE) return ScanSearch;
     return Type;
 }
 

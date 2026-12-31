@@ -103,7 +103,7 @@ describe("mtdada character reference delivery", () => {
         const edges = [{ id: "e", fromNodeId: source.id, toNodeId: target.id }];
         expect(buildNodeMentionReferences(target, [source, target], edges)).toEqual([expect.objectContaining({ kind: "character", label: "角色1" })]);
         const context = buildNodeGenerationContext(target.id, [source, target], edges, "@角色1", [], true);
-        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, "image", false, true, undefined, false);
+        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", "image", false, true, undefined, false);
         expect(hydrated.referenceImages.map((image) => image.storageKey)).toEqual(["resource:shared-image"]);
         expect(hydrated.prompt).toContain("林初");
         expect(hydrated.resolvedCharacterVersions).toEqual([]);
@@ -117,7 +117,7 @@ describe("mtdada character reference delivery", () => {
             ]),
         ]);
         const context = contextFor([characterNode("hero"), node("sample", MtdadaNodeType.Audio, { storageKey: "resource:sample" })], "@角色1 @音频1", [], MtdadaNodeType.Audio);
-        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, "audio", false, true, { maxImages: 1, maxVideos: 0, maxAudios: 3 }, false);
+        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", "audio", false, true, { maxImages: 1, maxVideos: 0, maxAudios: 3 }, false);
         expect(hydrated.referenceImages).toEqual([]);
         expect(hydrated.imageCount).toBe(0);
         expect(hydrated.referenceAudios).toHaveLength(1);
@@ -128,7 +128,7 @@ describe("mtdada character reference delivery", () => {
         const { images } = mockResources([]);
         const context = contextFor([node("scene", MtdadaNodeType.Image, { storageKey: "resource:scene" })], "@图片1");
 
-        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, "video", false, true, undefined, false);
+        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", "video", false, true, undefined, false);
 
         expect(hydrated.referenceImages).toEqual([expect.objectContaining({ storageKey: "resource:scene", dataUrl: "" })]);
         expect(images).not.toHaveBeenCalled();
@@ -138,7 +138,7 @@ describe("mtdada character reference delivery", () => {
         const { images } = mockResources([detail("a")]);
         const context = contextFor([characterNode("a")], "@角色1");
 
-        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, "video", false, true, undefined, false);
+        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", "video", false, true, undefined, false);
 
         expect(hydrated.referenceImages.map((image) => image.storageKey)).toEqual(["resource:a-main"]);
         expect(images).not.toHaveBeenCalled();
@@ -148,7 +148,7 @@ describe("mtdada character reference delivery", () => {
         const { images } = mockResources([]);
         const context = contextFor([node("scene", MtdadaNodeType.Image, { storageKey: "image:local-scene" })], "@图片1");
 
-        await hydrateNodeGenerationContext(context, "mtdada", undefined, "video", false, true, undefined, false);
+        await hydrateNodeGenerationContext(context, "mtdada", "video", false, true, undefined, false);
 
         expect(images).toHaveBeenCalledTimes(1);
     });
@@ -185,7 +185,7 @@ describe("mtdada character reference delivery", () => {
             "@图片2场景里@角色3看向@角色1，参考@[asset:library-image]，配合@音频1",
             [asset],
         );
-        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, "video", true, false, { maxImages: 6, maxVideos: 1, maxAudios: 2 });
+        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", "video", true, false, { maxImages: 6, maxVideos: 1, maxAudios: 2 });
         const expectedKeys = ["resource:a-main", "resource:scene", "resource:b-main", "resource:library", "resource:a-front", "resource:b-front"];
         expect(hydrated.referenceImages.map((image) => image.storageKey)).toEqual(expectedKeys);
         expect(hydrated.prompt).toStartWith("@图片2场景里@图片3看向@图片1，参考@图片4，配合@音频1");
@@ -217,24 +217,24 @@ describe("mtdada character reference delivery", () => {
             detail("b"),
         ]);
         const context = contextFor([characterNode("a"), node("scene", MtdadaNodeType.Image, { storageKey: "resource:scene" }), characterNode("b")], "@角色3与@角色1");
-        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, "video", false, true, { maxImages: 3, maxVideos: 0, maxAudios: 0 });
+        const hydrated = await hydrateNodeGenerationContext(context, "mtdada", "video", false, true, { maxImages: 3, maxVideos: 0, maxAudios: 0 });
         expect(hydrated.referenceImages.map((image) => image.storageKey)).toEqual(["resource:a-main", "resource:scene", "resource:b-main"]);
         expect(hydrated.prompt).not.toContain("补充视角");
-        await expect(hydrateNodeGenerationContext(context, "mtdada", undefined, "video", false, true, { maxImages: 2, maxVideos: 0, maxAudios: 0 })).rejects.toThrow("参考图容量不足");
+        await expect(hydrateNodeGenerationContext(context, "mtdada", "video", false, true, { maxImages: 2, maxVideos: 0, maxAudios: 0 })).rejects.toThrow("参考图容量不足");
     });
 
     test("pinned version changes and missing image identities stop submission", async () => {
         mockResources([detail("a")]);
         const source = characterNode("a");
         source.metadata = { ...source.metadata, characterVersionPolicy: "pinned", characterVersionId: "old-version" };
-        await expect(hydrateNodeGenerationContext(contextFor([source], "@角色1"), "mtdada", undefined, "video")).rejects.toThrow("固定版本已变化");
+        await expect(hydrateNodeGenerationContext(contextFor([source], "@角色1"), "mtdada", "video")).rejects.toThrow("固定版本已变化");
     });
 
     test("image and video generation reject character cards without a usable main image", async () => {
         mockResources([detail("a", [["primary", ""]])]);
         const context = contextFor([characterNode("a")], "@角色1");
         for (const mode of ["image", "video"] as const) {
-            await expect(hydrateNodeGenerationContext(context, "mtdada", undefined, mode)).rejects.toThrow("缺少可用的主参考图");
+            await expect(hydrateNodeGenerationContext(context, "mtdada", mode)).rejects.toThrow("缺少可用的主参考图");
         }
     });
 
@@ -242,7 +242,7 @@ describe("mtdada character reference delivery", () => {
         mockResources([detail("a", []), detail("b")]);
         const context = contextFor([characterNode("a"), node("scene", MtdadaNodeType.Image, { storageKey: "resource:scene" }), characterNode("b")], "@角色1对@角色3说话，位于@图片2");
         for (const mode of ["text", "audio"] as const) {
-            const hydrated = await hydrateNodeGenerationContext(context, "mtdada", undefined, mode);
+            const hydrated = await hydrateNodeGenerationContext(context, "mtdada", mode);
             if (mode === "audio") {
                 expect(hydrated.prompt).toStartWith("a对b说话，位于@图片1");
                 expect(hydrated.referenceImages.map((image) => image.storageKey)).toEqual(["resource:scene"]);
@@ -259,8 +259,8 @@ describe("mtdada character reference delivery", () => {
         const { get, images } = mockResources([detail("a")]);
         const context = contextFor([characterNode("a")], "@角色1");
         get.mockRejectedValueOnce(new Error("无权读取角色"));
-        await expect(hydrateNodeGenerationContext(context, "mtdada", undefined, "video")).rejects.toThrow("无权读取角色");
+        await expect(hydrateNodeGenerationContext(context, "mtdada", "video")).rejects.toThrow("无权读取角色");
         images.mockRejectedValueOnce(new Error("图片下载失败"));
-        await expect(hydrateNodeGenerationContext(context, "mtdada", undefined, "video")).rejects.toThrow("图片下载失败");
+        await expect(hydrateNodeGenerationContext(context, "mtdada", "video")).rejects.toThrow("图片下载失败");
     });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { remoteAssetToPickerItem, type AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
+import { remoteAssetToPickerItem } from "@/components/assets/asset-library-picker-modal";
 import { creationLibraryDisabledReason, creationLibrarySelectionToAttachments } from "@/pages/create/creation-library";
 import type { Asset } from "@/stores/use-asset-store";
 
@@ -59,16 +59,7 @@ describe("creation remote library", () => {
         expect(() => creationLibrarySelectionToAttachments([text.id], [remoteAssetToPickerItem(text, undefined, true)], "text")).toThrow("此类型素材暂不支持作为创作参考");
     });
 
-    test("plugin assets are still converted alongside remote library assets", () => {
-        const external: AssetLibraryPickerItem = {
-            id: "external:eagle:image",
-            title: "Eagle 图片",
-            category: "external:eagle",
-            kindLabel: "图片",
-            external: { sourceId: "eagle", sourceName: "Eagle", item: { id: "image", title: "Eagle 图片", kind: "image", fileUrl: "https://example.com/external.png" } },
-        };
-        const attachments = creationLibrarySelectionToAttachments([external.id, image.id], [remoteItem(image), external], "text");
-        expect(attachments.map((item) => item.id)).toEqual([external.id, `asset:${image.id}`]);
-        expect(attachments[0].url).toBe("https://example.com/external.png");
+    test("a missing personal asset cannot silently become a remote URL", () => {
+        expect(() => creationLibrarySelectionToAttachments(["https://example.com/file.png"], [remoteItem(image)], "text")).toThrow("所选素材已不存在");
     });
 });

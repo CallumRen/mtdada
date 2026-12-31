@@ -42,12 +42,6 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if task.MediaRecoveryJSON != "" {
 		return nil, BadAuthRequest("作品已生成，请使用重试保存，不要重复生成")
 	}
-	if task.CreationSubmissionID != nil {
-		return nil, creationConflict("智能创作重做需要新的报价批准，请回到创作会话继续")
-	}
-	if task.AgentRunID != "" || task.GenerationID != "" || strings.HasPrefix(task.Operation, "cloud_agent") || taskHasAgentOrigin(task.InputJSON) {
-		return nil, BadAuthRequest("Agent 重试需要新的幂等键和预算校验，请回到 Agent 对话重新发送")
-	}
 	if task.Status != model.TaskStatusFailed && task.Status != model.TaskStatusCancelled {
 		return nil, errors.New("only failed or cancelled tasks can be retried")
 	}
@@ -71,7 +65,7 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err := json.Unmarshal([]byte(decryptedInput), &billingInput); err != nil {
 		return nil, err
 	}
-	if err := s.requireTaskGenerationFeatures(userID, task.ProjectID, task.Type, task.Operation, task.WorkbenchKind, billingInput); err != nil {
+	if err := s.requireTaskGenerationFeatures(task.Type, task.WorkbenchKind, billingInput); err != nil {
 		return nil, err
 	}
 	if err := s.prepareLogicalTaskRetry(task, billingInput); err != nil {
@@ -80,27 +74,13 @@ func (w *taskLifecycleCoordinator) retryTask(userID string, id string) (*model.T
 	if err := s.requireCustomChannelsForTaskInput(billingInput); err != nil {
 		return nil, err
 	}
-	billingOrder, err := s.taskBillingOrder(userID, task, billingInput)
-	if err != nil {
-		return nil, err
-	}
 	policy, err := s.RuntimePolicy()
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureTaskProjectActive(userID, task.ProjectID); err != nil {
-		return nil, err
-	}
-	task, err = s.repo.RetryTaskWithBilling(userID, task, billingOrder, policy.Task.ActiveTaskLimit, authorizeRetryBillingRelease)
+	task, err = s.repo.RetryTaskWithBilling(userID, task, nil, policy.Task.ActiveTaskLimit, authorizeRetryBillingRelease)
 	if errors.Is(err, repository.ErrTaskBillingReview) {
 		return nil, BadAuthRequest("上一次调用费用仍在核对中，处理完成前不能重复提交")
-	}
-	var poolErr *repository.InsufficientPoolCreditsError
-	if errors.As(err, &poolErr) {
-		return nil, BadAuthRequest(poolErr.Error())
-	}
-	if errors.Is(err, repository.ErrInsufficientCredits) {
-		return nil, BadAuthRequest("积分不足，请先使用兑换码充值")
 	}
 	if errors.Is(err, repository.ErrActiveTaskLimit) {
 		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))

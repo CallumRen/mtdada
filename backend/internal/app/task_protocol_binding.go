@@ -43,7 +43,7 @@ func (s *Service) protocolConnectionRef(channel *model.ModelChannel) (string, er
 func (s *Service) captureTaskProtocolBinding(input map[string]any, selected *model.ChannelModel) (string, error) {
 	config, _ := input["config"].(map[string]any)
 	channelID := stringValue(config["channelId"])
-	if channelID == "" || taskInputUsesWorkflowProvider(input) {
+	if channelID == "" {
 		return "", nil
 	}
 	var err error

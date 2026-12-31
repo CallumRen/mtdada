@@ -29,7 +29,6 @@ export function AuthPanel({ view, onViewChange, next, onAuthenticated, variant }
     const { settings, failed, reload } = useAuthSettings();
     const [params] = useSearchParams();
     const wechatRegistration = params.get("wechat_register") === "1";
-    // 登录与注册是同一个表单；/register 仍保留给推广链接，打开的也是一体表单。
     const themeLoginTitle = useThemePack()?.copy?.loginTitle;
     const title = wechatRegistration ? t("auth.wechat.completeTitle", { defaultValue: "完成微信注册" }) : view === "recovery" ? t("auth.panel.recoveryTitle") : themeLoginTitle || t("auth.panel.loginTitle", { brand });
     const formProps = { settings, next, onAuthenticated, onViewChange };

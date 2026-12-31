@@ -4,7 +4,7 @@ import { ConfigProvider } from "antd";
 
 import { AppWorkspaceShell } from "@/components/layout/app-top-nav";
 import { cn } from "@/lib/utils";
-import { isSpatialWorkbenchPath, workspacePagePath } from "@/lib/workspace-routes";
+import { isSpatialWorkbenchPath } from "@/lib/workspace-routes";
 import { getWorkspaceAntThemeConfig } from "@/lib/app-theme";
 import { useUserStore } from "@/stores/use-user-store";
 import { getFeatureAvailability } from "@/services/api/auth";
@@ -16,7 +16,7 @@ export default function UserLayout({ children }: { children: ReactNode }) {
     const { pathname } = useLocation();
     const adminWorkspace = pathname === "/admin" || pathname.startsWith("/admin/");
     const spatialWorkbench = isSpatialWorkbenchPath(pathname);
-    const mtdadaEditor = /^\/mtdada\/[^/]+(?:\/|$)/.test(workspacePagePath(pathname));
+    const mtdadaEditor = /^\/mtdada\/[^/]+(?:\/|$)/.test(pathname);
     const productWorkspace = !adminWorkspace && !mtdadaEditor;
     const userId = useUserStore((state) => state.user?.id);
     useEffect(() => {

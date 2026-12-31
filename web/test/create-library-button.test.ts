@@ -36,8 +36,8 @@ describe("creation library button", () => {
         expect(dockSource).not.toContain('aria-label="从本机上传附件"');
         expect(source).toContain("onClick={props.onOpenLibrary}");
         expect(source).toContain("creation-reference-add-button");
-        expect(compactSource(source)).toContain('showSelectedPrice={false} showOptionPrices variant="creation"');
-        expect(source).toContain("creation-submit-cost");
+        expect(compactSource(source)).toContain('variant="creation"');
+        expect(source).not.toContain("creation-submit-cost");
     });
 
     test("uploads from the library without adding a reference before confirmation", () => {
@@ -115,9 +115,6 @@ describe("creation library button", () => {
         expect(source).toContain("setDropTargetReferenceId");
         expect(source).toContain("props.onReplaceAttachment(target.attachmentId, item)");
         expect(source).toContain("onReferenceFilesDrop=");
-        expect(source).toContain("MtdadaPromptOptimizerDrawer");
-        expect(source).toContain("promptOptimizerOpen");
-        expect(source).toContain("provider={props.promptOptimizerProvider}");
         expect(styles).toContain(".creation-reference-track");
         expect(styles).toContain(".creation-reference-stack-card");
         expect(styles).toContain("--stack-rotate: -7deg");

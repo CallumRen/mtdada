@@ -3,10 +3,9 @@ import { Alert, App, Button, Input, Skeleton, Tabs, Typography } from "antd";
 import { AdminEmpty, AdminStatusBadge } from "@/pages/admin/components/admin-ui";
 import { AdminDrawer } from "@/pages/admin/ui/overlays";
 import { Check, ChevronRight, Copy, Link2, RefreshCw, Save } from "lucide-react";
-import { formatCredits } from "@/constant/credits";
 import { mediaDeliverySummary, statusLabel } from "@/lib/generation-task-display";
 import { getAdminApiLog, queryAdminApiLogTask, recoverAdminApiLogTaskMedia, recoverAdminApiLogVideoByURL, type ApiCallLog } from "@/services/api/auth";
-import { capabilityText, logBillingLabel, logStatus, requestKindText, videoRecoveryAvailable } from "../logs/log-view";
+import { capabilityText, logStatus, requestKindText, videoRecoveryAvailable } from "../logs/log-view";
 import { ApiLogGenerationContent } from "./api-log-generation-content";
 
 export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: string | null; onClose: () => void; onLogUpdated?: (log: ApiCallLog) => void }) {
@@ -54,11 +53,10 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
             const result = await queryAdminApiLogTask(log.id, providerRequestId.trim() || undefined);
             await refresh(log.id);
             if (result.recovered) {
-                window.dispatchEvent(new CustomEvent("wallet:updated"));
-                setResultText(result.billingSettled ? "查询成功，视频已转存并完成结算。" : "视频已转存，计费状态待核对。");
+                setResultText("视频已转存。");
                 message.success("视频任务恢复成功");
             } else {
-                setResultText(`上游仍在生成中${result.providerStatus ? `（${result.providerStatus}）` : ""}，暂不扣费。`);
+                setResultText(`上游仍在生成中${result.providerStatus ? `（${result.providerStatus}）` : ""}，请稍后重试。`);
             }
         } catch (error) {
             setResultText(error instanceof Error ? error.message : "查询上游任务失败");
@@ -74,8 +72,7 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
         try {
             const result = await recoverAdminApiLogVideoByURL(log.id, videoURL.trim(), providerRequestId.trim() || undefined);
             await refresh(log.id);
-            window.dispatchEvent(new CustomEvent("wallet:updated"));
-            setResultText(result.billingSettled ? "视频已转存并完成结算。" : "视频已转存，计费状态待核对。");
+            setResultText("视频已转存。");
             message.success("视频转存成功");
         } catch (error) {
             setResultText(error instanceof Error ? error.message : "视频转存失败");
@@ -84,12 +81,12 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
         }
     };
 
-    const runMediaRecovery = async (refundedBilling?: "charge" | "waive") => {
+    const runMediaRecovery = async () => {
         if (!log) return;
         setQuerying(true);
         setResultText("");
         try {
-            await recoverAdminApiLogTaskMedia(log.id, refundedBilling);
+            await recoverAdminApiLogTaskMedia(log.id);
             await refresh(log.id);
             setResultText("已重新排队保存作品。对象存储仍不可用时会先保存到服务器，稍后自动同步。");
             message.success("已重新排队保存作品");
@@ -100,22 +97,6 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
         }
     };
 
-    const confirmMediaRecovery = (refundedBilling?: "charge" | "waive") => {
-        if (!log) return;
-        if (!refundedBilling) {
-            void runMediaRecovery();
-            return;
-        }
-        const charge = refundedBilling === "charge";
-        modal.confirm({
-            getContainer: false,
-            title: charge ? "恢复作品并补扣积分？" : "恢复作品并免除扣费？",
-            content: charge ? `原订单已退回 ${formatCredits(log.billingReservedMicrocredits)} 积分预授权。作品保存成功后会从用户可用余额补扣，余额不足时会变为负数。` : "原订单保持已退回状态，作品保存成功后不再扣费。",
-            okText: charge ? "恢复并补扣" : "恢复，不扣费",
-            cancelText: "取消",
-            onOk: () => runMediaRecovery(refundedBilling),
-        });
-    };
 
     const outcome = log && logStatus(log);
 
@@ -145,7 +126,7 @@ export function ApiLogDetailDrawer({ logId, onClose, onLogUpdated }: { logId: st
                     onVideoURLChange={setVideoURL}
                     onQuery={runQuery}
                     onRecoverURL={runURLRecovery}
-                    onRecoverMedia={confirmMediaRecovery}
+                    onRecoverMedia={runMediaRecovery}
                 />
             ) : (
                 <AdminEmpty size="compact" title="没有请求详情" />
@@ -164,14 +145,13 @@ type LogDetailProps = {
     onVideoURLChange: (value: string) => void;
     onQuery: () => void;
     onRecoverURL: () => void;
-    onRecoverMedia: (refundedBilling?: "charge" | "waive") => void;
+    onRecoverMedia: () => void;
 };
 
 function LogDetail({ log, providerRequestId, videoURL, resultText, querying, onProviderRequestIdChange, onVideoURLChange, onQuery, onRecoverURL, onRecoverMedia }: LogDetailProps) {
     const [moreOpen, setMoreOpen] = useState(false);
     const moreId = useId();
     const mediaRecoverable = log.taskStatus === "failed" && Boolean(log.mediaStage) && log.mediaStage !== "completed";
-    const refunded = log.billingStatus === "refunded";
     const time = log.startedAt || log.createdAt;
 
     return (
@@ -208,7 +188,6 @@ function LogDetail({ log, providerRequestId, videoURL, resultText, querying, onP
                         <InfoItem label="渠道" value={log.channelName || "未记录渠道"} />
                         <InfoItem label="用户" value={log.userDisplayName || log.userAccount || "未知用户"} detail={log.userDisplayName && log.userAccount ? `@${log.userAccount}` : undefined} />
                         {log.taskStatus && <InfoItem label="任务状态" value={mediaDeliverySummary(log.taskStatus, log.mediaStage) || statusLabel[log.taskStatus]} />}
-                        <InfoItem label="计费" value={billingText(log)} />
                     </dl>
                     <details className="api-log-detail-trace">
                         <summary>
@@ -236,22 +215,10 @@ function LogDetail({ log, providerRequestId, videoURL, resultText, querying, onP
                             <div className="api-log-recovery-row">
                                 <div className="api-log-recovery-label">
                                     <span>重新保存作品</span>
-                                    <small>{refunded ? "原订单已退回，请选择恢复后是否补扣" : "保存成功后按原订单结算"}</small>
                                 </div>
-                                {refunded ? (
-                                    <>
-                                        <Button icon={<Save className="size-3.5" />} loading={querying} onClick={() => onRecoverMedia("waive")}>
-                                            恢复，不扣费
-                                        </Button>
-                                        <Button type="primary" icon={<Save className="size-3.5" />} loading={querying} onClick={() => onRecoverMedia("charge")}>
-                                            恢复并补扣
-                                        </Button>
-                                    </>
-                                ) : (
                                     <Button type="primary" icon={<Save className="size-3.5" />} loading={querying} onClick={() => onRecoverMedia()}>
                                         重新保存
                                     </Button>
-                                )}
                             </div>
                             {resultText ? <Alert className="api-log-recovery-result" type={resultText.includes("失败") || resultText.includes("错误") || resultText.includes("请") ? "error" : "success"} showIcon message={resultText} /> : null}
                         </div>
@@ -384,12 +351,6 @@ function PayloadSection({ request, response }: { request?: string; response?: st
     );
 }
 
-function billingText(log: ApiCallLog) {
-    const status = logBillingLabel(log);
-    if (!log.billable || !log.billingAvailable) return status;
-    const settled = log.billingSettledMicrocredits !== undefined ? `实收 ${formatCredits(log.billingSettledMicrocredits)} 积分` : "未结算";
-    return `${status} · 预授权 ${formatCredits(log.billingReservedMicrocredits)} 积分 · ${settled}`;
-}
 
 function formatTime(value?: string) {
     return value ? new Date(value).toLocaleString("zh-CN", { hour12: false }) : "--";

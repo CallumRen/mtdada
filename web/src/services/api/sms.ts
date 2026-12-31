@@ -7,6 +7,8 @@ export type SMSTemplate = { purpose: SMSScene; templateId: string; parameters: {
 export type SMSConfig = { name: string; provider: SMSProvider; enabled: boolean; priority: number; dailyLimit: number; signName: string; appId: string; templates: SMSTemplate[]; version: number };
 export type SMSChannel = SMSConfig & { id: string; pluginEnabled: boolean; hasCredentials: boolean };
 export type SMSRecord = { id: string; createdAt: string; purpose: string; channelName: string; maskedPhone: string; state: "accepted" | "rejected" | "unknown"; errorCode: string; requestId: string };
+export const listSMSProviders = () => http.get<Record<SMSProvider, boolean>>("/admin/sms/providers");
+export const setSMSProviderEnabled = (provider: SMSProvider, enabled: boolean) => http.put<{ enabled: boolean }>("/admin/sms/providers/" + provider, { enabled });
 export const listSMSChannels = () => http.get<SMSChannel[]>("/admin/sms/channels");
 export const saveSMSChannel = (id: string | undefined, input: SMSConfig & { accessId: string; accessKey: string }) =>
     id ? http.put<SMSChannel>("/admin/sms/channels/" + encodeURIComponent(id), input) : http.post<SMSChannel>("/admin/sms/channels", input);

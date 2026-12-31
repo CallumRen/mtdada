@@ -3,6 +3,11 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
+	"gorm.io/driver/postgres"
+	"gorm.io/gorm/logger"
+	"net/url"
+	"os"
 	"testing"
 	"time"
 
@@ -27,7 +32,7 @@ func TestTaskResourceReferenceLifecycle(t *testing.T) {
 }
 
 func TestTaskResourceReferenceLifecyclePostgres(t *testing.T) {
-	db := ecommerceBatchTestPostgres(t)
+	db := resourceTestPostgres(t)
 	testTaskResourceReferenceLifecycle(t, db)
 	testConcurrentTaskResourceDeletion(t, db)
 }
@@ -123,17 +128,6 @@ func testTaskResourceReferenceLifecycle(t *testing.T, db *gorm.DB) {
 	if err := repo.DeleteDetachedResources([]model.Resource{input}, nil); !errors.Is(err, ErrResourceCleanupStillReferenced) {
 		t.Fatalf("cleanup recheck after completion = %v", err)
 	}
-	late := &model.Task{
-		ID: "render", UserID: task.UserID, Type: model.TaskTypeTimelineRender, Status: model.TaskStatusQueued,
-		InputJSON: `{"storageKey":"resource:unavailable-render-input"}`,
-	}
-	if err := repo.CreateTaskWithActiveLimit(late, 5); err != nil {
-		t.Fatalf("render input validation moved ahead of the worker: %v", err)
-	}
-	refs, err := repo.taskResourceReferences(task.UserID, []string{"unavailable-render-input"})
-	if err != nil || len(refs) != 1 || refs[0].ID != late.ID {
-		t.Fatalf("render input reference = %+v, err = %v", refs, err)
-	}
 }
 
 func testConcurrentTaskResourceDeletion(t *testing.T, db *gorm.DB) {
@@ -192,4 +186,45 @@ func testConcurrentTaskResourceDeletion(t *testing.T, db *gorm.DB) {
 	if _, err := New(db).Task(task.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("task write was not rolled back: %v", err)
 	}
+}
+
+func resourceTestPostgres(t *testing.T) *gorm.DB {
+	t.Helper()
+	dsn := os.Getenv("MTDADA_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		t.Skip("set MTDADA_TEST_POSTGRES_DSN to an isolated test database")
+	}
+	config := &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)}
+	admin, err := gorm.Open(postgres.Open(dsn), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema := fmt.Sprintf("resource_test_%d", time.Now().UnixNano())
+	if err := admin.Exec("CREATE SCHEMA " + schema).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := admin.Exec("DROP SCHEMA " + schema + " CASCADE").Error; err != nil {
+			t.Error(err)
+		}
+		conn, _ := admin.DB()
+		_ = conn.Close()
+	})
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
+	query.Set("search_path", schema)
+	parsed.RawQuery = query.Encode()
+	db, err := gorm.Open(postgres.Open(parsed.String()), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return db
 }

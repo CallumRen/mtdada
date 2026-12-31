@@ -363,7 +363,7 @@ test("Create forwards owned result assets through one new mtdada and the project
     expect(createPage).toContain("if (ids.length !== Math.max(resultStorageKeys.length, resultUrls.length)) throw new Error");
     const saved = createPage.indexOf("await saveConversationHistory(next)", createPage.indexOf("continueCreationConversationOnMtdada(source)"));
     expect(saved).toBeGreaterThan(-1);
-    expect(saved).toBeLessThan(createPage.indexOf("navigate(workspacePath(`/mtdada/${result.id}?${params.toString()}`))", saved));
+    expect(saved).toBeLessThan(createPage.indexOf("navigate(`/mtdada/${result.id}?${params.toString()}`)", saved));
     expect(mtdadaIndex).toContain('const handoffMode = mode === "handoff"');
     expect(mtdadaIndex).toContain('mode !== "new" && mode !== "recent" && mode !== "handoff"');
     expect(mtdadaProject).toContain('import { mtdadaAssetHandoffAttempt, finalizeMtdadaAssetHandoff, uninsertedMtdadaAssetHandoffPayloads } from "@/lib/mtdada/mtdada-asset-handoff"');

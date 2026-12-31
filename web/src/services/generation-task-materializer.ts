@@ -60,10 +60,6 @@ export function attachMessageEffectKey(taskId: string, messageId: string, output
     return `attach-message:${taskId}:${messageId}:${outputIndex}`;
 }
 
-export function agentResumeEffectKey(taskId: string, continuationId: string): string {
-    return `agent-resume:${taskId}:${continuationId}`;
-}
-
 export function createGenerationTaskMaterializer(dependencies: { effects: GenerationTaskEffectStore; materializeOutput: MaterializeGenerationTaskOutput; leaseHeartbeatMs?: number; waitUntil?: (retryAt: string, signal?: AbortSignal) => Promise<void> }) {
     const leaseHeartbeatMs = dependencies.leaseHeartbeatMs ?? 10_000;
     if (!Number.isSafeInteger(leaseHeartbeatMs) || leaseHeartbeatMs < 1) throw new Error("Invalid generation effect heartbeat interval");
@@ -219,10 +215,6 @@ export function createGenerationTaskMaterializer(dependencies: { effects: Genera
         attachMessage(task: GenerationTask, messageId: string, outputIndex: number, consumer: GenerationTaskEffectConsumer, signal?: AbortSignal) {
             const output = requireMaterializedOutput(task, outputIndex);
             return consumeEffect(attachMessageEffectKey(task.id, messageId, outputIndex), task, consumer, output, signal);
-        },
-
-        resumeAgent(task: GenerationTask, continuationId: string, consumer: GenerationTaskEffectConsumer, signal?: AbortSignal) {
-            return consumeEffect(agentResumeEffectKey(task.id, continuationId), task, consumer, undefined, signal, { consumerResolveCommits: true });
         },
     };
 }

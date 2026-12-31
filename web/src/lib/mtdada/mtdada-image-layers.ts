@@ -105,7 +105,7 @@ export function experimentalLayerSignature(root: MtdadaNodeData, nodes: MtdadaNo
 }
 
 export function layerDecompositionConfig(config: AiConfig, model: string, parameters?: Partial<Pick<AiConfig, "size" | "quality">>): AiConfig {
-    return { ...config, ...parameters, model, imageModel: model, count: "1", taskWorkflowProvider: "model" };
+    return { ...config, ...parameters, model, imageModel: model, count: "1" };
 }
 
 export type LayerRasterInfo = { width: number; height: number; transparent: boolean; nonempty: boolean; opaque?: boolean; transparentPixels?: number };

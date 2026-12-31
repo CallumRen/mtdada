@@ -157,7 +157,7 @@ export const zhCN = {
         projectionAfterLabel: "画面推演 · 3 秒后",
         projectionAfterDesc: "生成 3 秒后的画面帧",
         previsLabel: "生成预演台",
-        previsDesc: "让 Agent 识别当前图片并复现为可编辑的 3D 预演台",
+        previsDesc: "分析当前图片并重建为可编辑的 3D 预演场景",
         storyboardLabel: "故事板",
         storyboardDesc: "默认 15 秒、6 镜头，生成带镜外说明的连续剧情画格",
         storyboardPlaceholder: "描述一个 10–15 秒的小剧情：谁在哪里做了什么，最后有什么变化？可附角色四视图或场景设定图，生成 4–8 个连续分镜。",
@@ -327,7 +327,6 @@ export const zhCN = {
     },
     textDetection: {
         unsupported: "当前文字模型不支持图片输入，请在设置中选择支持看图的文字模型",
-        price: "约 {{credits}} 积分/次",
     },
     portraitTexture: {
         title: "质感调整",

@@ -61,8 +61,7 @@ export type MtdadaOperationsRequest = {
 
 export type MtdadaEditProof = { nodeId: string; sessionId: string; token: string };
 export type MtdadaEditLease = { nodeId: string; sessionId: string; expiresAt: string };
-export type MtdadaAgentActivity = { runId: string; status: string; cleanupPending: boolean };
-export type MtdadaSyncStatus = { revision: number; serverTime: string; leases: MtdadaEditLease[]; agent?: MtdadaAgentActivity | null };
+export type MtdadaSyncStatus = { revision: number; serverTime: string; leases: MtdadaEditLease[] };
 
 export function getMtdadaSyncStatus(id: string, signal?: AbortSignal) {
     return http.get<MtdadaSyncStatus>(`/mtdada-projects/${encodeURIComponent(id)}/sync-status`, { signal, timeout: 8000 });

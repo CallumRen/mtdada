@@ -7,9 +7,7 @@ export function useMtdadaActiveTasks(projectId: string, enabled: boolean) {
     const queryClient = useQueryClient();
     const query = useQuery<GenerationTask[]>({
         queryKey: ["mtdada-active-tasks", projectId],
-        // Agent 的持久化执行仍复用任务队列/计费生命周期，但不应占据画布右上角的“生成任务”浮层。
-        // 多取一页再过滤，避免 Agent 排在前面时把真正的画布生成任务挤掉。
-        queryFn: ({ signal }) => listGenerationTasks(30, { projectId, activeOnly: true }, undefined, signal).then((tasks) => tasks.filter((task) => !isInternalAgentTask(task)).slice(0, 5)),
+        queryFn: ({ signal }) => listGenerationTasks(5, { projectId, activeOnly: true }, undefined, signal),
         enabled: enabled && Boolean(projectId),
         // Shared task observers provide live updates. Lists only discover missed/new tasks.
         refetchInterval: 10_000,
@@ -21,7 +19,7 @@ export function useMtdadaActiveTasks(projectId: string, enabled: boolean) {
     useEffect(() => {
         if (!enabled || !projectId) return;
         return subscribeGenerationTasks(JSON.parse(taskIds) as string[], (task) => {
-            if (task.projectId !== projectId || isInternalAgentTask(task)) return;
+            if (task.projectId !== projectId) return;
             queryClient.setQueryData<GenerationTask[]>(["mtdada-active-tasks", projectId], (current) => {
                 if (!current) return current;
                 const previous = current.find((item) => item.id === task.id);
@@ -52,8 +50,4 @@ export function useMtdadaActiveTasks(projectId: string, enabled: boolean) {
         refreshing: query.isFetching,
         refetch: query.refetch,
     };
-}
-
-function isInternalAgentTask(task: GenerationTask) {
-    return task.operation?.startsWith("cloud_agent") === true;
 }

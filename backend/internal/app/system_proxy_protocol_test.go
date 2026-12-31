@@ -3,6 +3,7 @@ package app
 import (
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"mtdada/backend/internal/model"
@@ -11,12 +12,13 @@ import (
 func TestSystemProxyDeclaredPostPathsFollowInstalledPlugin(t *testing.T) {
 	s := &Service{}
 	tests := map[model.ChannelInterfaceType][]string{
-		"deepseek-chat":   {"/chat/completions"},
-		"a6api-chat":      {"/chat/completions"},
-		"openai-response": {"/responses"},
-		"claude-api":      {"/messages"},
-		// 系统代理不展开模板变量，Azure 的部署路径不会和浏览器的 /chat/completions 相等。
-		"azure-openai": {"/openai/deployments/{model}/chat/completions"},
+		"chat-completion":       {"/chat/completions"},
+		"openai-response":       {"/responses"},
+		"minimax-text-native":   {"/text/chatcompletion_v2"},
+		"dashscope-vidu-image":  {"/services/aigc/image-generation/generation"},
+		"dashscope-kling-video": {"/services/aigc/video-generation/video-synthesis"},
+		"volcengine-ark-video":  {"/contents/generations/tasks"},
+		"kling-image":           {"/images/generations"},
 	}
 	for protocolID, want := range tests {
 		contract, err := s.ResolveSystemProxyContract(protocolID, "")
@@ -45,11 +47,10 @@ func TestApplySystemProxyAuthFollowsDeclaredAuth(t *testing.T) {
 		value    string
 		absent   string
 	}{
-		{"deepseek-chat", "Authorization", "Bearer api-key-value", ""},
-		{"azure-openai", "api-key", "api-key-value", "Authorization"},
-		{"claude-api", "x-api-key", "api-key-value", "Authorization"},
-		{"gemini-generate-content", "x-goog-api-key", "api-key-value", "Authorization"},
-		{"ollama-chat", "", "", "Authorization"},
+		{"chat-completion", "Authorization", "Bearer api-key-value", "x-api-key"},
+		{"openai-response", "Authorization", "Bearer api-key-value", "x-api-key"},
+		{"dashscope-vidu-image", "Authorization", "Bearer api-key-value", "x-api-key"},
+		{"dashscope-kling-video", "Authorization", "Bearer api-key-value", "x-api-key"},
 		// GET /models 没有模型协议，继续沿用内置 Bearer。
 		{"", "Authorization", "Bearer api-key-value", ""},
 	}
@@ -72,13 +73,31 @@ func TestApplySystemProxyAuthFollowsDeclaredAuth(t *testing.T) {
 			t.Errorf("%q must not send %s, got %q", test.protocol, test.absent, req.Header.Get(test.absent))
 		}
 	}
-	claude, _ := http.NewRequest(http.MethodPost, "https://api.anthropic.com/v1/messages", nil)
-	contract, err := s.ResolveSystemProxyContract("claude-api", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := contract.ApplyAuth(claude, channel); err != nil || claude.Header.Get("anthropic-version") == "" {
-		t.Fatalf("claude auth must keep anthropic-version, err = %v, headers = %#v", err, claude.Header)
+}
+
+func TestSystemProxySignsJiMengRequests(t *testing.T) {
+	s := &Service{}
+	for _, id := range []model.ChannelInterfaceType{"volcengine-jimeng-image", "volcengine-jimeng-video"} {
+		contract, err := s.ResolveSystemProxyContract(id, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPost, "https://visual.volcengineapi.com/?Action=CVSync2AsyncSubmitTask&Version=2022-08-31", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		channel := &model.ModelChannel{APIKey: "access-key"}
+		if err := contract.ApplyAuth(req, channel); err == nil || req.Header.Get("Authorization") != "" {
+			t.Fatalf("%s accepted missing secret key: %v", id, err)
+		}
+		channel.SecretKey = "secret-key"
+		if err := contract.ApplyAuth(req, channel); err != nil {
+			t.Fatal(err)
+		}
+		auth := req.Header.Get("Authorization")
+		if !strings.Contains(auth, "Credential=access-key/") || !strings.Contains(auth, "/cn-north-1/cv/request") || !strings.Contains(auth, "Signature=") || strings.Contains(auth, channel.SecretKey) {
+			t.Fatalf("%s missing expected signature", id)
+		}
 	}
 }
 

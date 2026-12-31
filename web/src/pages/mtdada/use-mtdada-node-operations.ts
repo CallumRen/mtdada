@@ -25,8 +25,6 @@ import { cloneMtdadaDrawing } from "@/lib/mtdada/mtdada-drawing-storage";
 import { isDrawingEngineAvailable, type MtdadaDrawingEngine } from "@/lib/mtdada/mtdada-drawing-engine";
 import { useUserStore } from "@/stores/use-user-store";
 import { useEffectiveConfig } from "@/stores/use-config-store";
-import { workflowProviderPluginEnabled } from "@/lib/plugins/builtin/workflows";
-import { usePluginStore } from "@/stores/use-plugin-store";
 
 type MtdadaClipboard = {
     nodes: MtdadaNodeData[];
@@ -72,7 +70,6 @@ export function useMtdadaNodeOperations({
     const { message } = App.useApp();
     const effectiveConfig = useEffectiveConfig();
     const tldrawLicenseKey = useUserStore((state) => state.drawingEngine.tldrawLicenseKey);
-    const runtimeStatuses = usePluginStore((state) => state.runtimeStatuses);
     const clipboardRef = useRef<MtdadaClipboard | null>(null);
     const preferCopiedNodesRef = useRef(false);
     const markerWritePendingRef = useRef(false);
@@ -140,31 +137,22 @@ export function useMtdadaNodeOperations({
         setSelectedConnectionId(null);
     }, [selectedNodeIdsRef, setSelectedConnectionId, setSelectedNodeIds]);
 
-    const createNode = useCallback((type: MtdadaNodeTypeId, position?: Position, workflowProvider?: "runninghub") => {
+    const createNode = useCallback((type: MtdadaNodeTypeId, position?: Position) => {
         if (type === MtdadaNodeType.Drawing && !isDrawingEngineAvailable(defaultDrawingEngine, tldrawLicenseKey)) {
             message.error(translate("mtdadaPage.connection.tldrawLicenseMissing"));
             return;
         }
-        const selectedWorkflowProvider = type === MtdadaNodeType.Config
-            ? workflowProvider || (workflowProviderPluginEnabled(runtimeStatuses, "runninghub") ? "runninghub" : undefined)
-            : undefined;
-        if (selectedWorkflowProvider && !workflowProviderPluginEnabled(runtimeStatuses, selectedWorkflowProvider)) {
-            message.error(translate("mtdadaPage.connection.runningHubDisabled"));
-            return;
-        }
-        const workflowTitle = type === MtdadaNodeType.Config && selectedWorkflowProvider === "runninghub" ? translate("mtdadaPage.connection.runningHubWorkflow") : undefined;
         const metadata: MtdadaNodeMetadata | undefined = type === MtdadaNodeType.Drawing
             ? { drawingEngine: defaultDrawingEngine }
             : type === MtdadaNodeType.Config
-                ? { generationMode: "image", workflowProvider: selectedWorkflowProvider || "model" }
+                ? { generationMode: "image" }
                 : undefined;
         const node = createMtdadaNode(type, position || getMtdadaCenter(), metadata);
-        if (workflowTitle) node.title = workflowTitle;
         commitNodes([...nodesRef.current, node]);
         selectNodes(new Set([node.id]));
         if (type === MtdadaNodeType.Script) setDialogNodeId(null);
         if (type !== MtdadaNodeType.Text && type !== MtdadaNodeType.Script && type !== MtdadaNodeType.BatchTable && type !== MtdadaNodeType.Audio && type !== MtdadaNodeType.Frame && type !== MtdadaNodeType.Drawing && type !== MtdadaNodeType.MediaConversion) setDialogNodeId(node.id);
-    }, [commitNodes, defaultDrawingEngine, effectiveConfig.runningHub.enabled, effectiveConfig.runningHub.workflows.length, getMtdadaCenter, message, nodesRef, runtimeStatuses, selectNodes, setDialogNodeId, tldrawLicenseKey]);
+    }, [commitNodes, defaultDrawingEngine, getMtdadaCenter, message, nodesRef, selectNodes, setDialogNodeId, tldrawLicenseKey]);
 
     const createFolder = useCallback((position?: Position, linked?: { id: string; projectId: string; title: string; style: MtdadaFolderStyle; theme: MtdadaFolderTheme; createdAt: string }) => {
         const folder = createMtdadaNode(MtdadaNodeType.Frame, position || getMtdadaCenter(), {
@@ -424,8 +412,6 @@ export function useMtdadaNodeOperations({
         const sources = isFrameNode(source) ? [source, ...getFrameChildren(source.id, nodesRef.current)] : copyImageLayerSources(source, nodesRef.current);
         const idMap = new Map(sources.map((node, index) => [node.id, `${node.type}-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`]));
         const independentVideoVariant = duplicateMode === "variant" && source.type === MtdadaNodeType.Video;
-        const sourceParent = source.parentId ? nodesRef.current.find((node) => node.id === source.parentId) : undefined;
-        const detachIndependentVideoParent = independentVideoVariant && Boolean(source.metadata?.dramaRef || sourceParent?.metadata?.dramaRef);
         const versionRootId = duplicateMode === "variant" && !isFrameNode(source) && !independentVideoVariant ? source.metadata?.versionOfNodeId || source.id : undefined;
         const versionLabel = versionRootId ? nextMtdadaVersionLabel(versionRootId, nodesRef.current) : undefined;
         const copyTitle = duplicateMode !== "variant" ? nextCopiedNodeTitle(source.title, nodesRef.current.map((node) => node.title)) : undefined;
@@ -433,7 +419,6 @@ export function useMtdadaNodeOperations({
             const metadata = isolateCopiedNodeMetadata(node, idMap, {
                 clearMediaResult: independentVideoVariant && node.type === MtdadaNodeType.Video,
                 preserveExternalReferences: independentVideoVariant && node.type === MtdadaNodeType.Video,
-                clearDramaBinding: independentVideoVariant && node.type === MtdadaNodeType.Video,
             });
             if (node.type === MtdadaNodeType.Drawing) {
                 metadata.drawingId = `${idMap.get(node.id)}-document`;
@@ -452,7 +437,7 @@ export function useMtdadaNodeOperations({
                 id: idMap.get(node.id)!,
                 title: node.id === source.id ? copyTitle || translate("mtdadaPage.nodeOps.copyTitle", { title: node.title.replace(/ · [A-Z]$/, ""), label: versionLabel || translate("mtdadaPage.nodeOps.copy") }) : node.title,
                 position: { x: node.position.x + 36, y: node.position.y + 36 },
-                parentId: node.id === source.id && detachIndependentVideoParent ? undefined : node.parentId ? idMap.get(node.parentId) || node.parentId : undefined,
+                parentId: node.parentId ? idMap.get(node.parentId) || node.parentId : undefined,
                 metadata,
             };
         });

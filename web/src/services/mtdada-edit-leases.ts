@@ -28,16 +28,6 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
     let revision = 0;
     const own = new Map<string, Map<string, OwnedEdit>>();
     const remote = new Map<string, Map<string, { sessionId: string; expires: number }>>();
-    const agents = new Map<string, MtdadaSyncStatus["agent"]>();
-    const agentObservations = new Map<string, symbol>();
-    const observation = (mtdadaId: string) => {
-        let token = agentObservations.get(mtdadaId);
-        if (!token) {
-            token = Symbol();
-            agentObservations.set(mtdadaId, token);
-        }
-        return token;
-    };
     const listeners = new Set<() => void>();
     const emit = () => {
         revision++;
@@ -49,8 +39,6 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
         sessionId = deps.sessionId();
         own.clear();
         remote.clear();
-        agents.clear();
-        agentObservations.clear();
         emit();
     };
     const valid = (mtdadaId: string, nodeId: string, entry: OwnedEdit, startedScope: string) => scope === startedScope && scope === deps.scope() && own.get(mtdadaId)?.get(nodeId) === entry;
@@ -120,8 +108,6 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
         reset() {
             own.clear();
             remote.clear();
-            agents.clear();
-            agentObservations.clear();
             scope = deps.scope();
             sessionId = deps.sessionId();
             emit();
@@ -132,31 +118,6 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
                 if (nodeIds.has(nodeId)) entry.expires = 0;
             }
             emit();
-        },
-        agent(mtdadaId: string) {
-            return scope === deps.scope() ? agents.get(mtdadaId) : undefined;
-        },
-        statusToken(mtdadaId: string) {
-            checkScope();
-            return observation(mtdadaId);
-        },
-        agentRejected(mtdadaId: string, cause: unknown) {
-            const error = cause as {
-                reason?: string;
-                details?: Record<string, unknown>;
-            } | null;
-            if (error?.reason !== "mtdada_agent_busy" || error.details?.mtdadaId !== mtdadaId) return false;
-            const activity = error.details.agent as Partial<NonNullable<MtdadaSyncStatus["agent"]>> | null;
-            if (!activity || typeof activity.runId !== "string" || !activity.runId || typeof activity.status !== "string" || typeof activity.cleanupPending !== "boolean") return false;
-            checkScope();
-            agents.set(mtdadaId, {
-                runId: activity.runId,
-                status: activity.status,
-                cleanupPending: activity.cleanupPending,
-            });
-            agentObservations.set(mtdadaId, Symbol());
-            emit();
-            return true;
         },
         input(mtdadaId: string, nodeId: string) {
             checkScope();
@@ -183,8 +144,6 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
             entry.lastInput = deps.now();
             const acquiring = !entry.pending && !entry.error && entry.expires <= deps.now() && !state(mtdadaId, nodeId).remote;
             if (acquiring) void acquire(mtdadaId, nodeId, entry);
-            // 每次按键都 emit 会让所有订阅者（Agent 面板、文本编辑器）逐字重渲染；
-            // 只有可观察状态（草稿待保存、开始申请租约）变化时才通知。
             if (!wasPending || acquiring) emit();
             return true;
         },
@@ -272,19 +231,9 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
             const entry = own.get(mtdadaId)?.get(nodeId);
             return scope === deps.scope() && Boolean(entry && entry.savedVersion < entry.version);
         },
-        status(mtdadaId: string, status: MtdadaSyncStatus, token?: symbol) {
+        status(mtdadaId: string, status: MtdadaSyncStatus) {
             checkScope();
-            // A poll already in flight cannot undo a newer admission verdict.
             let changed = false;
-            if (!token || token === observation(mtdadaId)) {
-                const previous = agents.get(mtdadaId);
-                const next = status.agent ?? null;
-                // 轮询每 2 秒返回新对象；内容相同则保留旧引用并跳过通知。
-                if (!sameAgentActivity(previous, next) || !agents.has(mtdadaId)) {
-                    agents.set(mtdadaId, next);
-                    changed = true;
-                }
-            }
             const previousLeases = remote.get(mtdadaId);
             const nextLeases = new Map(
                 status.leases.map((lease) => [
@@ -337,11 +286,6 @@ export function createMtdadaEditLeaseClient(deps: Dependencies) {
             }
         },
     };
-}
-
-function sameAgentActivity(left: MtdadaSyncStatus["agent"] | undefined, right: MtdadaSyncStatus["agent"] | undefined) {
-    if (!left || !right) return !left && !right;
-    return left.runId === right.runId && left.status === right.status && left.cleanupPending === right.cleanupPending;
 }
 
 export const mtdadaEditLeases = createMtdadaEditLeaseClient({

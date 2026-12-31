@@ -3,7 +3,6 @@ package app
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -38,39 +37,8 @@ func TestKlingFlashReleaseRejectsExpandedCapabilityAtSave(t *testing.T) {
 	}
 }
 
-func TestValidateImageTaskRejectsOversizedGrokPromptByUTF8Bytes(t *testing.T) {
-	prompt := strings.Repeat("中", 4001)
-	input := mtdadaGenerationInput{
-		Mode:   "image",
-		Prompt: prompt,
-		Config: providerConfig{InterfaceType: "grok-image", Model: "grok-imagine-image-quality"},
-	}
-
-	err := validateImageTask(DefaultImageCapabilityConfig("grok-image", "grok-imagine-image-quality"), input)
-	if err == nil {
-		t.Fatal("validateImageTask() error = nil")
-	}
-	wantBytes := fmt.Sprintf("%d UTF-8 字节", len(prompt))
-	if !strings.Contains(err.Error(), wantBytes) || !strings.Contains(err.Error(), "8000") || !strings.Contains(err.Error(), "连线文本") {
-		t.Fatalf("validateImageTask() error = %q", err)
-	}
-}
-
-func TestValidateImageTaskDoesNotApplyQualityPromptLimitToGrokLite(t *testing.T) {
-	prompt := strings.Repeat("中", 4001)
-	input := mtdadaGenerationInput{
-		Mode:   "image",
-		Prompt: prompt,
-		Config: providerConfig{InterfaceType: "grok-image", Model: "grok-imagine-image"},
-	}
-
-	if err := validateImageTask(DefaultImageCapabilityConfig("grok-image", "grok-imagine-image"), input); err != nil {
-		t.Fatalf("validateImageTask() error = %q", err)
-	}
-}
-
 func TestValidateVideoTaskRejectsPromptAboveCapabilityLimit(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("autodl-comfyui", "MiniMax H3").Video
+	profile := DefaultModelCapabilityConfigForModel("newapi", "sora-2").Video
 	profile.References.PromptMaxChars = 10_000
 	input := mtdadaGenerationInput{
 		Mode:   "video",
@@ -85,7 +53,7 @@ func TestValidateVideoTaskRejectsPromptAboveCapabilityLimit(t *testing.T) {
 }
 
 func TestValidateTaskCapabilityChecksReferenceVideoCountAndTotalDuration(t *testing.T) {
-	const protocol = "newapi-channel-2"
+	const protocol = "newapi"
 	const modelName = "custom-video"
 	profile := DefaultModelCapabilityConfigForModel(protocol, modelName)
 	profile.Video.References.MaxVideos = 2
@@ -141,9 +109,10 @@ func TestValidateTaskCapabilityChecksReferenceVideoCountAndTotalDuration(t *test
 }
 
 func TestValidateTaskCapabilityChecksReferenceAudioCountAndTotalDuration(t *testing.T) {
-	const protocol = "newapi-channel-2"
+	const protocol = "newapi"
 	const modelName = "custom-video"
 	profile := DefaultModelCapabilityConfigForModel(protocol, modelName)
+	profile.Video.References.MaxVideos = 1
 	profile.Video.References.MaxAudios = 2
 	profile.Video.References.MaxTotalAudioDuration = ptr(15)
 	profile.Video.References.MaxTotalVideoDuration = ptr(15)
@@ -238,24 +207,6 @@ func TestDefaultVideoPromptMaxCharsAllowsComposedMtdadaPrompt(t *testing.T) {
 	}
 }
 
-func TestValidateTaskCapabilityRejectsWorkflowPromptAboveConfiguredLimit(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("runninghub-workflow-video", "workflow-video")
-	profile.Video.References.PromptMaxChars = 10_000
-	input := map[string]any{
-		"mode":   "video",
-		"prompt": strings.Repeat("镜", 10_001),
-		"config": map[string]any{
-			"interfaceType":    "runninghub-workflow-video",
-			"capabilityConfig": profile,
-		},
-	}
-
-	err := (&Service{}).ValidateTaskCapability(input)
-	if err == nil || !strings.Contains(err.Error(), "完整提示词为 10001 个字符") {
-		t.Fatalf("ValidateTaskCapability() error = %v", err)
-	}
-}
-
 func TestValidateTaskCapabilityRejectsMalformedMediaInput(t *testing.T) {
 	input := map[string]any{"mode": "image", "referenceImages": "invalid"}
 	if err := (&Service{}).ValidateTaskCapability(input); err == nil {
@@ -291,10 +242,9 @@ func TestValidateImageTaskEnforcesGPTImage2CustomSizeLimits(t *testing.T) {
 
 func TestDefaultVideoCapabilityUsesProtocolSpecificResolutionTiers(t *testing.T) {
 	tests := map[string][]string{
-		"newapi-channel-2":        {"480p", "720p", "1080p", "1440p", "2160p"},
+		"newapi":                  {"480p", "720p", "1080p", "1440p", "2160p"},
 		"volcengine-ark-video":    {"480p", "720p", "1080p"},
 		"volcengine-jimeng-video": {"720p"},
-		"gemini-veo":              {"720p", "1080p"},
 	}
 	for protocol, want := range tests {
 		t.Run(protocol, func(t *testing.T) {
@@ -310,7 +260,7 @@ func TestDefaultVideoCapabilityUsesProtocolSpecificResolutionTiers(t *testing.T)
 }
 
 func TestDefaultMiniMaxVideoCapabilitySupportsThirtySecondGeneration(t *testing.T) {
-	for _, protocol := range []string{"minimax-video", "metaso-h3"} {
+	for _, protocol := range []string{"minimax-video"} {
 		t.Run(protocol, func(t *testing.T) {
 			profile := DefaultModelCapabilityConfigForModel(protocol, "MiniMax-H3").Video
 			if profile == nil || profile.Duration.Default != 5 {
@@ -352,42 +302,6 @@ func TestDefaultMiniMaxVideoCapabilitySupportsReferenceGeneration(t *testing.T) 
 	}
 }
 
-func TestAgnesVideo25CapabilityUsesOfficialLimits(t *testing.T) {
-	standard := DefaultModelCapabilityConfigForModel("agnes-video", "agnes-video-2.5").Video
-	if standard.Duration.Min != 4 || standard.Duration.Max != 12 || standard.Duration.Default != 5 {
-		t.Fatalf("Agnes 2.5 duration = %#v", standard.Duration)
-	}
-	if fmt.Sprint(standard.Resolutions) != fmt.Sprint([]string{"720P", "960P", "2K"}) || standard.References.MaxVideos != 3 {
-		t.Fatalf("Agnes 2.5 capability = %#v", standard)
-	}
-	flash := DefaultModelCapabilityConfigForModel("agnes-video", "agnes-video-2.5-flash").Video
-	if fmt.Sprint(flash.Resolutions) != fmt.Sprint([]string{"720P"}) || flash.References.MaxImages != 5 || flash.References.MaxVideos != 0 {
-		t.Fatalf("Agnes 2.5 Flash capability = %#v", flash)
-	}
-}
-
-func TestNormalizeAgnesVideo25PreservesExplicitCapability(t *testing.T) {
-	for _, name := range []string{"agnes-video-2.5", "agnes-video-2.5-flash"} {
-		t.Run(name, func(t *testing.T) {
-			profile := DefaultModelCapabilityConfigForModel("agnes-video", name)
-			profile.Video.References.MaxImages = 1
-			profile.Video.Duration.Default = 8
-			profile.Video.Ratios, profile.Video.DefaultRatio = []string{"9:16"}, "9:16"
-			normalized, err := NormalizeModelCapabilityConfigForModel("video", "agnes-video", name, profile)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if normalized.Video.References.MaxImages != 1 || normalized.Video.Duration.Default != 8 || normalized.Video.DefaultRatio != "9:16" || len(normalized.Video.Ratios) != 1 {
-				t.Fatalf("explicit capability overwritten: %#v", normalized.Video)
-			}
-			input := mtdadaGenerationInput{Config: providerConfig{InterfaceType: "agnes-video", Model: name, VideoSeconds: "15", Size: "9:16", VQuality: "720P"}}
-			if err := validateVideoTask(normalized.Video, input); err == nil {
-				t.Fatal("out-of-range duration accepted")
-			}
-		})
-	}
-}
-
 func TestDefaultVolcengineArkVideoCapabilitySupportsFullModalReference(t *testing.T) {
 	profile := DefaultModelCapabilityConfigForModel("volcengine-ark-video", "doubao-seedance-2-0-260128")
 	if profile == nil || profile.Video == nil {
@@ -417,34 +331,6 @@ func TestDefaultVolcengineArkSeedance25CapabilityUsesOfficialLimits(t *testing.T
 	}
 }
 
-func TestManchuangSeedanceVideoPresets(t *testing.T) {
-	const provider = "manchuang-seedance"
-	for _, test := range []struct {
-		model          string
-		videos, audios int
-	}{
-		{"seedance2.0-fast（db渠道）", 0, 0},
-		{"seedance2.0-mini（极速特价）", 3, 3},
-	} {
-		t.Run(test.model, func(t *testing.T) {
-			profile := DefaultModelCapabilityConfigForModel(provider, test.model)
-			video := profile.Video
-			if video.Duration.Default != 15 || videoDurationAllowed(video.Duration, 13) || !videoDurationAllowed(video.Duration, 15) || !slices.Equal(video.Resolutions, []string{"720p"}) || video.DefaultResolution != "720p" {
-				t.Fatalf("unexpected outputs: %+v, %v", video.Duration, video.Resolutions)
-			}
-			if video.DefaultRatio != "16:9" || !slices.Equal(video.Ratios, []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}) || !slices.Equal(video.Operations, []string{"text_to_video", "reference_to_video"}) {
-				t.Fatalf("unexpected ratios or modes: %v, %v", video.Ratios, video.Operations)
-			}
-			if video.References.MinImages != 0 || video.References.MaxImages != 9 || video.References.MaxVideos != test.videos || video.References.MaxAudios != test.audios {
-				t.Fatalf("unexpected reference limits: %+v", video.References)
-			}
-			if _, err := NormalizeModelCapabilityConfigForModel("video", provider, test.model, profile); err != nil {
-				t.Fatal(err)
-			}
-		})
-	}
-}
-
 func TestOfficialVideoModelPresetsAreModelSpecific(t *testing.T) {
 	for _, tc := range []struct {
 		provider, name                   string
@@ -467,21 +353,6 @@ func TestOfficialVideoModelPresetsAreModelSpecific(t *testing.T) {
 	}
 }
 
-func TestDefaultWeNewH3VideoCapabilityUsesDocumentedLimits(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("wenew-h3-video", "MiniMax-H3")
-	if profile == nil || profile.Video == nil {
-		t.Fatal("WeNew H3 profile = nil")
-	}
-	if profile.Video.References.MaxImages != 9 || profile.Video.References.MaxAudios != 3 || profile.Video.References.MaxVideos != 0 {
-		t.Fatalf("reference limits = %#v", profile.Video.References)
-	}
-	if profile.Video.Duration.Min != 4 || profile.Video.Duration.Max != 15 || profile.Video.DefaultResolution != "768p" {
-		t.Fatalf("output defaults = %#v", profile.Video)
-	}
-	if profile.Video.GenerateAudio.Supported || profile.Video.Watermark.Supported || containsCapabilityString(profile.Video.Operations, "audio_to_video") {
-		t.Fatalf("unsupported WeNew capabilities = %#v", profile.Video)
-	}
-}
 func TestValidateVolcengineArkFullModalReferenceRejectsTextAndAudioOnly(t *testing.T) {
 	profile := DefaultModelCapabilityConfigForModel("volcengine-ark-video", "doubao-seedance-2-0-260128").Video
 	input := mtdadaGenerationInput{
@@ -570,11 +441,11 @@ func TestValidateVideoTaskIgnoresGlobalResolutionWhenCatalogDeclaresNone(t *test
 }
 
 func TestNormalizeVideoCapabilityAllowsOmittedResolution(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("newapi-channel-2", "endpoint-video").Video
+	profile := DefaultModelCapabilityConfigForModel("newapi", "endpoint-video").Video
 	profile.Resolutions = nil
 	profile.DefaultResolution = ""
 
-	result, err := NormalizeModelCapabilityConfig("video", "newapi-channel-2", &ModelCapabilityConfig{Version: 1, Video: profile})
+	result, err := NormalizeModelCapabilityConfig("video", "newapi", &ModelCapabilityConfig{Version: 1, Video: profile})
 	if err != nil {
 		t.Fatalf("NormalizeModelCapabilityConfig() error = %v", err)
 	}
@@ -584,20 +455,20 @@ func TestNormalizeVideoCapabilityAllowsOmittedResolution(t *testing.T) {
 }
 
 func TestNormalizeVideoCapabilityAllowsOmittedRatio(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("autodl-comfyui", "minimax_h3_lightx2v_no_pic").Video
+	profile := DefaultModelCapabilityConfigForModel("newapi", "sora-2").Video
 	profile.Ratios = nil
 	profile.DefaultRatio = ""
 	profile.Resolutions = []string{"480p竖", "480p横"}
 	profile.DefaultResolution = "480p竖"
 
-	result, err := NormalizeModelCapabilityConfigForModel("video", "autodl-comfyui", "minimax_h3_lightx2v_no_pic", &ModelCapabilityConfig{Version: 1, Video: profile})
+	result, err := NormalizeModelCapabilityConfigForModel("video", "newapi", "sora-2", &ModelCapabilityConfig{Version: 1, Video: profile})
 	if err != nil {
 		t.Fatalf("NormalizeModelCapabilityConfig() error = %v", err)
 	}
 	if result.Video == nil || len(result.Video.Ratios) != 0 || result.Video.DefaultRatio != "" {
 		t.Fatalf("normalized video ratios = %#v", result.Video)
 	}
-	if err := validateVideoTask(result.Video, mtdadaGenerationInput{Config: providerConfig{Model: "minimax_h3_lightx2v_no_pic", VideoSeconds: "6", VQuality: "480p竖"}}); err != nil {
+	if err := validateVideoTask(result.Video, mtdadaGenerationInput{Config: providerConfig{Model: "sora-2", VideoSeconds: "4", VQuality: "480p竖"}}); err != nil {
 		t.Fatalf("validateVideoTask() error = %v", err)
 	}
 }
@@ -685,7 +556,7 @@ func TestCapabilitySpecFromModelCapabilityConfigAllowsAudioWithoutConfig(t *test
 }
 
 func TestValidateVideoTaskRequiresDeclaredMinimumImages(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("newapi-channel-2", "image-required-video").Video
+	profile := DefaultModelCapabilityConfigForModel("newapi", "image-required-video").Video
 	profile.References.MinImages = 1
 	profile.References.MaxImages = 2
 	profile.Operations = []string{"image_to_video"}

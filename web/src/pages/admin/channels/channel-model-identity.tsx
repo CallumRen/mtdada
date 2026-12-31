@@ -1,6 +1,6 @@
 import { ModelIcon } from "@/components/model-picker";
 import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
-import type { ChannelModel } from "@/services/api/wallet";
+import type { ChannelModel } from "@/services/api/channel-models";
 
 const capabilityNames = { text: "文本", image: "图片", video: "视频", audio: "音频", "": "待配置" };
 

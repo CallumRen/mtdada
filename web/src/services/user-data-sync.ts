@@ -21,7 +21,7 @@ import { useMtdadaHistoryStore } from "@/stores/mtdada/use-mtdada-history-store"
 import { repairMissingMtdadaAssets, rebindInconsistentMtdadaAssets } from "@/services/mtdada-asset-repair";
 import { mtdadaNodeToAsset } from "@/lib/mtdada/mtdada-node-asset";
 import { mtdadaPromptAssetMentionIds } from "@/lib/mtdada/mtdada-resource-references";
-import { applyAgentMtdadaPatch, mergeThreeWayValue, type AgentMtdadaPatch } from "@/lib/mtdada/agent-mtdada-patch";
+import { mergeThreeWayValue } from "@/lib/mtdada/merge-three-way";
 import { collectLocalMediaKeys, ensureRemoteResourceReferences, restoreRemoteTextNodeContents } from "./user-data-sync-media";
 import { submitMtdadaMutationBatches, type MtdadaMutationBatchState } from "./mtdada-mutation-batches";
 import { mtdadaEditLeases } from "./mtdada-edit-leases";
@@ -425,19 +425,19 @@ export async function loadMtdadaProjectForEditing(id: string, options: { onLoad?
 }
 
 // Project remote changes into the live editor while retaining authored edits.
-const agentMtdadaListeners = new Set<(project: MtdadaProject, previous: MtdadaProject | undefined, source?: "sync" | "agent") => void>();
+const mtdadaListeners = new Set<(project: MtdadaProject, previous: MtdadaProject | undefined) => void>();
 
-export function subscribeAgentMtdadaRefresh(listener: (project: MtdadaProject, previous: MtdadaProject | undefined, source?: "sync" | "agent") => void) {
-    agentMtdadaListeners.add(listener);
+export function subscribeMtdadaRefresh(listener: (project: MtdadaProject, previous: MtdadaProject | undefined) => void) {
+    mtdadaListeners.add(listener);
     return () => {
-        agentMtdadaListeners.delete(listener);
+        mtdadaListeners.delete(listener);
     };
 }
 
-export async function refreshMtdadaAfterAgent(id: string, source: "sync" | "agent" = "agent") {
+export async function refreshMtdadaFromCloud(id: string) {
     const epoch = sessionEpoch;
     return withRemoteUserDataSyncExclusive(async () => {
-        if (!activeRemoteUserId) throw new Error("请先登录再刷新 Agent 画布结果");
+        if (!activeRemoteUserId) throw new Error("请先登录再刷新 云端画布结果");
         // A lost response may already include our submitted text. Resolve its
         // receipt before merging snapshots, or its insertion could be applied twice.
         if (pendingMtdadaMutations.has(id)) {
@@ -455,9 +455,6 @@ export async function refreshMtdadaAfterAgent(id: string, source: "sync" | "agen
 
         let projected = project;
         if (current && (cachedDirty || !sameMtdadaContent(baseline, current)) && !sameMtdadaContent(current, project)) {
-            // A missing/out-of-order Agent delta is recoverable when local and remote
-            // edits touch different fields. Rebase the cloud snapshot onto the live
-            // editor before escalating to a user-visible conflict.
             if (!cachedDirty && current.revision === project.revision && baseline?.revision === project.revision && sameMtdadaContent(baseline, project)) {
                 useSyncProgressStore.getState().setProjectProgress(id, { phase: "pending", message: "本地修改等待保存到云端" });
                 scheduleRemoteUserDataSync();
@@ -467,8 +464,8 @@ export async function refreshMtdadaAfterAgent(id: string, source: "sync" | "agen
                 if (!baseline || (cachedDirty && !baselineClean)) throw new Error("缺少画布合并基线");
                 projected = rebaseMtdadaLocalEdits(baseline, project, current);
             } catch (error) {
-                await preserveAgentConflict(current);
-                throw error instanceof Error ? error : new Error("Agent 更新与本地编辑存在不可自动合并的冲突");
+                await preserveCloudConflict(current);
+                throw error instanceof Error ? error : new Error("云端更新与本地编辑存在不可自动合并的冲突");
             }
         }
 
@@ -486,13 +483,13 @@ export async function refreshMtdadaAfterAgent(id: string, source: "sync" | "agen
                 ? viewport
                 : null;
         projected = { ...projected, viewport: validViewport(current?.viewport) || validViewport(project.viewport) || { x: 0, y: 0, k: 1 }, remoteContentHash: hash };
-        if (epoch !== sessionEpoch || useMtdadaStore.getState().openProject(id) !== (current || null)) throw new Error("画布仍在更新，请重新同步 Agent 结果");
+        if (epoch !== sessionEpoch || useMtdadaStore.getState().openProject(id) !== (current || null)) throw new Error("画布仍在更新，请重新同步 云端结果");
         try {
             if (!sameMtdadaContent(current, projected)) {
-                for (const listener of agentMtdadaListeners) listener(projected, current, source);
+                for (const listener of mtdadaListeners) listener(projected, current);
             }
         } catch (error) {
-            if (current) await preserveAgentConflict(current);
+            if (current) await preserveCloudConflict(current);
             throw error;
         }
         acknowledgedProjects.set(id, { ...project, viewport: projected.viewport, remoteContentHash: hash });
@@ -501,62 +498,14 @@ export async function refreshMtdadaAfterAgent(id: string, source: "sync" | "agen
         await flushMtdadaStorePersistence();
         await persistConfirmedMtdadaBaselines();
         const pending = !sameMtdadaContent(project, projected);
-        useSyncProgressStore.getState().setProjectProgress(id, { phase: pending ? "pending" : "done", message: pending ? "Agent 结果已合并，本地修改等待保存" : "已同步 Agent 画布结果" });
+        useSyncProgressStore.getState().setProjectProgress(id, { phase: pending ? "pending" : "done", message: pending ? "云端结果已合并，本地修改等待保存" : "已同步 云端画布结果" });
         if (pending) scheduleRemoteUserDataSync();
         return projected;
     });
 }
 
-export async function applyAgentMtdadaPatches(id: string, patches: AgentMtdadaPatch[]) {
-    const epoch = sessionEpoch;
-    return withRemoteUserDataSyncExclusive(async () => {
-        if (epoch !== sessionEpoch || !activeRemoteUserId) throw new Error("账号已切换或未登录，已停止 Agent 画布同步");
-        const baseline = acknowledgedProjects.get(id);
-        const current = useMtdadaStore.getState().projects.find((project) => project.id === id);
-        if (!baseline || !current) throw new Error("缺少画布同步基线，需要重新读取画布");
-        let remote = baseline;
-        let projected = current;
-        // A rejected delta requests a snapshot through createAgentMtdadaSync.
-        // Only that reconciliation can distinguish stale replay from a conflict.
-        if (incrementalSession && !verifiedProjects.has(id) && baseline.remoteContentHash !== (await mtdadaContentHash(baseline))) throw new Error("本地画布基线尚未核对，等待自动校准");
-        if (current.revision !== baseline.revision || !Number.isSafeInteger(baseline.revision)) throw new Error("画布同步基线已变化");
-        const orderedPatches: AgentMtdadaPatch[] = [];
-        const seenRevisions = new Set<number>();
-        for (const patch of [...patches].sort((left, right) => (left.revision ?? 0) - (right.revision ?? 0))) {
-            if (!Number.isSafeInteger(patch.revision) || !Number.isSafeInteger(patch.baseRevision)) throw new Error("Agent 增量缺少版本，请重新读取画布");
-            if (seenRevisions.has(patch.revision!)) continue;
-            seenRevisions.add(patch.revision!);
-            orderedPatches.push(patch);
-        }
-        for (const patch of orderedPatches) {
-            if (patch.revision! <= remote.revision!) continue;
-            if (patch.baseRevision !== remote.revision || patch.revision !== patch.baseRevision! + 1) throw new Error("Agent 画布增量版本不连续，请重新读取画布");
-            remote = { ...applyAgentMtdadaPatch(remote, patch), revision: patch.revision };
-            projected = { ...applyAgentMtdadaPatch(projected, patch), revision: patch.revision };
-        }
-        if (projected === current) return current;
-        const hash = await mtdadaContentHash(remote);
-        if (epoch !== sessionEpoch || useMtdadaStore.getState().openProject(id) !== current) throw new Error("画布仍在更新，请重新同步 Agent 结果");
-        remote = { ...remote, remoteContentHash: hash };
-        projected = { ...projected, remoteContentHash: hash };
-        if (!sameMtdadaContent(projected, current)) {
-            for (const listener of agentMtdadaListeners) listener(projected, current);
-        }
-        acknowledgedProjects.set(id, remote);
-        verifiedProjects.add(id);
-        if (projected === current) return current;
-        useMtdadaStore.setState((state) => ({ projects: state.projects.map((project) => (project.id === id ? projected : project)) }));
-        await persistConfirmedMtdadaBaselines();
-        // Zustand persistence already coalesces store writes behind a short timer.
-        // Agent output can arrive in bursts; waiting here would serialize every
-        // patch batch behind a full-mtdada IndexedDB write and compete with paint.
-        useSyncProgressStore.getState().setProjectProgress(id, { phase: sameMtdadaContent(remote, projected) ? "done" : "pending", message: "已同步 Agent 画布结果" });
-        return projected;
-    });
-}
-
-async function preserveAgentConflict(project: MtdadaProject) {
-    useSyncProgressStore.getState().setProjectProgress(project.id, { phase: "pending", pendingChanges: 1, message: "Agent 修改等待按原操作自动重放" });
+async function preserveCloudConflict(project: MtdadaProject) {
+    useSyncProgressStore.getState().setProjectProgress(project.id, { phase: "pending", pendingChanges: 1, message: "云端修改等待按原操作自动重放" });
     scheduleRemoteUserDataSync();
 }
 
@@ -1503,7 +1452,7 @@ async function reconcileMtdadaLocalEdits(id: string, rejected?: PendingMtdadaMut
         if (!latest) throw new Error("画布已关闭");
         if (latest !== local) project = { ...rebaseMtdadaLocalEdits(local, project, latest), remoteContentHash: hash };
     }
-    for (const listener of agentMtdadaListeners) listener(project, local, "sync");
+    for (const listener of mtdadaListeners) listener(project, local);
     useMtdadaStore.setState((state) => ({ projects: state.projects.map((item) => (item.id === id ? project : item)) }));
     await flushMtdadaStorePersistence();
     ensureSession();
@@ -1739,7 +1688,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                 // A reload in that gap still has the pre-merge draft. Reapply
                 // its staged projection once, preserving later local input.
                 const projected = rebaseMtdadaLocalEdits(pendingJournal.rebaseSource, pendingJournal.localPrepared, current);
-                for (const listener of agentMtdadaListeners) listener(projected, current, "sync");
+                for (const listener of mtdadaListeners) listener(projected, current);
                 useMtdadaStore.setState((state) => ({ projects: state.projects.map((item) => (item.id === source.id ? projected : item)) }));
                 await flushMtdadaStorePersistence();
                 requireCurrentSession();
@@ -1827,7 +1776,7 @@ async function saveRemoteUserDataBatch(uploaded: Map<string, string>, options: {
                 projected = { ...rebaseMtdada(preparedForMutation, acknowledged, latest), remoteContentHash: remoteHash };
             }
             if (!sameMtdadaContent(latest, projected)) {
-                for (const listener of agentMtdadaListeners) listener(projected, latest, "sync");
+                for (const listener of mtdadaListeners) listener(projected, latest);
             }
             useMtdadaStore.setState((state) => ({ projects: state.projects.map((project) => (project === latest ? projected : project)) }));
             await flushMtdadaStorePersistence();

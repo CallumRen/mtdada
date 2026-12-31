@@ -15,32 +15,11 @@ import (
 
 // Models 是应用持久化表的唯一清单，服务启动和跨数据库迁移必须共用它。
 func Models() []any {
-	return append(teamModels(), []any{
+	return []any{
 		&model.ChannelWebsite{},
 		&model.ChannelCatalogSnapshot{},
 		&model.ChannelProtocolSelection{},
-		&model.CloudAgentExecution{},
-		&model.CloudAgentHistoryArchive{},
 		&model.UploadReservation{},
-		&model.CloudAgentPiSession{},
-		&model.AgentStorageUsage{},
-		&model.CloudAgentEventRecord{},
-		&model.CloudAgentMessageRecord{},
-		&model.CloudAgentMtdadaMutation{},
-		&model.CloudAgentResourceLease{},
-		&model.CloudAgentGeminiCache{},
-		&model.AgentProfile{},
-		&model.AgentLesson{},
-		&model.AgentMemorySetting{},
-		&model.AgentMemoryProposal{},
-		&model.AgentMemoryRevision{},
-		&model.AgentMemoryDocument{},
-		&model.AgentMemoryDocumentRevision{},
-		&model.MCPServerTemplate{},
-		&model.MCPConnection{},
-		&model.MCPConnectionGrant{},
-		&model.MCPStorageUsage{},
-		&model.MCPToolExecution{},
 		&model.User{},
 		&model.UserGroup{},
 		&model.UserGroupChannel{},
@@ -51,7 +30,6 @@ func Models() []any {
 		&model.OAuthState{},
 		&model.EmailVerificationCode{},
 		&model.EmailLog{},
-		&model.UserNotificationSetting{},
 		&model.AuthVerification{},
 		&model.NotificationQuota{},
 		&model.SMSChannel{},
@@ -69,27 +47,15 @@ func Models() []any {
 		&model.ModelPricing{},
 		&model.CreditAccount{},
 		&model.CreditLedgerEntry{},
-		&model.ReferralProfile{},
-		&model.ReferralBinding{},
-		&model.ReferralCommission{},
 		&model.BillingOrder{},
 		&model.MediaParseLog{},
-		&model.TopupProduct{},
-		&model.PaymentProviderConfig{},
-		&model.PaymentOrder{},
-		&model.PaymentNotification{},
-		&model.PaymentReconciliationRun{},
-		&model.PaymentReconciliationItem{},
 		&model.UserStorageGrant{},
 		&model.UserStorageState{},
-		&model.RedeemBatch{},
-		&model.RedeemCode{},
 		&model.AdminAuditEvent{},
 		&model.UserDailyActivity{},
 		&model.SystemSetting{},
 		&model.DatabaseBackup{},
 		&model.PluginPlatformState{},
-		&model.UserPluginState{},
 		&model.ArkPrivateAssetBinding{},
 		&model.ArkPortraitSession{},
 		&model.ArkPortraitGroup{},
@@ -98,12 +64,6 @@ func Models() []any {
 		&model.UserOSSSetting{},
 		&model.StorageLocation{},
 		&model.UserDailyUploadUsage{},
-		&model.Skill{},
-		&model.SkillLibraryCategory{},
-		&model.SkillVersion{},
-		&model.SkillFile{},
-		&model.UserSkillState{},
-		&model.BuiltinSkillTombstone{},
 		&model.Tool{},
 		&model.ToolFavorite{},
 		&model.Resource{},
@@ -114,34 +74,11 @@ func Models() []any {
 		&model.AnnouncementImageDraft{},
 		&model.Asset{},
 		&model.AssetFolder{},
-		&model.ProjectAssetLink{},
-		&model.ProjectAssetFolder{},
-		&model.ProjectAssetCandidate{},
 		&model.AssetVersion{},
 		&model.AssetRepresentation{},
 		&model.VoiceProfile{},
 		&model.CharacterVoiceBinding{},
-		&model.Project{},
-		&model.EcommerceProject{},
-		&model.EcommerceKnowledgeSource{},
-		&model.EcommerceKnowledgeEntry{},
-		&model.EcommerceCreativeRecommendation{},
-		&model.EcommerceAgentAnalysis{},
-		&model.EcommerceAgentRun{},
-		&model.EcommerceAgentPage{},
-		&model.EcommerceAgentMtdadaVersion{},
 		&model.StyleProfile{},
-		&model.ProjectUnit{},
-		&model.MtdadaUnitLink{},
-		&model.Shot{},
-		&model.ShotRevision{},
-		&model.ShotArtifact{},
-		&model.ShotAssetReference{},
-		&model.WorkflowTemplateVersion{},
-		&model.WorkflowInstance{},
-		&model.WorkflowStepInstance{},
-		&model.WorkflowStepTask{},
-		&model.ProductionTaskLink{},
 		&model.MtdadaProject{},
 		&model.MtdadaSnapshot{},
 		&model.MtdadaSnapshotResource{},
@@ -151,10 +88,6 @@ func Models() []any {
 		&model.WorkbenchPreset{},
 		&model.PoseLibrarySource{},
 		&model.PoseLibraryItem{},
-		&model.InspirationFeedEntry{},
-		&model.DiscoverMtdada{},
-		&model.DiscoverMtdadaLike{},
-		&model.DiscoverMtdadaClone{},
 		&model.MtdadaShare{},
 		&model.MtdadaTransferExport{},
 		&model.MtdadaTransferImport{},
@@ -165,8 +98,6 @@ func Models() []any {
 		&model.BannerAnnouncement{},
 		&model.Task{},
 		&model.TaskResourceReference{},
-		&model.CreationRun{},
-		&model.CreationSubmission{},
 		&model.CreationConversation{},
 		&model.CreationConversationMessage{},
 		&model.CreationConversationResource{},
@@ -174,34 +105,10 @@ func Models() []any {
 		&model.TaskLog{},
 		&model.Result{},
 		&model.UserFeedback{},
-		&model.DramaProduction{},
-		&model.DramaSettingsPreset{},
-		&model.DramaCast{},
-		&model.DramaEpisode{},
-		&model.DramaShot{},
-		&model.DramaTake{},
-		&model.DramaSegment{},
-		&model.DramaJob{},
-		&model.EcommerceRound{},
-		&model.BridgeDevice{},
-		&model.BridgePairingSession{},
-		&model.BridgeCapabilitySnapshot{},
-		&model.BridgeJob{},
-		&model.BridgeJobAttempt{},
-		&model.BridgeControlOutbox{},
-		&model.BridgeJobEvent{},
-		&model.BridgeArtifact{},
-		&model.BridgeSessionGrant{},
-	}...)
+	}
 }
 
 func migrateSchemaV1(db *gorm.DB) error {
-	// 旧表只保存 Updream 目录状态，与本地技能主键没有可迁移关系；首次升级时按产品要求清空重建。
-	if db.Migrator().HasColumn(&model.UserSkillState{}, "skill_dir") && !db.Migrator().HasColumn(&model.UserSkillState{}, "skill_id") {
-		if err := db.Migrator().DropTable(&model.UserSkillState{}); err != nil {
-			return err
-		}
-	}
 	if err := widenPostgresAssetIDColumns(db); err != nil {
 		return err
 	}
@@ -209,9 +116,6 @@ func migrateSchemaV1(db *gorm.DB) error {
 		return err
 	}
 	if err := db.AutoMigrate(Models()...); err != nil {
-		return err
-	}
-	if err := backfillProjectUnitWordCounts(db); err != nil {
 		return err
 	}
 	if err := migrateChannelModelPriceTierSelectors(db); err != nil {
@@ -269,25 +173,6 @@ func migrateSchemaV35(db *gorm.DB) error {
 	return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone_nonempty ON users(phone) WHERE phone <> ''").Error
 }
 
-func backfillProjectUnitWordCounts(db *gorm.DB) error {
-	var units []model.ProjectUnit
-	if err := db.Select("id", "source_text").Where("word_count = 0 AND source_text <> ''").Find(&units).Error; err != nil {
-		return fmt.Errorf("读取待回填章节字数：%w", err)
-	}
-	return db.Transaction(func(tx *gorm.DB) error {
-		for _, unit := range units {
-			wordCount := model.ProjectUnitWordCount(unit.SourceText)
-			if err := tx.Model(&model.ProjectUnit{}).Where("id = ?", unit.ID).Update("word_count", wordCount).Error; err != nil {
-				return fmt.Errorf("回填章节 %s 字数：%w", unit.ID, err)
-			}
-		}
-		return nil
-	})
-}
-
-// migrateChannelModelPriceTierSelectors upgrades the old video-only unique key to
-// a canonical SKU selector key. It never changes task, route-attempt, or billing
-// foreign keys, so completed work remains auditable after a product SKU merge.
 func migrateChannelModelPriceTierSelectors(db *gorm.DB) error {
 	if !db.Migrator().HasTable(&model.ChannelModelPriceTier{}) {
 		return nil
@@ -582,8 +467,6 @@ type varcharColumnMigration struct {
 
 var assetIDColumnMigrations = []varcharColumnMigration{
 	{table: "assets", column: "id", statement: `ALTER TABLE "assets" ALTER COLUMN "id" TYPE varchar(80)`},
-	{table: "project_asset_links", column: "asset_id", statement: `ALTER TABLE "project_asset_links" ALTER COLUMN "asset_id" TYPE varchar(80)`},
-	{table: "project_asset_candidates", column: "resolved_asset_id", statement: `ALTER TABLE "project_asset_candidates" ALTER COLUMN "resolved_asset_id" TYPE varchar(80)`},
 	{table: "asset_versions", column: "asset_id", statement: `ALTER TABLE "asset_versions" ALTER COLUMN "asset_id" TYPE varchar(80)`},
 }
 

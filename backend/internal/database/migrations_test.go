@@ -13,7 +13,7 @@ import (
 
 func createUnrelatedUpgradeTables(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if err := db.AutoMigrate(&model.DramaCast{}, &model.DramaEpisode{}, &model.DramaShot{}, &model.DramaJob{}, &model.DramaSegment{}, &model.DramaTake{}, &model.ApiCallLog{}); err != nil {
+	if err := db.AutoMigrate(&model.ApiCallLog{}, &model.Task{}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -92,9 +92,6 @@ func TestMigrateSchemaRecordsAndValidatesVersion(t *testing.T) {
 	if !db.Migrator().HasTable(&model.UploadReservation{}) {
 		t.Fatal("upload reservation migration missing")
 	}
-	if !db.Migrator().HasIndex(&model.DramaSettingsPreset{}, "idx_drama_settings_presets_user_updated") || !db.Migrator().HasIndex(&model.DramaSettingsPreset{}, "idx_drama_settings_presets_user_name") {
-		t.Fatal("short drama settings preset migration missing")
-	}
 	if !db.Migrator().HasTable(&model.WorkbenchTool{}) || !db.Migrator().HasTable(&model.WorkbenchPreset{}) {
 		t.Fatal("schema migration v54 did not create workbench tool and preset tables")
 	}
@@ -107,23 +104,10 @@ func TestMigrateSchemaRecordsAndValidatesVersion(t *testing.T) {
 	if !db.Migrator().HasIndex(&schemaMigration{}, "idx_schema_migrations_applied_at") {
 		t.Fatal("schema migration v2 did not create the applied_at index")
 	}
-	if !db.Migrator().HasIndex(&model.ProjectAssetCandidate{}, "idx_project_asset_candidates_pending_identity") {
-		t.Fatal("schema migration v3 did not create candidate identity index")
-	}
-	if !db.Migrator().HasTable(&model.AgentProfile{}) || !db.Migrator().HasIndex(&model.AgentProfile{}, "idx_agent_profiles_scope") {
-		t.Fatal("schema migration v15 did not create scoped Agent profiles")
-	}
-	if !db.Migrator().HasTable(&model.AgentLesson{}) || !db.Migrator().HasIndex(&model.AgentLesson{}, "idx_agent_lessons_status") {
-		t.Fatal("schema migration v16 did not create Agent lessons")
-	}
-	if !db.Migrator().HasIndex(&model.AgentLesson{}, "idx_agent_lessons_author_status") {
-		t.Fatal("schema migration v17 did not create owner status index")
-	}
-	if !db.Migrator().HasTable(&model.AgentMemorySetting{}) {
-		t.Fatal("schema migration v18 did not create agent memory settings")
-	}
-	if !db.Migrator().HasColumn(&model.PaymentProviderConfig{}, "plugin_version") || !db.Migrator().HasColumn(&model.PaymentOrder{}, "plugin_version") {
-		t.Fatal("schema migration v19 did not add payment plugin version columns")
+	for _, table := range []string{"projects", "project_asset_links", "project_asset_candidates", "project_asset_folders", "user_notification_settings", "user_plugin_states", "teams", "payment_orders"} {
+		if db.Migrator().HasTable(table) {
+			t.Errorf("unexpected table %s", table)
+		}
 	}
 	if !db.Migrator().HasTable(&model.BannerAnnouncement{}) {
 		t.Fatal("schema migration v20 did not create banner announcements")
@@ -146,58 +130,12 @@ func TestMigrateSchemaRecordsAndValidatesVersion(t *testing.T) {
 		!db.Migrator().HasColumn(&model.EmailVerificationCode{}, "attempts") {
 		t.Fatal("schema migration v35 did not add authentication verification fields")
 	}
-	if !db.Migrator().HasTable(&model.CloudAgentGeminiCache{}) {
-		t.Fatal("schema migration v36 did not create Gemini cache table")
-	}
 	if err := MigrateSchema(db); err != nil {
 		t.Fatalf("migration should be idempotent: %v", err)
 	}
 }
 
-func TestMigrateSchemaV118PreservesLegacyDramaVideoLengths(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:" + t.Name() + "?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		"ALTER TABLE drama_segments DROP COLUMN prompt_content_duration_ms",
-		"ALTER TABLE drama_segments DROP COLUMN video_content_duration_ms",
-		"ALTER TABLE drama_takes DROP COLUMN content_duration_ms",
-		"DELETE FROM schema_migrations WHERE version = 118",
-		"INSERT INTO drama_segments (id, video_resource_id, prompt_seconds, video_seconds) VALUES ('segment', 'video', 15, 15)",
-		"INSERT INTO drama_takes (id, owner_id, kind, resource_id, duration_ms) VALUES ('take', 'segment', 'video', 'video', 14940)",
-	} {
-		if err := db.Exec(statement).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	for range 2 {
-		if err := MigrateSchema(db); err != nil {
-			t.Fatal(err)
-		}
-	}
-	var segment model.DramaSegment
-	if err := db.Where("prompt_content_duration_ms IS NULL AND video_content_duration_ms IS NULL").First(&segment, "id = ?", "segment").Error; err != nil {
-		t.Fatal(err)
-	}
-	var take model.DramaTake
-	if err := db.Where("content_duration_ms IS NULL").First(&take, "id = ?", "take").Error; err != nil {
-		t.Fatal(err)
-	}
-	if segment.VideoResourceID != "video" || segment.PromptSeconds != 15 || segment.VideoSeconds != 15 || take.ResourceID != "video" || take.DurationMs != 14940 {
-		t.Fatalf("unexpected migrated segment and take: %+v, %+v", segment, take)
-	}
-}
-
-func TestMigrateSchemaV56UpgradesProviderCatalogV55(t *testing.T) {
+func TestMigrateSchemaV56RebuildsIndexes(t *testing.T) {
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-sql-perf-v56?mode=memory&cache=shared"})
 	if err != nil {
 		t.Fatal(err)
@@ -205,12 +143,9 @@ func TestMigrateSchemaV56UpgradesProviderCatalogV55(t *testing.T) {
 	if err := MigrateSchema(db); err != nil {
 		t.Fatal(err)
 	}
-	var catalogMigration schemaMigration
-	if err := db.First(&catalogMigration, "version = ?", 55).Error; err != nil {
+	var previous schemaMigration
+	if err := db.First(&previous, "version = ?", 54).Error; err != nil {
 		t.Fatal(err)
-	}
-	if catalogMigration.Name != "provider_catalog_source" || catalogMigration.Checksum != "sha256:provider-catalog-source-v55" {
-		t.Fatalf("provider catalog migration identity changed: %#v", catalogMigration)
 	}
 	for _, item := range []struct {
 		entity any
@@ -241,7 +176,7 @@ func TestMigrateSchemaV56UpgradesProviderCatalogV55(t *testing.T) {
 		}
 	}
 	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from provider catalog v55: %v", err)
+		t.Fatalf("index migration: %v", err)
 	}
 	for _, table := range []string{"api_call_logs", "tasks"} {
 		var epoch int64
@@ -265,14 +200,11 @@ func TestMigrateSchemaV56UpgradesProviderCatalogV55(t *testing.T) {
 		}
 	}
 	var after schemaMigration
-	if err := db.First(&after, "version = ?", 55).Error; err != nil {
+	if err := db.First(&after, "version = ?", 54).Error; err != nil {
 		t.Fatal(err)
 	}
-	if after != catalogMigration {
-		t.Fatalf("v56 rewrote provider catalog migration: before=%#v after=%#v", catalogMigration, after)
-	}
-	if !db.Migrator().HasColumn(&model.ModelChannel{}, "CatalogProviderID") || !db.Migrator().HasColumn(&model.ChannelModel{}, "CatalogModelKey") {
-		t.Fatal("provider catalog columns missing after v56 upgrade")
+	if after != previous {
+		t.Fatalf("v56 rewrote v54 migration: before=%#v after=%#v", previous, after)
 	}
 	if err := MigrateSchema(db); err != nil {
 		t.Fatalf("v56 upgrade should be idempotent: %v", err)
@@ -368,142 +300,6 @@ func TestMigrateSchemaV35UpgradesExistingDatabase(t *testing.T) {
 	}
 	if !db.Migrator().HasColumn(&model.EmailVerificationCode{}, "attempts") {
 		t.Fatal("migration v35 did not restore email verification attempts")
-	}
-}
-
-func TestMigrateSchemaV15UpgradesExistingDatabase(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-agent-profiles-v15?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrator().DropTable(&model.AgentProfile{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Where("version = ?", 15).Delete(&schemaMigration{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from v14: %v", err)
-	}
-	if !db.Migrator().HasTable(&model.AgentProfile{}) || !db.Migrator().HasIndex(&model.AgentProfile{}, "idx_agent_profiles_scope") {
-		t.Fatal("v15 upgrade did not install Agent profile table and scope index")
-	}
-	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
-		t.Fatalf("unexpected upgraded schema status: %+v, %v", status, err)
-	}
-}
-
-func TestMigrateSchemaV16UpgradesExistingDatabase(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-agent-lessons-v16?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrator().DropTable(&model.AgentLesson{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Where("version = ?", 16).Delete(&schemaMigration{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from v15: %v", err)
-	}
-	if !db.Migrator().HasTable(&model.AgentLesson{}) || !db.Migrator().HasIndex(&model.AgentLesson{}, "idx_agent_lessons_status") {
-		t.Fatal("v16 upgrade did not install Agent lesson table and status index")
-	}
-	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
-		t.Fatalf("unexpected upgraded schema status: %+v, %v", status, err)
-	}
-}
-
-func TestMigrateSchemaV17UpgradesExistingDatabase(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-agent-lessons-v17?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrator().DropIndex(&model.AgentLesson{}, "idx_agent_lessons_author_status"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Where("version = ?", 17).Delete(&schemaMigration{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from v16: %v", err)
-	}
-	if !db.Migrator().HasIndex(&model.AgentLesson{}, "idx_agent_lessons_author_status") {
-		t.Fatal("v17 upgrade did not install owner status index")
-	}
-	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
-		t.Fatalf("unexpected upgraded schema status: %+v, %v", status, err)
-	}
-}
-
-func TestMigrateSchemaV18UpgradesExistingDatabase(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-agent-memory-settings-v18?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrator().DropTable(&model.AgentMemorySetting{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Where("version = ?", 18).Delete(&schemaMigration{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from v17: %v", err)
-	}
-	if !db.Migrator().HasTable(&model.AgentMemorySetting{}) {
-		t.Fatal("v18 upgrade did not install agent memory settings")
-	}
-	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
-		t.Fatalf("unexpected upgraded schema status: %+v, %v", status, err)
-	}
-}
-
-func TestMigrateSchemaV19AddsPaymentPluginVersion(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-payment-plugin-version-v19?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrator().DropColumn(&model.PaymentProviderConfig{}, "PluginVersion"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Migrator().DropColumn(&model.PaymentOrder{}, "PluginVersion"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Where("version = ?", 19).Delete(&schemaMigration{}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatalf("upgrade from v18: %v", err)
-	}
-	if !db.Migrator().HasColumn(&model.PaymentProviderConfig{}, "plugin_version") {
-		t.Fatal("v19 upgrade did not add payment_provider_configs.plugin_version")
-	}
-	if !db.Migrator().HasColumn(&model.PaymentOrder{}, "plugin_version") {
-		t.Fatal("v19 upgrade did not add payment_orders.plugin_version")
-	}
-	status, err := ReadSchemaStatus(db)
-	if err != nil || !status.Ready || status.Current != CurrentSchemaVersion {
-		t.Fatalf("unexpected upgraded schema status: %+v, %v", status, err)
 	}
 }
 
@@ -680,22 +476,6 @@ func TestMigrateSchemaV8AllowsReusingArchivedLogicalModelCode(t *testing.T) {
 	}
 }
 
-func TestMigrateSchemaV12AddsAgentTokenChargeLimit(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-agent-token-charge-limit?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec(`CREATE TABLE billing_orders (id text PRIMARY KEY)`).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := migrateSchemaV12(db); err != nil {
-		t.Fatal(err)
-	}
-	if !db.Migrator().HasColumn(&model.BillingOrder{}, "ChargeLimitMicrocredits") {
-		t.Fatal("migration v12 did not add Agent token charge limit")
-	}
-}
-
 func TestMigrateSchemaRejectsChecksumMismatch(t *testing.T) {
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-checksum?mode=memory&cache=shared"})
 	if err != nil {
@@ -720,15 +500,11 @@ func TestMigrateSchemaV3NormalizesLegacyAccessoryCategory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Asset{}, &model.ProjectAssetCandidate{}); err != nil {
+	if err := db.AutoMigrate(&model.Asset{}); err != nil {
 		t.Fatal(err)
 	}
 	asset := model.Asset{ID: "asset-1", UserID: "user-1", Kind: "image", Category: model.AssetCategory("accessory"), Title: "旧配饰"}
-	candidate := model.ProjectAssetCandidate{ID: "candidate-1", ProjectID: "project-1", Name: "旧配饰候选", Category: model.AssetCategory("accessory"), Status: "pending_confirmation"}
 	if err := db.Create(&asset).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Create(&candidate).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateSchemaV3(db); err != nil {
@@ -737,14 +513,8 @@ func TestMigrateSchemaV3NormalizesLegacyAccessoryCategory(t *testing.T) {
 	if err := db.First(&asset, "id = ?", asset.ID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.First(&candidate, "id = ?", candidate.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if asset.Category != model.AssetCategoryProp || candidate.Category != model.AssetCategoryProp {
-		t.Fatalf("legacy accessory categories = %q/%q, want prop/prop", asset.Category, candidate.Category)
-	}
-	if candidate.NameKey != model.AssetCandidateNameKey(candidate.Name) {
-		t.Fatalf("candidate name key = %q", candidate.NameKey)
+	if asset.Category != model.AssetCategoryProp {
+		t.Fatalf("legacy accessory category = %q, want prop", asset.Category)
 	}
 }
 
@@ -756,7 +526,7 @@ func TestMigrateSchemaV4AddsResourceUploadKeyToExistingSchema(t *testing.T) {
 	if err := db.Exec(`CREATE TABLE resources (id TEXT PRIMARY KEY, user_id TEXT NOT NULL)`).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{}, &model.BillingOrder{}, &model.OAuthState{}); err != nil {
+	if err := db.AutoMigrate(&model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{}, &model.BillingOrder{}, &model.Task{}, &model.OAuthState{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&schemaMigration{}); err != nil {
@@ -800,13 +570,16 @@ func TestMigrateSchemaRepairsLegacyAssetFoldersMigrationOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.AutoMigrate(&model.Resource{}, &model.Asset{}, &model.AssetFolder{}, &model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{}, &model.BillingOrder{}, &model.OAuthState{}); err != nil {
+	if err := db.AutoMigrate(&model.Resource{}, &model.Asset{}, &model.AssetFolder{}, &model.ModelChannel{}, &model.ChannelModel{}, &model.ChannelModelPriceTier{}, &model.BillingOrder{}, &model.Task{}, &model.OAuthState{}); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.AutoMigrate(&schemaMigration{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range schemaMigrations[:5] {
+	for _, item := range schemaMigrations {
+		if item.version >= 6 {
+			break
+		}
 		if err := db.Create(&schemaMigration{Version: item.version, Name: item.name, Checksum: item.checksum, AppliedAt: time.Now().UTC()}).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -892,24 +665,6 @@ func TestRequireSchemaVersionRejectsUninitializedDatabase(t *testing.T) {
 	}
 }
 
-func TestMigrateSchemaV13AddsCloudAgentMtdadaMutation(t *testing.T) {
-	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-cloud-agent-mtdada-mutation?mode=memory&cache=shared"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := MigrateSchema(db); err != nil {
-		t.Fatal(err)
-	}
-	if !db.Migrator().HasTable(&model.CloudAgentMtdadaMutation{}) {
-		t.Fatal("migration v13 did not create cloud agent mtdada mutation table")
-	}
-	for _, field := range []string{"RunID", "BeforeSnapshotHash", "AfterSnapshotHash", "BeforeJSON", "HasSubmittedTask", "Status"} {
-		if !db.Migrator().HasColumn(&model.CloudAgentMtdadaMutation{}, field) {
-			t.Fatalf("migration v13 did not add %s", field)
-		}
-	}
-}
-
 func TestMigrateSchemaV30AddsBuiltinTools(t *testing.T) {
 	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-builtin-tools-v30?mode=memory&cache=shared"})
 	if err != nil {
@@ -968,12 +723,12 @@ func TestToolsUpgradeFromMain29PreservesMigrationChecksums(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, version := range []int64{28, 29} {
+	for _, version := range []int64{26, 27} {
 		var record schemaMigration
 		if err := db.First(&record, version).Error; err != nil {
 			t.Fatal(err)
 		}
-		expected := map[int64]string{28: "sha256:agent-execution-journal-v28", 29: "sha256:agent-resource-leases-v29-20260919"}
+		expected := map[int64]string{26: "sha256:channel-model-description-v26", 27: "sha256:channel-credit-cost-v27"}
 		if record.Checksum != expected[version] {
 			t.Fatal("main checksum changed")
 		}

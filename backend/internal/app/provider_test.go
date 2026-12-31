@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"mtdada/backend/internal/model"
 	"mtdada/backend/internal/prompts"
@@ -22,41 +21,19 @@ import (
 )
 
 const testReferenceImageDataURL = "data:image/png;base64,aGVsbG8="
-const testGeminiReferenceImageDataURL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-
-func officialVideoCreateBody(t *testing.T, input mtdadaGenerationInput) map[string]any {
-	t.Helper()
-	adapter, ok := loadOfficialFallbackRegistry().Resolve(strings.TrimSpace(input.Config.InterfaceType))
-	if !ok {
-		t.Fatalf("official adapter %s missing", input.Config.InterfaceType)
-	}
-	spec, err := adapter.BuildCreate(context.Background(), protocol.RequestContext{Request: protocolRequestFromInput(input)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(spec.Body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(data, &body); err != nil {
-		t.Fatal(err)
-	}
-	return body
-}
 
 func TestProviderMediaHydrationPolicyPrefersObjectURLs(t *testing.T) {
-	prefer := providerMediaHydrationPolicyFor(context.Background(), mtdadaGenerationInput{Config: providerConfig{InterfaceType: string(model.ChannelInterfaceGrokImage)}})
+	prefer := providerMediaHydrationPolicyFor(context.Background(), mtdadaGenerationInput{Config: providerConfig{InterfaceType: string(model.ChannelInterfaceVolcengineArkImage)}})
 	if prefer.requireURL || !prefer.preferURL {
-		t.Fatalf("grok image policy = %#v", prefer)
+		t.Fatalf("ark image policy = %#v", prefer)
 	}
 	required := providerMediaHydrationPolicyFor(context.Background(), mtdadaGenerationInput{Config: providerConfig{InterfaceType: string(model.ChannelInterfaceMiniMaxVideo)}})
 	if !required.requireURL || !required.preferURL {
 		t.Fatalf("minimax policy = %#v", required)
 	}
-	bytesOnly := providerMediaHydrationPolicyFor(context.Background(), mtdadaGenerationInput{Config: providerConfig{InterfaceType: string(model.ChannelInterfaceGeminiImage)}})
+	bytesOnly := providerMediaHydrationPolicyFor(context.Background(), mtdadaGenerationInput{Config: providerConfig{InterfaceType: string(model.ChannelInterfaceOpenAIImage)}})
 	if bytesOnly.requireURL || bytesOnly.preferURL {
-		t.Fatalf("gemini image policy = %#v", bytesOnly)
+		t.Fatalf("openai image policy = %#v", bytesOnly)
 	}
 	masked := providerMediaHydrationPolicyFor(context.Background(), mtdadaGenerationInput{Config: providerConfig{InterfaceType: string(model.ChannelInterfaceOpenAIImage)}, Mask: &providerMedia{ID: "mask"}})
 	if masked.requireURL || masked.preferURL {
@@ -132,103 +109,13 @@ func TestChannelAPIURLNormalizesConfiguredVersionPrefix(t *testing.T) {
 	}
 }
 
-func TestChannelAPIURLForProtocolUsesGeminiDefault(t *testing.T) {
-	if got := ChannelAPIURLForProtocol("https://generativelanguage.googleapis.com", "/models/gemini:generateContent", model.ChannelInterfaceGeminiVeo); got != "https://generativelanguage.googleapis.com/v1beta/models/gemini:generateContent" {
-		t.Fatalf("Gemini URL = %q", got)
-	}
-}
-
-func TestChannelAPIURLForProtocolUsesAgnesOriginPollPath(t *testing.T) {
-	got := ChannelAPIURLForProtocol("https://apihub.agnes-ai.com/v1", "/agnesapi?video_id=video-1&model_name=agnes-video-2.5", model.ChannelInterfaceAgnesVideo)
-	if got != "https://apihub.agnes-ai.com/agnesapi?video_id=video-1&model_name=agnes-video-2.5" {
-		t.Fatalf("Agnes poll URL = %q", got)
-	}
-}
-
 func TestProtocolRequestURLCanResolveSameOriginRootPath(t *testing.T) {
-	got, err := protocolRequestURL("https://apihub.agnes-ai.com/v1", protocol.RequestSpec{Path: "/agnesapi?video_id=video-1&model_name=agnes-video-2.5", OriginPath: true})
+	got, err := protocolRequestURL("https://api.example.com/v1", protocol.RequestSpec{Path: "/videos?video_id=video-1&model_name=sora-2", OriginPath: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "https://apihub.agnes-ai.com/agnesapi?video_id=video-1&model_name=agnes-video-2.5" {
+	if got != "https://api.example.com/videos?video_id=video-1&model_name=sora-2" {
 		t.Fatalf("root path URL = %q", got)
-	}
-}
-
-func TestRunVideoTaskUsesDeclarativeAgnesJSONProtocol(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatalf("newPluginRuntime() error = %v", err)
-	}
-	adapter, ok := center.registrySnapshot().Resolve("agnes-video")
-	if !ok {
-		t.Fatal("declarative Agnes adapter is missing")
-	}
-	if metadata := adapter.Metadata(); metadata.Version != "2.0.1" || metadata.Execution != "declarative" || !metadata.RequiresPublicMediaURLs {
-		t.Fatalf("Agnes runtime metadata = %#v", metadata)
-	}
-
-	paths := make([]string, 0, 3)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.RequestURI())
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/videos":
-			if contentType := r.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
-				t.Errorf("Content-Type = %q, want application/json", contentType)
-			}
-			var body map[string]any
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode create body: %v", err)
-			}
-			want := map[string]any{
-				"model": "agnes-video-2.5", "prompt": "make it move", "mode": "keyframe",
-				"seconds": "5", "size": "720P", "aspect_ratio": "16:9", "n": float64(1),
-				"first_frame": server.URL + "/reference.png",
-			}
-			if !reflect.DeepEqual(body, want) {
-				t.Errorf("create body = %#v, want %#v", body, want)
-			}
-			for _, legacy := range []string{"input_reference", "input_reference[]", "preset", "resolution_name"} {
-				if _, exists := body[legacy]; exists {
-					t.Errorf("create body contains legacy field %q: %#v", legacy, body)
-				}
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"video_id":"video-1","status":"queued"}`))
-		case "GET /agnesapi":
-			if r.URL.Query().Get("video_id") != "video-1" || r.URL.Query().Get("model_name") != "agnes-video-2.5" {
-				t.Errorf("poll query = %q", r.URL.RawQuery)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"video_id":"video-1","status":"completed","metadata":{"url":"` + server.URL + `/video.mp4"}}`))
-		case "GET /video.mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	ctx := withProtocolRegistry(context.Background(), center.registrySnapshot())
-	result, err := runVideoTaskForTest(ctx, mtdadaGenerationInput{
-		Mode:            "video",
-		Prompt:          "make it move",
-		Config:          providerConfig{BaseURL: server.URL + "/v1", APIKey: "test-key", InterfaceType: "agnes-video", Model: "agnes-video-2.5", VideoSeconds: "5", Size: "16:9", VQuality: "720P"},
-		ReferenceImages: []providerMedia{{URL: server.URL + "/reference.png"}},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video, ok := result["video"].(map[string]interface{})
-	if !ok || video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", result["video"])
-	}
-	wantPaths := "POST /v1/videos,GET /agnesapi?model_name=agnes-video-2.5&video_id=video-1,GET /video.mp4"
-	if got := strings.Join(paths, ","); got != wantPaths {
-		t.Fatalf("paths = %q, want %q", got, wantPaths)
 	}
 }
 
@@ -328,9 +215,9 @@ func TestWriteMediaPartSanitizesFilenameAndSetsMimeType(t *testing.T) {
 	}
 }
 
-func TestTextProviderStreamSupportsResponsesChatAndClaude(t *testing.T) {
+func TestTextProviderStreamSupportsResponsesAndChat(t *testing.T) {
 	parse := func(data []byte, protocol string) (string, error) {
-		parser := newStreamingAgentParser(protocol, nil)
+		parser := newStreamingTextParser(protocol, nil)
 		parser.consume("text/event-stream", data)
 		parser.flush()
 		result, err := parser.result()
@@ -358,358 +245,6 @@ data: [DONE]
 `)
 	if got, err := parse(chat, "chat-completion"); err != nil || got != "第一镜：远景" {
 		t.Fatalf("Chat stream = %q, err = %v", got, err)
-	}
-
-	claude := []byte(`event: content_block_delta
-data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"第一镜"}}
-
-event: content_block_delta
-data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"：远景"}}
-
-event: message_stop
-data: {"type":"message_stop"}
-
-`)
-	if got, err := parse(claude, "claude-api"); err != nil || got != "第一镜：远景" {
-		t.Fatalf("Claude stream = %q, err = %v", got, err)
-	}
-}
-
-func TestParseAgentToolPayloadSupportsChatCompletions(t *testing.T) {
-	result, err := parseAgentToolPayload(map[string]interface{}{
-		"choices": []interface{}{map[string]interface{}{
-			"message": map[string]interface{}{
-				"content": "准备读取画布",
-				"tool_calls": []interface{}{map[string]interface{}{
-					"id":       "call-1",
-					"function": map[string]interface{}{"name": "mtdada_get_state", "arguments": `{}`},
-				}},
-			},
-		}},
-	}, "chat-completion")
-	if err != nil {
-		t.Fatalf("parseAgentToolPayload() error = %v", err)
-	}
-	if result["text"] != "准备读取画布" {
-		t.Fatalf("text = %v", result["text"])
-	}
-	calls, _ := result["toolCalls"].([]interface{})
-	if len(calls) != 1 {
-		t.Fatalf("toolCalls = %#v", result["toolCalls"])
-	}
-	call, _ := calls[0].(map[string]interface{})
-	function, _ := call["function"].(map[string]interface{})
-	if call["id"] != "call-1" || function["name"] != "mtdada_get_state" || function["arguments"] != `{}` {
-		t.Fatalf("tool call = %#v", call)
-	}
-}
-
-func TestParseAgentToolPayloadSupportsResponses(t *testing.T) {
-	result, err := parseAgentToolPayload(map[string]interface{}{
-		"output": []interface{}{
-			map[string]interface{}{"type": "reasoning", "summary": []interface{}{map[string]interface{}{"type": "summary_text", "text": "先读取画布，再决定操作"}}},
-			map[string]interface{}{"type": "message", "content": []interface{}{map[string]interface{}{"type": "output_text", "text": "开始操作"}}},
-			map[string]interface{}{"type": "function_call", "id": "fc-2", "call_id": "call-2", "name": "mtdada_apply_ops", "arguments": `{"ops":[]}`},
-		},
-	}, "responses")
-	if err != nil {
-		t.Fatalf("parseAgentToolPayload() error = %v", err)
-	}
-	if result["text"] != "开始操作" {
-		t.Fatalf("text = %v", result["text"])
-	}
-	if result["reasoning"] != "先读取画布，再决定操作" {
-		t.Fatalf("reasoning = %v", result["reasoning"])
-	}
-	calls, _ := result["toolCalls"].([]interface{})
-	if len(calls) != 1 {
-		t.Fatalf("toolCalls = %#v", result["toolCalls"])
-	}
-	call, _ := calls[0].(map[string]interface{})
-	function, _ := call["function"].(map[string]interface{})
-	if call["id"] != "call-2" || call["item_id"] != "fc-2" || function["name"] != "mtdada_apply_ops" || function["arguments"] != `{"ops":[]}` {
-		t.Fatalf("tool call = %#v", call)
-	}
-}
-
-func TestParseAgentToolPayloadSupportsClaude(t *testing.T) {
-	result, err := parseAgentToolPayload(map[string]interface{}{
-		"content": []interface{}{
-			map[string]interface{}{"type": "text", "text": "开始操作"},
-			map[string]interface{}{"type": "tool_use", "id": "call-3", "name": "mtdada_get_state", "input": map[string]interface{}{}},
-		},
-	}, "claude-api")
-	if err != nil {
-		t.Fatalf("parseAgentToolPayload() error = %v", err)
-	}
-	if result["text"] != "开始操作" {
-		t.Fatalf("text = %v", result["text"])
-	}
-	calls, _ := result["toolCalls"].([]interface{})
-	if len(calls) != 1 {
-		t.Fatalf("toolCalls = %#v", result["toolCalls"])
-	}
-	call, _ := calls[0].(map[string]interface{})
-	function, _ := call["function"].(map[string]interface{})
-	if call["id"] != "call-3" || function["name"] != "mtdada_get_state" || function["arguments"] != "{}" {
-		t.Fatalf("tool call = %#v", call)
-	}
-}
-
-func TestClaudeAgentBodyMapsOpenAIStyleTools(t *testing.T) {
-	body := claudeAgentBody(map[string]interface{}{
-		"messages": []interface{}{
-			map[string]interface{}{"role": "system", "content": "You are concise."},
-			map[string]interface{}{"role": "user", "content": "读取画布"},
-			map[string]interface{}{"role": "assistant", "content": nil, "tool_calls": []interface{}{map[string]interface{}{
-				"id": "call-4", "function": map[string]interface{}{"name": "mtdada_get_state", "arguments": `{}`},
-			}}},
-			map[string]interface{}{"role": "tool", "tool_call_id": "call-4", "content": `{"nodes":[]}`},
-		},
-		"tools": []interface{}{map[string]interface{}{"type": "function", "function": map[string]interface{}{
-			"name": "mtdada_get_state", "description": "读取画布", "parameters": map[string]interface{}{"type": "object"},
-		}}},
-		"tool_choice": "required",
-	})
-	systemBlocks, _ := body["system"].([]interface{})
-	if len(systemBlocks) != 1 || body["max_tokens"] != 4096 {
-		t.Fatalf("body = %#v", body)
-	}
-	system, _ := systemBlocks[0].(map[string]interface{})
-	if system["text"] != "You are concise." {
-		t.Fatalf("system = %#v", system)
-	}
-	if cache, _ := system["cache_control"].(map[string]interface{}); cache["type"] != "ephemeral" {
-		t.Fatalf("system cache_control = %#v", system["cache_control"])
-	}
-	messages, _ := body["messages"].([]interface{})
-	if len(messages) != 3 {
-		t.Fatalf("messages = %#v", messages)
-	}
-	tools, _ := body["tools"].([]interface{})
-	tool, _ := tools[0].(map[string]interface{})
-	if tool["name"] != "mtdada_get_state" || body["tool_choice"].(map[string]interface{})["type"] != "any" {
-		t.Fatalf("tools/choice = %#v / %#v", body["tools"], body["tool_choice"])
-	}
-	if cache, _ := tool["cache_control"].(map[string]interface{}); cache["type"] != "ephemeral" {
-		t.Fatalf("tool cache_control = %#v", tool["cache_control"])
-	}
-}
-
-func TestCanonicalAgentBodiesPreserveAssistantToolCalls(t *testing.T) {
-	request := canonicalAgentRequest{
-		Messages: []map[string]any{
-			{"role": "user", "content": "读取画布"},
-			{"role": "assistant", "content": "我先查看当前内容。", "tool_calls": []cloudAgentCall{{
-				ID:     "call-5",
-				ItemID: "fc-5",
-				Function: struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				}{Name: "mtdada_get_state", Arguments: `{}`},
-			}}},
-			{"role": "tool", "tool_call_id": "call-5", "content": `{"nodes":[]}`},
-		},
-	}
-
-	chat := canonicalAgentChatBody(&request, false)
-	chatMessages, _ := chat["messages"].([]interface{})
-	assistant, _ := chatMessages[1].(map[string]interface{})
-	if assistant["content"] != "我先查看当前内容。" || len(canonicalAgentToolCalls(assistant["tool_calls"])) != 1 {
-		t.Fatalf("chat assistant message lost text or tool call: %#v", assistant)
-	}
-	// Assert the actual JSON shape, not a helper that could repair missing fields.
-	raw, err := json.Marshal(chat)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var wire map[string]interface{}
-	if err := json.Unmarshal(raw, &wire); err != nil {
-		t.Fatal(err)
-	}
-	wireAssistant := wire["messages"].([]interface{})[1].(map[string]interface{})
-	wireCall := wireAssistant["tool_calls"].([]interface{})[0].(map[string]interface{})
-	if wireCall["type"] != "function" || wireCall["id"] != "call-5" {
-		t.Fatalf("chat tool call missing wire fields: %#v", wireCall)
-	}
-	function := wireCall["function"].(map[string]interface{})
-	if function["name"] != "mtdada_get_state" || function["arguments"] != "{}" {
-		t.Fatalf("chat tool call changed function: %#v", function)
-	}
-	claude := claudeAgentBody(canonicalAgentChatBody(&request, true))
-	claudeAssistant := claude["messages"].([]interface{})[1].(map[string]interface{})
-	blocks, ok := claudeAssistant["content"].([]interface{})
-	if !ok || len(blocks) != 1 || blocks[0].(map[string]interface{})["type"] != "tool_use" {
-		t.Fatalf("claude assistant lost tool use: %#v", claudeAssistant)
-	}
-
-	responses, err := canonicalAgentResponsesBody(&request)
-	if err != nil {
-		t.Fatal(err)
-	}
-	responseInput, _ := responses["input"].([]interface{})
-	if len(responseInput) != 4 {
-		t.Fatalf("responses input = %#v", responseInput)
-	}
-	functionCall, _ := responseInput[2].(map[string]interface{})
-	if functionCall["type"] != "function_call" || functionCall["name"] != "mtdada_get_state" || functionCall["id"] != "fc-5" || functionCall["item_reference"] != nil {
-		t.Fatalf("responses function call = %#v", functionCall)
-	}
-}
-
-func TestRunAgentToolTaskOmitsToolChoiceBeforeThinkingRequest(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	forcedChoices := []interface{}{
-		"required",
-		map[string]interface{}{"type": "function", "function": map[string]interface{}{"name": "mtdada_get_state"}},
-		"auto",
-	}
-	for _, forcedChoice := range forcedChoices {
-		t.Run(fmt.Sprint(forcedChoice), func(t *testing.T) {
-			requests := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				requests++
-				var body map[string]interface{}
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Fatalf("decode request: %v", err)
-				}
-				if _, exists := body["tool_choice"]; exists {
-					t.Errorf("thinking request retained tool_choice: %#v", body["tool_choice"])
-				}
-				if body["reasoning_effort"] != "medium" {
-					t.Errorf("thinking was not forwarded: %#v", body["reasoning_effort"])
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"完成","tool_calls":[]}}]}`))
-			}))
-
-			result, err := runAgentToolTask(context.Background(), mtdadaGenerationInput{
-				Config:        providerConfig{BaseURL: server.URL, APIKey: "key", Model: "thinking-model"},
-				TextOptions:   mtdadaTextOptions{ThinkingLevel: "medium"},
-				AgentRequests: &agentToolRequests{ChatCompletion: map[string]interface{}{"messages": []interface{}{}, "tool_choice": forcedChoice}},
-			})
-			server.Close()
-			if err != nil {
-				t.Fatalf("runAgentToolTask() error = %v", err)
-			}
-			if result["text"] != "完成" || requests != 1 {
-				t.Fatalf("result/requests = %#v / %d", result, requests)
-			}
-		})
-	}
-}
-
-func TestRunAgentToolTaskOmitsExplicitAutomaticToolChoice(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
-		if _, exists := body["tool_choice"]; exists {
-			t.Errorf("automatic choice should use the protocol default: %#v", body["tool_choice"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"完成","tool_calls":[]}}]}`))
-	}))
-	defer server.Close()
-
-	result, err := runAgentToolTask(context.Background(), mtdadaGenerationInput{
-		Config:        providerConfig{BaseURL: server.URL, APIKey: "key", Model: "model"},
-		AgentRequests: &agentToolRequests{ChatCompletion: map[string]interface{}{"messages": []interface{}{}, "tool_choice": "auto"}},
-	})
-	if err != nil || result["text"] != "完成" {
-		t.Fatalf("result = %#v, err = %v", result, err)
-	}
-}
-
-func TestRunDeclarativeAgentTaskOmitsToolChoiceBeforeThinkingRequest(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
-		if _, exists := body["tool_choice"]; exists {
-			t.Errorf("declarative thinking request retained tool_choice: %#v", body["tool_choice"])
-		}
-		if body["reasoning_effort"] != "medium" {
-			t.Errorf("thinking was not forwarded: %#v", body["reasoning_effort"])
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"完成","tool_calls":[]}}]}`))
-	}))
-	defer server.Close()
-
-	adapter, err := protocol.LoadManifest([]byte(`{
-		"apiVersion":"mtdada.plugin/v1",
-		"id":"chat-completion","version":"1.0.0","name":"Chat Completion Test","author":"Test","documentation":"# Test",
-		"contributes":{"providers":[{"id":"chat-completion","label":"Chat Completion Test","capabilities":["text"],"scopes":["agent"],
-		"create":{"method":"POST","path":"/create"},
-		"agent":{"method":"POST","path":"/chat/completions","fields":{"model":"request.model","messages":"request.extra.agent.chatCompletion.messages","tools":"request.extra.agent.chatCompletion.tools","tool_choice":"request.extra.agent.chatCompletion.tool_choice"}},
-		"agentResponse":{"textPaths":["choices.0.message.content"],"toolCallsPath":"choices.0.message.tool_calls","toolCallIdPaths":["id"],"toolCallNamePaths":["function.name"],"toolCallArgumentsPaths":["function.arguments"]},"response":{}}]}
-	}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	registry, err := protocol.NewRegistry(adapter)
-	if err != nil {
-		t.Fatal(err)
-	}
-	result, err := runAgentToolTask(withProtocolRegistry(context.Background(), registry), mtdadaGenerationInput{
-		Config:      providerConfig{BaseURL: server.URL, APIKey: "key", Model: "thinking-model", InterfaceType: "chat-completion"},
-		TextOptions: mtdadaTextOptions{ThinkingLevel: "medium"},
-		AgentRequests: &agentToolRequests{ChatCompletion: map[string]interface{}{
-			"messages": []interface{}{}, "tools": []interface{}{}, "tool_choice": "required",
-		}},
-	})
-	if err != nil {
-		t.Fatalf("runAgentToolTask() error = %v", err)
-	}
-	if result["text"] != "完成" {
-		t.Fatalf("result = %#v", result)
-	}
-}
-
-func TestRunAgentToolTaskFallsBackToolChoiceForImplicitThinking(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	var choices []interface{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request: %v", err)
-		}
-		choice, exists := body["tool_choice"]
-		if _, exists := body["reasoning_effort"]; exists {
-			t.Errorf("undeclared thinking should not add reasoning options: %#v", body["reasoning_effort"])
-		}
-		if exists {
-			choices = append(choices, choice)
-		} else {
-			choices = append(choices, nil)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if len(choices) < 3 {
-			_, _ = w.Write([]byte(`{"error":{"message":"tool_choice is incompatible with thinking mode"}}`))
-			return
-		}
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"完成","tool_calls":[]}}]}`))
-	}))
-	defer server.Close()
-
-	config := providerConfig{BaseURL: server.URL, APIKey: "key", Model: "thinking-model"}
-	result, err := runAgentToolTask(context.Background(), mtdadaGenerationInput{
-		Config:        config,
-		AgentRequests: &agentToolRequests{ChatCompletion: map[string]interface{}{"messages": []interface{}{}, "tool_choice": "required"}},
-	})
-	if err != nil {
-		t.Fatalf("runAgentToolTask() error = %v", err)
-	}
-	if result["text"] != "完成" {
-		t.Fatalf("text = %v", result["text"])
-	}
-	if len(choices) != 3 || choices[0] != "required" || choices[1] != "auto" || choices[2] != nil {
-		t.Fatalf("tool choices = %#v", choices)
 	}
 }
 
@@ -760,72 +295,15 @@ func TestTextThinkingOptionsAndReasoningParsing(t *testing.T) {
 	if chatBody["reasoning_effort"] != "medium" {
 		t.Fatalf("chat reasoning options = %#v", chatBody)
 	}
-	result, err := parseAgentToolPayload(map[string]interface{}{"choices": []interface{}{map[string]interface{}{"message": map[string]interface{}{"content": "正文", "reasoning_content": "推理摘要"}}}}, "chat-completion")
+	result, err := parseTextPayload(map[string]interface{}{"choices": []interface{}{map[string]interface{}{"message": map[string]interface{}{"content": "正文", "reasoning_content": "推理摘要"}}}}, "chat-completion")
 	if err != nil || result["text"] != "正文" || result["reasoning"] != "推理摘要" {
 		t.Fatalf("parsed reasoning result = %#v, err = %v", result, err)
 	}
 }
 
-func TestStreamingAgentParserReassemblesChatToolCallsAcrossChunks(t *testing.T) {
+func TestStreamingTextParserSeparatesResponsesReasoningFromVisibleText(t *testing.T) {
 	var deltas strings.Builder
-	parser := newStreamingAgentParser("chat-completion", func(delta string) {
-		deltas.WriteString(delta)
-	})
-	stream := `data: {"choices":[{"delta":{"content":"准备","tool_calls":[{"index":0,"id":"call-1","function":{"name":"mtdada_apply_ops","arguments":"{\"ops\":"}}]}}]}
-
-data: {"choices":[{"delta":{"content":"执行","tool_calls":[{"index":0,"function":{"arguments":"[]}"}}]}}]}
-
-data: [DONE]
-
-`
-	parser.consume("text/event-stream", []byte(stream[:47]))
-	parser.consume("text/event-stream", []byte(stream[47:]))
-	parser.flush()
-	result, err := parser.result()
-	if err != nil {
-		t.Fatalf("streamingAgentParser.result() error = %v", err)
-	}
-	if result["text"] != "准备执行" || deltas.String() != "准备执行" {
-		t.Fatalf("text = %v, deltas = %q", result["text"], deltas.String())
-	}
-	calls, _ := result["toolCalls"].([]interface{})
-	call, _ := calls[0].(map[string]interface{})
-	function, _ := call["function"].(map[string]interface{})
-	if call["id"] != "call-1" || function["name"] != "mtdada_apply_ops" || function["arguments"] != `{"ops":[]}` {
-		t.Fatalf("tool call = %#v", call)
-	}
-}
-
-func TestStreamingAgentParserPreservesResponsesFunctionCallItemID(t *testing.T) {
-	parser := newStreamingAgentParser("responses", nil)
-	parser.consume("text/event-stream", []byte(`event: response.output_item.added
-data: {"type":"response.output_item.added","output_index":0,"item":{"type":"function_call","id":"fc-stream","call_id":"call-stream","name":"mtdada_get_state","arguments":""}}
-
-event: response.function_call_arguments.delta
-data: {"type":"response.function_call_arguments.delta","item_id":"fc-stream","delta":"{\"nodeId\":"}
-
-event: response.function_call_arguments.done
-data: {"type":"response.function_call_arguments.done","item_id":"fc-stream","arguments":"{\"nodeId\":\"n1\"}"}
-
-event: response.completed
-data: {"type":"response.completed","response":{"output":[{"type":"function_call","id":"fc-stream","call_id":"call-stream","name":"mtdada_get_state","arguments":"{\"nodeId\":\"n1\"}"}]}}
-
-`))
-	parser.flush()
-	result, err := parser.result()
-	if err != nil {
-		t.Fatalf("streamingAgentParser.result() error = %v", err)
-	}
-	calls, _ := result["toolCalls"].([]interface{})
-	call, _ := calls[0].(map[string]interface{})
-	if call["id"] != "call-stream" || call["item_id"] != "fc-stream" {
-		t.Fatalf("responses tool call identity = %#v", call)
-	}
-}
-
-func TestStreamingAgentParserSeparatesResponsesReasoningFromVisibleText(t *testing.T) {
-	var deltas strings.Builder
-	parser := newStreamingAgentParser("responses", func(delta string) {
+	parser := newStreamingTextParser("responses", func(delta string) {
 		deltas.WriteString(delta)
 	})
 	parser.consume("text/event-stream", []byte(`event: response.reasoning_summary_text.delta
@@ -841,32 +319,14 @@ data: {"type":"response.completed","response":{"output":[{"type":"message","cont
 	parser.flush()
 	result, err := parser.result()
 	if err != nil {
-		t.Fatalf("streamingAgentParser.result() error = %v", err)
+		t.Fatalf("streamingTextParser.result() error = %v", err)
 	}
 	if result["text"] != "可见回答" || result["reasoning"] != "内部分析" || deltas.String() != "可见回答" {
 		t.Fatalf("result = %#v, deltas = %q", result, deltas.String())
 	}
 }
 
-func TestStreamingAgentParserWaitsForCompleteClaudeToolJSON(t *testing.T) {
-	parser := newStreamingAgentParser("claude-api", nil)
-	parser.consume("text/event-stream", []byte(`event: content_block_start
-data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"call-2","name":"mtdada_get_state","input":{}}}
-
-event: content_block_delta
-data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"include\":"}}
-
-event: message_stop
-data: {"type":"message_stop"}
-
-`))
-	parser.flush()
-	if _, err := parser.result(); err == nil || !strings.Contains(err.Error(), "完整 JSON") {
-		t.Fatalf("incomplete tool arguments error = %v", err)
-	}
-}
-
-func TestStreamingAgentParserRejectsTruncatedStreams(t *testing.T) {
+func TestStreamingTextParserRejectsTruncatedStreams(t *testing.T) {
 	cases := []struct {
 		name     string
 		protocol string
@@ -879,14 +339,10 @@ func TestStreamingAgentParserRejectsTruncatedStreams(t *testing.T) {
 data: {"type":"response.output_text.delta","delta":"写到一半"}
 
 `},
-		{"claude", "claude-api", `event: content_block_delta
-data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"写到一半"}}
-
-`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			parser := newStreamingAgentParser(tc.protocol, nil)
+			parser := newStreamingTextParser(tc.protocol, nil)
 			parser.consume("text/event-stream", []byte(tc.stream))
 			parser.flush()
 			if _, err := parser.result(); err == nil || !strings.Contains(err.Error(), "提前中断") {
@@ -896,7 +352,7 @@ data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text
 	}
 }
 
-func TestStreamingAgentParserAcceptsProtocolTerminalMarkers(t *testing.T) {
+func TestStreamingTextParserAcceptsProtocolTerminalMarkers(t *testing.T) {
 	cases := []struct {
 		name     string
 		protocol string
@@ -905,17 +361,10 @@ func TestStreamingAgentParserAcceptsProtocolTerminalMarkers(t *testing.T) {
 		{"chat finish_reason", "chat-completion", `data: {"choices":[{"delta":{"content":"完整"},"finish_reason":"stop"}]}
 
 `},
-		{"claude message_delta stop_reason", "claude-api", `event: content_block_delta
-data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"完整"}}
-
-event: message_delta
-data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
-
-`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			parser := newStreamingAgentParser(tc.protocol, nil)
+			parser := newStreamingTextParser(tc.protocol, nil)
 			parser.consume("text/event-stream", []byte(tc.stream))
 			parser.flush()
 			result, err := parser.result()
@@ -1292,90 +741,6 @@ func TestVolcengineArkImageRejectsMaskBeforeRequest(t *testing.T) {
 	}
 }
 
-func TestRunGeminiImageTaskUsesInlineDataAndImageConfig(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1beta/models/gemini-test:generateContent" {
-			t.Errorf("path = %q, want /v1beta/models/gemini-test:generateContent", r.URL.Path)
-		}
-		if got := r.Header.Get("x-goog-api-key"); got != "test-key" {
-			t.Errorf("x-goog-api-key = %q, want test-key", got)
-		}
-		var body map[string]interface{}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			t.Fatalf("decode request body: %v", err)
-		}
-		contents, ok := body["contents"].([]interface{})
-		if !ok || len(contents) != 1 {
-			t.Fatalf("contents = %#v", body["contents"])
-		}
-		content, _ := contents[0].(map[string]interface{})
-		parts, ok := content["parts"].([]interface{})
-		if !ok || len(parts) != 2 {
-			t.Fatalf("parts = %#v", content["parts"])
-		}
-		textPart, _ := parts[0].(map[string]interface{})
-		if textPart["text"] != "edit this image" {
-			t.Errorf("text part = %#v", textPart)
-		}
-		imagePart, _ := parts[1].(map[string]interface{})
-		inlineData, _ := imagePart["inlineData"].(map[string]interface{})
-		if inlineData["mimeType"] != "image/png" || inlineData["data"] != "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" {
-			t.Errorf("inlineData = %#v", inlineData)
-		}
-		generationConfig, _ := body["generationConfig"].(map[string]interface{})
-		modalities, _ := generationConfig["responseModalities"].([]interface{})
-		if !reflect.DeepEqual(modalities, []interface{}{"TEXT", "IMAGE"}) {
-			t.Errorf("responseModalities = %#v", modalities)
-		}
-		imageConfig, _ := generationConfig["imageConfig"].(map[string]interface{})
-		if imageConfig["aspectRatio"] != "16:9" || imageConfig["imageSize"] != "1K" {
-			t.Errorf("imageConfig = %#v", imageConfig)
-		}
-		thinkingConfig, _ := generationConfig["thinkingConfig"].(map[string]interface{})
-		if thinkingConfig["thinkingLevel"] != "LOW" {
-			t.Errorf("thinkingConfig = %#v", thinkingConfig)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"inlineData":{"mimeType":"image/png","data":"aGVsbG8="}}]}}]}`))
-	}))
-	defer server.Close()
-
-	result, err := runImageTask(context.Background(), mtdadaGenerationInput{
-		Prompt:          "edit this image",
-		Config:          providerConfig{BaseURL: server.URL, APIKey: "test-key", APIFormat: "gemini", Model: "gemini-test", InterfaceType: "gemini-image", Size: "16:9", Quality: "high", ImageResolution: "1K", ImageParameters: map[string]any{"thinkingLevel": "low"}},
-		ReferenceImages: []providerMedia{{DataURL: testGeminiReferenceImageDataURL}},
-	})
-	if err != nil {
-		t.Fatalf("runImageTask() error = %v", err)
-	}
-	images, _ := result["images"].([]map[string]string)
-	if len(images) != 1 || images[0]["dataUrl"] != testReferenceImageDataURL {
-		t.Fatalf("images = %#v", result["images"])
-	}
-}
-
-func TestRunGeminiImageTaskRejectsInvalidReferenceBeforeRequest(t *testing.T) {
-	called := false
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		called = true
-		http.Error(w, "unexpected upstream request", http.StatusInternalServerError)
-	}))
-	defer server.Close()
-
-	_, err := runImageTask(context.Background(), mtdadaGenerationInput{
-		Prompt:          "edit this image",
-		Config:          providerConfig{BaseURL: server.URL, APIKey: "test-key", APIFormat: "gemini", Model: "gemini-test", InterfaceType: "gemini-image"},
-		ReferenceImages: []providerMedia{{DataURL: "data:text/plain;base64,aGVsbG8="}},
-	})
-	if err == nil || !strings.Contains(err.Error(), "读取 Gemini Images 参考图失败") || !strings.Contains(err.Error(), "MIME 类型无效") {
-		t.Fatalf("runImageTask() error = %v", err)
-	}
-	if called {
-		t.Fatal("invalid reference image must be rejected before upstream request")
-	}
-}
-
 func TestRunImageTaskOmitsAutomaticQualityAndSize(t *testing.T) {
 	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1457,163 +822,6 @@ func TestRunOpenAIImageTaskUsesMultipartEditContract(t *testing.T) {
 	images, _ := result["images"].([]map[string]string)
 	if len(images) != 1 || images[0]["dataUrl"] != "data:image/png;base64,aGVsbG8=" {
 		t.Fatalf("images = %#v", result["images"])
-	}
-}
-
-func TestRunGrokImageTaskUsesJSONEditContract(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	// response_format 开关（#692）：支持时请求 b64_json，关闭时回落 url。
-	for _, tc := range []struct {
-		name           string
-		responseFormat bool
-		defaultFormat  string
-		wantFormat     string
-		reply          string
-		wantDataURL    string
-	}{
-		{name: "b64_json", responseFormat: true, defaultFormat: "b64_json", wantFormat: "b64_json", reply: `{"data":[{"b64_json":"aGVsbG8="}]}`, wantDataURL: "data:image/png;base64,aGVsbG8="},
-		{name: "url", responseFormat: false, wantFormat: "url", reply: `{"data":[{"url":"https://example.com/result.png"}]}`, wantDataURL: "https://example.com/result.png"},
-		{name: "explicit_url", responseFormat: true, defaultFormat: "url", wantFormat: "url", reply: `{"data":[{"url":"https://example.com/result.png"}]}`, wantDataURL: "https://example.com/result.png"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/v1/images/edits" {
-					t.Errorf("path = %q, want /v1/images/edits", r.URL.Path)
-				}
-				if contentType := r.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
-					t.Errorf("Content-Type = %q, want application/json", contentType)
-				}
-				var body grokImageRequest
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Errorf("decode request body: %v", err)
-				}
-				if body.Model != "grok-imagine-image-quality" || body.N != 1 || body.ResponseFormat != tc.wantFormat {
-					t.Errorf("request body = %#v", body)
-				}
-				if body.Image == nil || body.Image.URL != testReferenceImageDataURL {
-					t.Errorf("image = %#v", body.Image)
-				}
-				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(tc.reply))
-			}))
-			defer server.Close()
-
-			profile := DefaultImageCapabilityConfig("grok-image", "grok-imagine-image-quality")
-			profile.ResponseFormat.Supported = tc.responseFormat
-			profile.ResponseFormat.Default = tc.defaultFormat
-			result, err := runImageTask(context.Background(), mtdadaGenerationInput{
-				Mode:            "image",
-				Prompt:          "edit the reference",
-				Config:          providerConfig{BaseURL: server.URL, APIKey: "key", Model: "grok-imagine-image-quality", InterfaceType: "grok-image"},
-				ImageCapability: profile,
-				ReferenceImages: []providerMedia{{DataURL: testReferenceImageDataURL}},
-			})
-			if err != nil {
-				t.Fatalf("runImageTask() error = %v", err)
-			}
-			images, _ := result["images"].([]map[string]string)
-			if len(images) != 1 || images[0]["dataUrl"] != tc.wantDataURL {
-				t.Fatalf("images = %#v", result["images"])
-			}
-		})
-	}
-}
-
-func TestGrokImageRequestBodyMapsAspectRatio(t *testing.T) {
-	body, path, err := grokImageRequestBody(mtdadaGenerationInput{
-		Prompt: "a cat",
-		Config: providerConfig{Model: "grok-imagine-image", InterfaceType: "grok-image", Size: "9:16", Quality: "2k"},
-	})
-	if err != nil {
-		t.Fatalf("grokImageRequestBody() error = %v", err)
-	}
-	if path != "/images/generations" {
-		t.Fatalf("path = %q", path)
-	}
-	if body.AspectRatio != "9:16" || body.Resolution != "2k" {
-		t.Fatalf("body = %#v", body)
-	}
-	encoded, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal body: %v", err)
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(encoded, &payload); err != nil {
-		t.Fatalf("unmarshal body: %v", err)
-	}
-	// Grok 使用 aspect_ratio；测试锁定请求 JSON，防止非法 size 字段再次混入。
-	if _, exists := payload["size"]; exists {
-		t.Fatalf("request body must not contain size: %s", encoded)
-	}
-	if got := normalizeGrokImageAspectRatio("1280x720"); got != "16:9" {
-		t.Fatalf("normalize 1280x720 = %q", got)
-	}
-	if got := normalizeGrokImageAspectRatio("720x1280"); got != "9:16" {
-		t.Fatalf("normalize 720x1280 = %q", got)
-	}
-}
-
-func TestNormalizeGrokImageAspectRatioPixelSizes(t *testing.T) {
-	// 像素尺寸路径必须覆盖 2:3 / 3:2 / 1:2 / 2:1：修复前 768x1152 会被 w>h 兜底错标成 9:16、
-	// 1152x768 错标成 16:9，xAI 按错比例裁切生成图。
-	cases := []struct {
-		size string
-		want string
-	}{
-		{"768x1152", "2:3"},  // 1280x1920 同族：竖图 2:3
-		{"1280x1920", "2:3"}, // 审查复现用例
-		{"1152x768", "3:2"},
-		{"1920x1280", "3:2"},
-		{"540x1080", "1:2"},
-		{"1080x540", "2:1"},
-		{"1280x720", "16:9"},
-		{"720x1280", "9:16"},
-		{"800x800", "1:1"},
-	}
-	for _, tc := range cases {
-		if got := normalizeGrokImageAspectRatio(tc.size); got != tc.want {
-			t.Errorf("normalizeGrokImageAspectRatio(%q) = %q, want %q", tc.size, got, tc.want)
-		}
-	}
-	// 冒号字符串路径回归：2:3 等比值字符串应原样透传。
-	for _, size := range []string{"2:3", "3:2", "1:2", "2:1"} {
-		if got := normalizeGrokImageAspectRatio(size); got != size {
-			t.Errorf("normalizeGrokImageAspectRatio(%q) = %q, want passthrough %q", size, got, size)
-		}
-	}
-}
-
-func TestNormalizeGrokImageResolution(t *testing.T) {
-	if got := normalizeGrokImageResolution("1k"); got != "1k" {
-		t.Fatalf("1k = %q", got)
-	}
-	if got := normalizeGrokImageResolution("high"); got != "2k" {
-		t.Fatalf("high = %q", got)
-	}
-	if got := normalizeGrokImageResolution("auto"); got != "" {
-		t.Fatalf("auto = %q", got)
-	}
-}
-
-func TestGrokImageRequestBodyRejectsMaskAndMultipleReferences(t *testing.T) {
-	if _, _, err := grokImageRequestBody(mtdadaGenerationInput{Config: providerConfig{InterfaceType: "grok-image"}, Mask: &providerMedia{DataURL: testReferenceImageDataURL}}); err == nil || !strings.Contains(err.Error(), "不支持蒙版") {
-		t.Fatalf("mask error = %v", err)
-	}
-	if _, _, err := grokImageRequestBody(mtdadaGenerationInput{Config: providerConfig{InterfaceType: "grok-image"}, ReferenceImages: []providerMedia{{DataURL: testReferenceImageDataURL}, {DataURL: testReferenceImageDataURL}}}); err == nil || !strings.Contains(err.Error(), "只支持 1 张") {
-		t.Fatalf("multiple reference error = %v", err)
-	}
-}
-
-func TestGrokImageRequestBodyPrefersPublicURL(t *testing.T) {
-	body, path, err := grokImageRequestBody(mtdadaGenerationInput{
-		Config:          providerConfig{Model: "grok-imagine-image", InterfaceType: "grok-image"},
-		ReferenceImages: []providerMedia{{URL: "https://example.com/reference.png", DataURL: testReferenceImageDataURL}},
-	})
-	if err != nil {
-		t.Fatalf("grokImageRequestBody() error = %v", err)
-	}
-	if path != "/images/edits" || body.Image == nil || body.Image.URL != "https://example.com/reference.png" {
-		t.Fatalf("path = %q, image = %#v", path, body.Image)
 	}
 }
 
@@ -2085,7 +1293,7 @@ func TestRunVideoTaskUsesNestedURLBeforeResultURL(t *testing.T) {
 
 	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
 		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "grok-imagine-video-1.5-1080p", VideoSeconds: "15"},
+		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "sora-2", VideoSeconds: "15"},
 	})
 	if err != nil {
 		t.Fatalf("runVideoTask() error = %v", err)
@@ -2097,260 +1305,6 @@ func TestRunVideoTaskUsesNestedURLBeforeResultURL(t *testing.T) {
 	want := "POST /v1/videos,GET /v1/videos/video-1,GET /files/video.mp4"
 	if got := strings.Join(paths, ","); got != want {
 		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunVideoTaskUsesJSONForGrokVideo(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/videos":
-			if contentType := r.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
-				t.Errorf("Content-Type = %q, want application/json", contentType)
-			}
-			var body map[string]interface{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode request: %v", err)
-			}
-			if body["model"] != "grok-video" || body["prompt"] != "make it move" {
-				t.Errorf("request body = %#v", body)
-			}
-			if body["image"] != testReferenceImageDataURL {
-				t.Errorf("image = %#v", body["image"])
-			}
-			images, ok := body["images"].([]interface{})
-			if !ok || len(images) != 1 || images[0] != testReferenceImageDataURL {
-				t.Errorf("images = %#v", body["images"])
-			}
-			_, _ = w.Write([]byte(`{"id":"video-1","status":"queued"}`))
-		case "GET /v1/videos/video-1":
-			_, _ = w.Write([]byte(`{"id":"video-1","status":"completed"}`))
-		case "GET /v1/videos/video-1/content":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt:          "make it move",
-		Config:          providerConfig{BaseURL: server.URL + "/v1", APIKey: "test-key", Model: "grok-video", VideoSeconds: "10"},
-		ReferenceImages: []providerMedia{{ID: "image-1", DataURL: testReferenceImageDataURL}},
-		Metadata:        map[string]interface{}{"videoEditOperation": "image_to_video"},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video, ok := result["video"].(map[string]interface{})
-	if !ok || video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", result["video"])
-	}
-}
-
-func TestRunVideoTaskUsesXAIVideoGenerationEndpoint(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	paths := make([]string, 0, 3)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/videos/generations":
-			if contentType := r.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
-				t.Errorf("Content-Type = %q, want application/json", contentType)
-			}
-			var body map[string]interface{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode request: %v", err)
-			}
-			if body["model"] != "grok-imagine-video-1.5" || body["prompt"] != "make it move" {
-				t.Errorf("request body = %#v", body)
-			}
-			if body["duration"] != float64(10) || body["aspect_ratio"] != "1:1" || body["resolution"] != "720p" {
-				t.Errorf("xAI settings = %#v", body)
-			}
-			for _, legacyField := range []string{"seconds", "size", "images"} {
-				if _, exists := body[legacyField]; exists {
-					t.Errorf("request body includes legacy field %q: %#v", legacyField, body)
-				}
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"request_id":"video-1"}`))
-		case "GET /v1/videos/video-1":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":"done","url":"` + server.URL + `/files/video.mp4"}`))
-		case "GET /files/video.mp4":
-			if authorization := r.Header.Get("Authorization"); authorization != "Bearer test-key" {
-				t.Errorf("file Authorization = %q, want Bearer test-key", authorization)
-			}
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{
-			BaseURL:       server.URL + "/v1",
-			APIKey:        "test-key",
-			Model:         "grok-imagine-video-1.5",
-			InterfaceType: "xai-video",
-			VideoSeconds:  "10",
-			Size:          "1:1",
-			VQuality:      "720p",
-		},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video, ok := result["video"].(map[string]interface{})
-	if !ok || video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", result["video"])
-	}
-	want := "POST /v1/videos/generations,GET /v1/videos/video-1,GET /files/video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunVideoTaskXAIVideoNestedVideoURL(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	var paths []string
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/videos/generations":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"request_id":"video-nested-1"}`))
-		case "GET /v1/videos/video-nested-1":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":"done","video":{"duration":15,"url":"` + server.URL + `/files/nested-video.mp4"}}`))
-		case "GET /files/nested-video.mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("nested-video-content"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "grok make video",
-		Config: providerConfig{
-			BaseURL:       server.URL + "/v1",
-			APIKey:        "test-key",
-			Model:         "grok-imagine-video-1.5",
-			InterfaceType: "xai-video",
-		},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video, ok := result["video"].(map[string]interface{})
-	if !ok || video["dataUrl"] != "data:video/mp4;base64,bmVzdGVkLXZpZGVvLWNvbnRlbnQ=" {
-		t.Fatalf("video = %#v", result["video"])
-	}
-	want := "POST /v1/videos/generations,GET /v1/videos/video-nested-1,GET /files/nested-video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunVideoTaskXAIVideoRejectsUnreachableResultURL(t *testing.T) {
-	t.Setenv("MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/videos/generations":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"request_id":"video-loopback"}`))
-		case "GET /v1/videos/video-loopback":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":"done","url":"http://127.0.0.2:1/unreachable.mp4"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	_, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{
-			BaseURL:       server.URL + "/v1",
-			APIKey:        "test-key",
-			Model:         "grok-imagine-video",
-			InterfaceType: "xai-video",
-		},
-	})
-	if err == nil {
-		t.Fatal("runVideoTask() error = nil, want unreachable result URL to fail")
-	}
-}
-
-func TestXAIVideoPluginMapsUnmarkedImagesToStartFrame(t *testing.T) {
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:   "video",
-		Prompt: "make it move",
-		Config: providerConfig{
-			Model:         "grok-imagine-video-1.5",
-			InterfaceType: "xai-video",
-			VideoSeconds:  "20",
-			Size:          "9:16",
-			VQuality:      "1080p",
-		},
-		ReferenceImages: []providerMedia{
-			{ID: "image-1", DataURL: testReferenceImageDataURL},
-			{ID: "image-2", DataURL: testReferenceImageDataURL},
-		},
-		Metadata: map[string]interface{}{"videoEditOperation": "image_to_video"},
-	})
-	if body["duration"] != float64(20) || body["aspect_ratio"] != "9:16" || body["resolution"] != "1080p" {
-		t.Fatalf("xAI settings = %#v", body)
-	}
-	image, _ := body["image"].(map[string]any)
-	if image["url"] != testReferenceImageDataURL {
-		t.Fatalf("image = %#v", body["image"])
-	}
-}
-
-func TestXAIVideoPluginKeepsStartFrameAsImage(t *testing.T) {
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:   "video",
-		Config: providerConfig{Model: "grok-imagine-video-1.5", InterfaceType: "xai-video"},
-		ReferenceImages: []providerMedia{
-			{ID: "image-1", DataURL: testReferenceImageDataURL},
-		},
-		Metadata: map[string]interface{}{"videoEditOperation": "image_to_video", "videoStartFrameNodeId": "image-1"},
-	})
-	image, _ := body["image"].(map[string]any)
-	if image["url"] != testReferenceImageDataURL {
-		t.Fatalf("image = %#v", body["image"])
-	}
-	if _, exists := body["reference_images"]; exists {
-		t.Fatalf("reference_images = %#v", body["reference_images"])
-	}
-}
-
-func TestXAIVideoPluginUsesReferenceImagesForReferenceOperation(t *testing.T) {
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:   "video",
-		Config: providerConfig{Model: "grok-imagine-video-1.5", InterfaceType: "xai-video"},
-		ReferenceImages: []providerMedia{
-			{ID: "character", DataURL: testReferenceImageDataURL},
-		},
-		Metadata: map[string]interface{}{"videoEditOperation": "reference_to_video", "videoStartFrameNodeId": "character"},
-	})
-	if body["image"] != nil {
-		t.Fatalf("image = %#v", body["image"])
-	}
-	refs, _ := body["reference_images"].([]any)
-	if len(refs) != 1 {
-		t.Fatalf("reference_images = %#v", body["reference_images"])
 	}
 }
 
@@ -2520,42 +1474,6 @@ func TestVolcengineArkVideoProtocolUsesContentTaskAndDownloadsResult(t *testing.
 	}
 }
 
-func TestNewAPIChannel1VideoBodyMapsFramesAndReferences(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-	defer server.Close()
-
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:   "video",
-		Prompt: "make it move",
-		Config: providerConfig{Model: "seedance-2.0", InterfaceType: "newapi-channel-1", Size: "9:16", VQuality: "1080P", VideoSeconds: "15", VideoWatermark: "true"},
-		ReferenceImages: []providerMedia{
-			{ID: "first", URL: server.URL + "/first.png"},
-			{ID: "last", URL: server.URL + "/last.png"},
-			{ID: "character", URL: server.URL + "/character.png"},
-		},
-		ReferenceVideos: []providerMedia{{ID: "video", URL: server.URL + "/reference.mp4"}},
-		ReferenceAudios: []providerMedia{{ID: "voice", URL: server.URL + "/voice.mp3"}},
-		Metadata:        map[string]interface{}{"videoStartFrameNodeId": "first", "videoEndFrameNodeId": "last"},
-	})
-	input := body["input"].(map[string]any)
-	media, _ := input["media"].([]any)
-	wantTypes := []string{"first_frame", "last_frame", "reference_image", "reference_video", "reference_audio"}
-	if len(media) != len(wantTypes) {
-		t.Fatalf("media = %#v", media)
-	}
-	for index, want := range wantTypes {
-		item, _ := media[index].(map[string]any)
-		if item["type"] != want {
-			t.Fatalf("media[%d].type = %q, want %q", index, item["type"], want)
-		}
-	}
-	parameters := body["parameters"].(map[string]any)
-	if parameters["resolution"] != "1080P" || parameters["ratio"] != "9:16" || parameters["duration"] != float64(15) || parameters["watermark"] != true {
-		t.Fatalf("parameters = %#v", parameters)
-	}
-}
-
 func TestProtocolRequestPreservesVideoImageIDsAndRoles(t *testing.T) {
 	request := protocolRequestFromInput(mtdadaGenerationInput{
 		Mode: "video",
@@ -2645,301 +1563,38 @@ func TestVolcengineArkDeclarativeRequestUsesResolutionSuffix(t *testing.T) {
 	}
 }
 
-func TestNewAPIChannel1VideoPluginKeepsInlineDataURL(t *testing.T) {
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:            "video",
-		Prompt:          "make it move",
-		Config:          providerConfig{Model: "seedance-2.0", InterfaceType: "newapi-channel-1"},
-		ReferenceImages: []providerMedia{{ID: "image", DataURL: testReferenceImageDataURL}},
-	})
-	input := body["input"].(map[string]any)
-	media, _ := input["media"].([]any)
-	if len(media) != 1 {
-		t.Fatalf("media = %#v", media)
-	}
-	item, _ := media[0].(map[string]any)
-	if item["url"] != testReferenceImageDataURL {
-		t.Fatalf("media[0] = %#v", item)
-	}
-}
-
-func TestRunNewAPIChannel1VideoTaskDownloadsSucceededObject(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	paths := make([]string, 0, 3)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/videos":
-			if contentType := r.Header.Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
-				t.Errorf("Content-Type = %q", contentType)
-			}
-			var body map[string]interface{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode request: %v", err)
-			}
-			if body["model"] != "seedance-2.0" {
-				t.Errorf("body = %#v", body)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"channel-1-task","task_id":"channel-1-task","status":"RUNNING"}`))
-		case "GET /v1/videos/channel-1-task":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"channel-1-task","status":"SUCCEEDED","url":"` + server.URL + `/video.mp4"}`))
-		case "GET /video.mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL + "/v1", APIKey: "test-key", Model: "seedance-2.0", InterfaceType: "newapi-channel-1"},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video := result["video"].(map[string]interface{})
-	if video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", video)
-	}
-	want := "POST /v1/videos,GET /v1/videos/channel-1-task,GET /video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunNewAPIChannel2VideoTaskDownloadsTemporaryResult(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	paths := make([]string, 0, 3)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1/video/generations":
-			if auth := r.Header.Get("Authorization"); auth != "Bearer test-key" {
-				t.Errorf("Authorization = %q", auth)
-			}
-			var body map[string]interface{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode request: %v", err)
-			}
-			if body["model"] != "grok-image-video" || body["seconds"] != "15" || body["aspect_ratio"] != "9:16" || body["resolution"] != "720p" {
-				t.Errorf("body = %#v", body)
-			}
-			images, ok := body["image_urls"].([]interface{})
-			if !ok || len(images) != 2 || images[0] != testReferenceImageDataURL {
-				t.Errorf("image_urls = %#v", body["image_urls"])
-			}
-			videos, _ := body["video_urls"].([]interface{})
-			audios, _ := body["audio_urls"].([]interface{})
-			if len(videos) != 1 || len(audios) != 1 || body["generate_audio"] != true {
-				t.Errorf("multi-reference body = %#v", body)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"task_id":"grok-task","status":"queued"}`))
-		case "GET /v1/video/generations/grok-task":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"code":"success","data":{"task_id":"grok-task","status":"SUCCESS","result_url":"` + server.URL + `/video.mp4"}}`))
-		case "GET /video.mp4":
-			if authorization := r.Header.Get("Authorization"); authorization != "Bearer test-key" {
-				t.Errorf("file Authorization = %q, want Bearer test-key", authorization)
-			}
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	profile := DefaultModelCapabilityConfigForModel("newapi-channel-2", "grok-image-video").Video
-	profile.Resolutions = []string{"720p"}
-	profile.DefaultResolution = "720p"
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "grok-image-video", InterfaceType: "newapi-channel-2", VideoSeconds: "15", Size: "9:16", VQuality: "720", VideoGenerateAudio: "true"},
-		ReferenceImages: []providerMedia{
-			{ID: "image-1", DataURL: testReferenceImageDataURL},
-			{ID: "image-2", DataURL: testReferenceImageDataURL},
-		},
-		ReferenceVideos: []providerMedia{{ID: "video-1", URL: server.URL + "/reference.mp4"}},
-		ReferenceAudios: []providerMedia{{ID: "audio-1", URL: server.URL + "/reference.mp3"}},
-		Metadata:        map[string]interface{}{"videoEditOperation": "image_to_video"},
-		VideoCapability: profile,
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video := result["video"].(map[string]interface{})
-	if video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", video)
-	}
-	want := "POST /v1/video/generations,GET /v1/video/generations/grok-task,GET /video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunNewAPIChannel2VideoTaskResumesOriginalProviderTaskWithoutAnotherPost(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	paths := make([]string, 0, 2)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		switch r.Method + " " + r.URL.Path {
-		case "GET /v1/video/generations/existing-provider-task":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"code":"success","data":{"task_id":"existing-provider-task","status":"SUCCESS","result_url":"` + server.URL + `/video.mp4"}}`))
-		case "GET /video.mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	input := mtdadaGenerationInput{
-		Mode:   "video",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "video-model", InterfaceType: string(model.ChannelInterfaceNewAPIChannel2)},
-	}
-	inputJSON, err := json.Marshal(input)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx := withProviderAnalytics(context.Background(), nil, model.Task{
-		ID: "task-1", Type: "mtdada_video", ProviderRequestID: "existing-provider-task", InputJSON: string(inputJSON),
-	})
-	result, err := runVideoTaskForTest(ctx, input)
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	if result["video"] == nil {
-		t.Fatalf("result = %#v", result)
-	}
-	want := "GET /v1/video/generations/existing-provider-task,GET /video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunNewAPIChannel2VideoTaskReturnsTypedDeadlineWhenPollingWindowEnds(t *testing.T) {
-	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
-	defer cancel()
-	ctx = withProviderAnalytics(ctx, nil, model.Task{ID: "task-1", Type: "mtdada_video", ProviderRequestID: "existing-provider-task"})
-	_, err := runVideoTaskForTest(ctx, mtdadaGenerationInput{
-		Mode:   "video",
-		Config: providerConfig{InterfaceType: string(model.ChannelInterfaceNewAPIChannel2), Model: "video-model", BaseURL: "https://example.com", APIKey: "key"},
-	})
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("runVideoTask() error = %v, want context deadline exceeded", err)
-	}
-}
-
-func TestRunGeminiVeoVideoTaskUsesLongRunningOperation(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	paths := make([]string, 0, 3)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.Path)
-		if r.Header.Get("x-goog-api-key") != "test-key" {
-			t.Errorf("x-goog-api-key = %q", r.Header.Get("x-goog-api-key"))
-		}
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v1beta/models/veo-test:predictLongRunning":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"name":"operations/op-1"}`))
-		case "GET /v1beta/operations/op-1":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"done":true,"response":{"videos":["` + server.URL + `/video.mp4"]}}`))
-		case "GET /video.mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", APIFormat: "gemini", Model: "veo-test", InterfaceType: "gemini-veo", VideoSeconds: "6", Size: "16:9", VQuality: "720"},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video := result["video"].(map[string]interface{})
-	if video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", video)
-	}
-	want := "POST /v1beta/models/veo-test:predictLongRunning,GET /v1beta/operations/op-1,GET /video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestNewAPIChannel2PluginSendsDeclaredResolution(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel("newapi-channel-2", "declared-video").Video
-	profile.Resolutions = []string{"1440p"}
-	profile.DefaultResolution = ""
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:            "video",
-		Config:          providerConfig{Model: "declared-video", InterfaceType: "newapi-channel-2", VideoSeconds: "6", Size: "16:9", VQuality: "2K"},
-		VideoCapability: profile,
-	})
-	if body["resolution"] != "1440p" {
-		t.Fatalf("resolution = %#v, want 1440p", body["resolution"])
-	}
-}
-
-func TestNewAPIChannel2PluginSendsAllReferenceImages(t *testing.T) {
-	body := officialVideoCreateBody(t, mtdadaGenerationInput{
-		Mode:   "video",
-		Config: providerConfig{Model: "Seedance 2 Mini", InterfaceType: "newapi-channel-2", VideoSeconds: "10"},
-		ReferenceImages: []providerMedia{
-			{ID: "character", DataURL: "data:image/png;base64,Y2hhcmFjdGVy"},
-			{ID: "last-frame", DataURL: "data:image/png;base64,bGFzdA=="},
-			{ID: "first-frame", DataURL: "data:image/png;base64,Zmlyc3Q="},
-		},
-		Metadata: map[string]interface{}{"videoStartFrameNodeId": "first-frame", "videoEndFrameNodeId": "last-frame", "videoEditOperation": "image_to_video"},
-	})
-	images, _ := body["image_urls"].([]any)
-	if len(images) != 3 {
-		t.Fatalf("image_urls = %#v", images)
-	}
-}
-
 func TestValidateGenerationInterfaceRejectsMismatchedType(t *testing.T) {
 	if err := validateGenerationInterface("video", "chat-completion"); err == nil {
 		t.Fatal("validateGenerationInterface() error = nil")
 	}
-	if err := validateGenerationInterface("video", "newapi-channel-1"); err != nil {
+	if err := validateGenerationInterface("video", "dashscope-kling-video"); err != nil {
 		t.Fatalf("validateGenerationInterface() error = %v", err)
 	}
-	if err := validateGenerationInterface("video", "newapi-channel-2"); err != nil {
+	if err := validateGenerationInterface("video", "volcengine-ark-video"); err != nil {
 		t.Fatalf("validateGenerationInterface() error = %v", err)
 	}
-	if err := validateGenerationInterface("video", "xai-video"); err != nil {
+	if err := validateGenerationInterface("video", "kling-v4-official"); err != nil {
 		t.Fatalf("validateGenerationInterface() error = %v", err)
 	}
-	if err := validateGenerationInterface("image", "grok-image"); err != nil {
+	if err := validateGenerationInterface("image", "dashscope-vidu-image"); err != nil {
 		t.Fatalf("validateGenerationInterface() error = %v", err)
 	}
 }
 
 func TestProcessTaskValidatesInterfaceBeforeHydratingMedia(t *testing.T) {
+	allowLoopbackProviderTest(t)
+	svc, db, channel, selected := textVisionFixtureWithDB(t, 1)
+	if err := db.Model(&channel).Updates(map[string]any{"base_url": "http://127.0.0.1", "api_key": "key"}).Error; err != nil {
+		t.Fatal(err)
+	}
 	input := mtdadaGenerationInput{
 		Mode:            "video",
 		Prompt:          "make it move",
-		Config:          providerConfig{BaseURL: "https://8.8.8.8/v1", APIKey: "key", Model: "text-model", InterfaceType: "chat-completion"},
+		Config:          providerConfig{ChannelID: channel.ID, Model: selected.ModelKey, InterfaceType: string(selected.Protocol)},
 		ReferenceImages: []providerMedia{{StorageKey: "resource:missing"}},
 	}
 	raw, _ := json.Marshal(input)
-	_, err := (&Service{}).processMtdadaGenerationTask(context.Background(), "user-1", "", "video_generate", "", string(raw))
+	_, err := svc.processMtdadaGenerationTask(context.Background(), "user-1", "video_generate", "", string(raw))
 	if err == nil || !strings.Contains(err.Error(), "不支持video生成") {
 		t.Fatalf("processMtdadaGenerationTask() error = %v", err)
 	}
@@ -3020,95 +1675,11 @@ func TestApplyGenerationStyleProfileRebuildsStaleClientPlanForResolvedModel(t *t
 		},
 	}
 
-	if err := (&Service{}).applyGenerationStyleProfile("user-1", "", &input); err != nil {
+	if err := applyGenerationStyleProfile(&input); err != nil {
 		t.Fatalf("applyGenerationStyleProfile() error = %v", err)
 	}
 	if input.Prompt != "portrait\n\n【项目画风执行规范】\nbase style" {
 		t.Fatalf("applyGenerationStyleProfile() prompt = %q", input.Prompt)
-	}
-}
-
-func TestEquivalentStyleProfileJSONIgnoresObjectKeyOrder(t *testing.T) {
-	equal, err := equivalentStyleProfileJSON(`{"schemaVersion":1,"presetId":"style-1","assets":[]}`, `{"assets":[],"presetId":"style-1","schemaVersion":1}`)
-	if err != nil || !equal {
-		t.Fatalf("equivalentStyleProfileJSON() equal = %v, err = %v", equal, err)
-	}
-}
-
-func TestRunNovitaVideoTaskDownloadsSucceededVideo(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	paths := make([]string, 0, 3)
-	var server *httptest.Server
-	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		paths = append(paths, r.Method+" "+r.URL.String())
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v3/video/create":
-			if auth := r.Header.Get("Authorization"); auth != "Bearer test-key" {
-				t.Errorf("Authorization = %q", auth)
-			}
-			var body map[string]interface{}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Fatalf("decode request: %v", err)
-			}
-			if body["model_name"] != "kling2.5_turbo_pro_t2v" || body["prompt"] != "make it move" || body["duration"] != float64(5) || body["aspect_ratio"] != "16:9" {
-				t.Errorf("body = %#v", body)
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"task_id":"novita-task-1"}`))
-		case "GET /v3/async/task-result":
-			if r.URL.Query().Get("task_id") != "novita-task-1" {
-				t.Errorf("task_id = %q", r.URL.Query().Get("task_id"))
-			}
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":"TASK_STATUS_SUCCEED","video_url":"` + server.URL + `/video.mp4"}`))
-		case "GET /video.mp4":
-			w.Header().Set("Content-Type", "video/mp4")
-			_, _ = w.Write([]byte("video"))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	result, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "kling2.5_turbo_pro_t2v", InterfaceType: "novita-video", VideoSeconds: "5", Size: "16:9"},
-	})
-	if err != nil {
-		t.Fatalf("runVideoTask() error = %v", err)
-	}
-	video := result["video"].(map[string]interface{})
-	if video["dataUrl"] != "data:video/mp4;base64,dmlkZW8=" {
-		t.Fatalf("video = %#v", video)
-	}
-	want := "POST /v3/video/create,GET /v3/async/task-result?task_id=novita-task-1,GET /video.mp4"
-	if got := strings.Join(paths, ","); got != want {
-		t.Fatalf("paths = %q, want %q", got, want)
-	}
-}
-
-func TestRunNovitaVideoTaskReturnsFailureReason(t *testing.T) {
-	t.Setenv("MTDADA_ALLOW_PRIVATE_UPSTREAMS", "true")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method + " " + r.URL.Path {
-		case "POST /v3/video/create":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"task_id":"novita-task-2"}`))
-		case "GET /v3/async/task-result":
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"status":"failed","fail_reason":"content violates policy"}`))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-
-	_, err := runVideoTaskForTest(context.Background(), mtdadaGenerationInput{
-		Prompt: "make it move",
-		Config: providerConfig{BaseURL: server.URL, APIKey: "test-key", Model: "kling2.5_turbo_pro_t2v", InterfaceType: "novita-video"},
-	})
-	if err == nil || !strings.Contains(err.Error(), "content violates policy") {
-		t.Fatalf("runVideoTask() error = %v, want reason in message", err)
 	}
 }
 

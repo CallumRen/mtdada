@@ -56,24 +56,14 @@ func EnsureOfficialProtocolAdapter(ctx context.Context, interfaceType string) co
 
 func OfficialDeclarativeVideoInterface(interfaceType string) (string, bool) {
 	switch strings.TrimSpace(interfaceType) {
-	case string(model.ChannelInterfaceAgnesVideo):
-		return "Agnes", true
+	case "dashscope-kling-video", "dashscope-happywan-video", "dashscope-wan-video", "dashscope-wan3-video", "dashscope-minimax-video":
+		return "DashScope Video", true
+	case "kling-video", "kling-v4-official":
+		return "Kling Video", true
 	case string(model.ChannelInterfaceMiniMaxVideo):
 		return "MiniMax", true
-	case string(model.ChannelInterfaceGeminiVeo):
-		return "Gemini Veo", true
-	case string(model.ChannelInterfaceNovitaVideo):
-		return "Novita", true
-	case string(model.ChannelInterfaceNewAPIChannel2):
-		return "NewAPI Video Generations", true
-	case string(model.ChannelInterfaceNewAPIChannel1):
-		return "NewAPI 媒体任务", true
-	case string(model.ChannelInterfaceXAIVideo):
-		return "xAI", true
 	case string(model.ChannelInterfaceVolcengineArkVideo), string(model.ChannelInterfaceVolcengineArkAgentPlanVideo), "volcengine-ark-seedance-25":
 		return "火山方舟", true
-	case "wenew-h3-video":
-		return "WeNew H3", true
 	case string(model.ChannelInterfaceVolcengineJiMengVideo):
 		return "即梦", true
 	case string(model.ChannelInterfaceNewAPIVideo):
@@ -85,12 +75,14 @@ func OfficialDeclarativeVideoInterface(interfaceType string) (string, bool) {
 
 func OfficialDeclarativeImageInterface(interfaceType string) (string, bool) {
 	switch strings.TrimSpace(interfaceType) {
-	case string(model.ChannelInterfaceGeminiImage):
-		return "Gemini Images", true
+	case "dashscope-vidu-image", "dashscope-qwen-image", "dashscope-wanx-image":
+		return "DashScope Image", true
+	case "kling-image":
+		return "Kling Image", true
+	case "minimax-image", "minimax-h3-image":
+		return "MiniMax Image", true
 	case string(model.ChannelInterfaceOpenAIImage):
 		return "OpenAI Images", true
-	case string(model.ChannelInterfaceGrokImage):
-		return "Grok Images", true
 	case string(model.ChannelInterfaceVolcengineArkImage):
 		return "火山方舟图片", true
 	case string(model.ChannelInterfaceVolcengineArkAgentPlanImage):
@@ -104,18 +96,12 @@ func OfficialDeclarativeImageInterface(interfaceType string) (string, bool) {
 
 func OfficialDeclarativeAudioInterface(interfaceType string) (string, bool) {
 	switch strings.TrimSpace(interfaceType) {
+	case "volcengine-ark-audio":
+		return "火山方舟音频", true
 	case string(model.ChannelInterfaceOpenAIAudio):
 		return "OpenAI Audio", true
 	case string(model.ChannelInterfaceMiniMaxSpeech):
 		return "MiniMax Speech", true
-	case string(model.ChannelInterfaceEvoLinkSeedAudio):
-		return "EvoLink 豆包 Seed Audio", true
-	case string(model.ChannelInterfaceEvoLinkQwenAudioTTS):
-		return "EvoLink Qwen Audio 3.1 TTS Flash", true
-	case string(model.ChannelInterfaceDoubaoStreamingTTS):
-		return "豆包流式语音", true
-	case string(model.ChannelInterfaceAsyncAudio):
-		return "异步音频", true
 	default:
 		return "", false
 	}

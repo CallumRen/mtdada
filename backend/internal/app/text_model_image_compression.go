@@ -1,8 +1,4 @@
 // 发给文本模型的图片：按渠道模型声明的单张图片上限决定要不要压缩。
-//
-// Agent 看图把画布素材读成内联 data URL 交给文本模型时，原样转发就等于把画布成品
-// 的字节尺寸（模型配置里常见 30 MB）当成发送预算：base64 再膨胀约三分之一，
-// 请求体可达四十多 MB，上游常见反应是 413、超时，或者干脆把上下文挤爆。
 // 这里只在图片超过模型上限时，把发送副本压回上限以内：先等比缩小，再降 JPEG 质量；
 // 带透明通道的图优先保持 PNG，PNG 缩到下限仍超上限才铺白底转 JPEG。
 //
@@ -21,6 +17,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"math"
+	"strings"
 
 	"golang.org/x/image/draw"
 
@@ -277,4 +274,15 @@ func imageIsOpaque(source image.Image) bool {
 		}
 	}
 	return true
+}
+
+func splitCreationDataURL(value string) (string, string, bool) {
+	if !strings.HasPrefix(value, "data:") {
+		return "", "", false
+	}
+	parts := strings.SplitN(strings.TrimPrefix(value, "data:"), ";base64,", 2)
+	if len(parts) != 2 || !strings.HasPrefix(parts[0], "image/") {
+		return "", "", false
+	}
+	return parts[0], parts[1], true
 }

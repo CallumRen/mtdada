@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"errors"
+	"gorm.io/gorm"
+
 	"net/http"
 
 	"mtdada/backend/internal/service"
@@ -54,7 +57,7 @@ func RegisterStyleProfileRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		profile, err := svc.UpdateStyleProfile(user.ID, c.Param("id"), req)
-		if service.IsProjectNotFound(err) {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
 			fail(c, http.StatusNotFound, err)
 			return
 		}
@@ -75,7 +78,7 @@ func RegisterStyleProfileRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		if err := svc.SetStyleProfileFavorite(user.ID, c.Param("id"), req.Favorite); service.IsProjectNotFound(err) {
+		if err := svc.SetStyleProfileFavorite(user.ID, c.Param("id"), req.Favorite); errors.Is(err, gorm.ErrRecordNotFound) {
 			fail(c, http.StatusNotFound, err)
 			return
 		} else if err != nil {
@@ -90,7 +93,7 @@ func RegisterStyleProfileRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		if err := svc.TouchStyleProfile(user.ID, c.Param("id")); service.IsProjectNotFound(err) {
+		if err := svc.TouchStyleProfile(user.ID, c.Param("id")); errors.Is(err, gorm.ErrRecordNotFound) {
 			fail(c, http.StatusNotFound, err)
 			return
 		} else if err != nil {
@@ -105,7 +108,7 @@ func RegisterStyleProfileRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		if err := svc.DeleteStyleProfile(user.ID, c.Param("id")); service.IsProjectNotFound(err) {
+		if err := svc.DeleteStyleProfile(user.ID, c.Param("id")); errors.Is(err, gorm.ErrRecordNotFound) {
 			fail(c, http.StatusNotFound, err)
 			return
 		} else if err != nil {

@@ -12,7 +12,6 @@ import (
 
 // 视频入库时宽高可能未知（旧版本只探测时长），素材文档又曾把 0 改写成 1，素材库因此显示 1×1。
 // 这里补探测：资源行写入真实宽高，引用该资源的素材文档同步 data.width/height。
-// 触发点：短剧投送画布时按需修复（DramaMtdadaAssets），以及可在启动后调用的有界回填。
 
 const (
 	// videoDimensionBackfillBatch / videoDimensionBackfillMax 限制单次回填的批大小与总量；
@@ -116,7 +115,6 @@ func (s *Service) syncAssetDimensionsForResource(resource *model.Resource) error
 
 // BackfillVideoResourceDimensions 回填本地存储中尺寸未知的存量视频（就绪、mime 为 video/*、宽或高为 0）：
 // 补探测资源宽高并同步引用它的素材文档。幂等：资源行只在尺寸仍未知时写入，素材文档按 CAS 写回。
-// 对象存储上的视频不在启动回填里下载（每次重启都会重复产生流量），由短剧投送等按需路径修复。
 // 单次最多处理 videoDimensionBackfillMax 条；ffprobe 不可用或 ctx 取消时提前返回。返回补齐的资源数。
 func (s *Service) BackfillVideoResourceDimensions(ctx context.Context) int {
 	if !mediaProbeAvailable() {

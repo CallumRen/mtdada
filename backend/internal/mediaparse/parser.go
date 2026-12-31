@@ -76,7 +76,6 @@ type Result struct {
 	Items       []Media    `json:"items"`
 	Subtitles   []Subtitle `json:"subtitles,omitempty"`
 	Preview     bool       `json:"preview"`
-	Charged     int64      `json:"chargedMicrocredits"`
 }
 type Response struct {
 	Retcode int    `json:"retcode"`
@@ -180,14 +179,6 @@ func (r Response) Normalize(p Platform) (Result, error) {
 	return out, nil
 }
 
-func (r Result) Billable() bool {
-	for _, m := range r.Items {
-		if m.Kind != "cover" && !(m.Kind == "audio" && r.Preview) {
-			return true
-		}
-	}
-	return false
-}
 func (r Result) Summary() string {
 	var types []string
 	for _, m := range r.Items {

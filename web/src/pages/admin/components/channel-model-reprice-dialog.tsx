@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, App, Button, InputNumber, Table } from "antd";
 import { AdminModal } from "@/pages/admin/ui/overlays";
-import { repriceAdminAllChannelModels, repriceAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
+import { repriceAdminAllChannelModels, repriceAdminChannelModels, type ChannelModel } from "@/services/api/channel-models";
 import { specificationLabel } from "./channel-model-cost-summary";
 import { formatModelMarkup, formatModelPrice, modelRepricePayload, modelRepriceRows, parseSaleInput, previewModelRepricing, type ModelRepriceRow } from "./channel-model-pricing";
 import { Select } from "@/components/ui/base/select";

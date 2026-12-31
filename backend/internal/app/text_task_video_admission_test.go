@@ -62,10 +62,3 @@ func TestValidateTaskCapabilityChecksDeclaredCustomTextVideoCapability(t *testin
 		t.Fatalf("declared video understanding must pass: %v", err)
 	}
 }
-
-func TestClaudeTextContentRejectsVideosInsteadOfDroppingThem(t *testing.T) {
-	_, err := claudeTextContent(mtdadaGenerationInput{Prompt: "看视频", ReferenceVideos: []providerMedia{{DataURL: "data:video/mp4;base64,AAAA"}}})
-	if err == nil || !strings.Contains(err.Error(), "不支持参考视频") {
-		t.Fatalf("Claude text content must refuse videos, got %v", err)
-	}
-}

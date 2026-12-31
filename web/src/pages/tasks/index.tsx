@@ -1,5 +1,4 @@
 import { CollectionToolbar } from "@/components/layout/collection-toolbar";
-import { agentCommandRef } from "@/lib/agent-page-controls";
 import { App, Button, Form, Input } from "antd";
 import { Switch } from "@/components/ui/base/switch";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -35,7 +34,6 @@ import { syncGenerationTaskToMtdadaStore } from "@/lib/mtdada/mtdada-generation-
 import { useMtdadaStore } from "@/stores/mtdada/use-mtdada-store";
 import { resolveModelRequestConfig, useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
-import { listProjects, type ProjectSummary } from "@/services/api/projects";
 import { TaskDetailModal } from "./task-detail-modal";
 import { TaskGridCard } from "./task-grid-card";
 import { TaskGroupHeader, type TaskGroup } from "./task-group-header";
@@ -83,11 +81,8 @@ export default function TasksPage() {
     const effectiveConfig = useEffectiveConfig();
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const projects = useMtdadaStore((state) => state.projects);
-    const shortDramaEnabled = useUserStore((state) => state.features.shortDramaEnabled);
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const [form] = Form.useForm<CreateTaskInput & { operation: string }>();
     const { view: viewPreferenceKey, group: groupPreferenceKey } = preferenceKeys();
-    const [domainProjects, setDomainProjects] = useState<ProjectSummary[]>([]);
     const [loading, setLoading] = useState(false);
     const [actingId, setActingId] = useState("");
     const [createOpen, setCreateOpen] = useState(false);
@@ -116,15 +111,7 @@ export default function TasksPage() {
     const syncedMtdadaTaskIdsRef = useRef(new Set<string>());
     const tasksRef = useRef<GenerationTask[]>([]);
     const mtdadaById = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
-    const domainProjectNameById = useMemo(() => new Map(domainProjects.map((item) => [item.project.id, item.project.name])), [domainProjects]);
-    const projectOptions = useMemo(
-        () =>
-            projects.map((project) => {
-                const projectName = project.projectId ? domainProjectNameById.get(project.projectId) : "";
-                return { label: projectName ? `${project.title || t("library.tasks.shared.untitledMtdada")} · ${projectName}` : project.title || t("library.tasks.shared.untitledMtdada"), value: project.id };
-            }),
-        [domainProjectNameById, projects, t],
-    );
+    const projectOptions = useMemo(() => projects.map((project) => ({ label: project.title || t("library.tasks.shared.untitledMtdada"), value: project.id })), [projects, t]);
     const modelOptions = useMemo(() => Array.from(new Set(tasks.map((task) => formatModelName(effectiveConfig, task)).filter(Boolean))).sort((left, right) => left.localeCompare(right, currentLocale())), [effectiveConfig, tasks]);
     const filteredTasks = useMemo(
         () =>
@@ -143,10 +130,10 @@ export default function TasksPage() {
                     if (kindFilter !== "all" && taskMediaKind(task) !== kindFilter) return false;
                     if (modelFilter !== "all" && formatModelName(effectiveConfig, task) !== modelFilter) return false;
                     const query = keyword.trim().toLowerCase();
-                    const context = getTaskMtdadaContext(task, mtdadaById, domainProjectNameById);
+                    const context = getTaskMtdadaContext(task, mtdadaById);
                     return !query || `${task.prompt} ${task.model || ""} ${formatTaskKind(task)} ${context.mtdadaName} ${context.projectName}`.toLowerCase().includes(query);
                 }),
-        [mtdadaById, domainProjectNameById, effectiveConfig, keyword, kindFilter, modelFilter, projectFilter, statusFilter, tasks],
+        [mtdadaById, effectiveConfig, keyword, kindFilter, modelFilter, projectFilter, statusFilter, tasks],
     );
     const visibleTasks = useMemo(() => filteredTasks.slice((page - 1) * pageSize, page * pageSize), [filteredTasks, page, pageSize]);
     const taskStats = useMemo(() => {
@@ -168,7 +155,7 @@ export default function TasksPage() {
         return { total: tasks.length, today, active, succeeded, failed };
     }, [tasks]);
     const groupingActive = viewMode === "list" && groupEnabled;
-    const visibleTaskGroups = useMemo(() => (groupingActive ? groupTasksByMtdada(filteredTasks, mtdadaById, domainProjectNameById) : []), [mtdadaById, domainProjectNameById, filteredTasks, groupingActive]);
+    const visibleTaskGroups = useMemo(() => (groupingActive ? groupTasksByMtdada(filteredTasks, mtdadaById) : []), [mtdadaById, filteredTasks, groupingActive]);
 
     const changeViewMode = (mode: TaskViewMode) => {
         setViewMode(mode);
@@ -198,9 +185,7 @@ export default function TasksPage() {
             key={task.id}
             task={task}
             mtdadaById={mtdadaById}
-            projectNameById={domainProjectNameById}
             effectiveConfig={effectiveConfig}
-            creditsEnabled={creditsEnabled}
             actingId={actingId}
             onOpen={() => void openTaskDetail(task)}
             onRetry={() => void runAction(task.id)}
@@ -210,26 +195,6 @@ export default function TasksPage() {
 
     const renderTaskGridCard = (task: GenerationTask) => <TaskGridCard key={task.id} task={task} effectiveConfig={effectiveConfig} actingId={actingId} onOpen={() => void openTaskDetail(task)} onRetry={() => void runAction(task.id)} />;
 
-    useEffect(() => {
-        if (!shortDramaEnabled) {
-            setDomainProjects([]);
-            return;
-        }
-        let cancelled = false;
-        void listProjects()
-            .then((result) => {
-                if (!cancelled) setDomainProjects(result.projects);
-            })
-            .catch((error) => {
-                if (cancelled) return;
-                // 领域项目只是任务页的辅助筛选数据；读取失败不能阻断任务列表，但必须清空旧快照并留下可检索的诊断。
-                setDomainProjects([]);
-                console.warn("加载任务关联项目失败，已禁用本次项目筛选", error);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [shortDramaEnabled]);
 
     useEffect(() => {
         const maxPage = Math.max(1, Math.ceil(filteredTasks.length / pageSize));
@@ -356,8 +321,7 @@ export default function TasksPage() {
             setTaskLogs(await listTaskLogs(task.id));
             await syncGenerationTaskToMtdadaStore(result.task);
             void loadTasks(false);
-            if (result.billingSettled) message.success(t("library.tasks.page.upstreamRecoveredSettled"));
-            else message.warning(t("library.tasks.page.upstreamRecoveredUnsettled"));
+            message.success(t("library.tasks.page.upstreamRecovered"));
         } catch (error) {
             message.error(error instanceof Error ? error.message : t("library.tasks.page.upstreamQueryFailed"));
         } finally {
@@ -406,7 +370,7 @@ export default function TasksPage() {
         }
     };
 
-    const detailContext = detailTask ? getTaskMtdadaContext(detailTask, mtdadaById, domainProjectNameById) : null;
+    const detailContext = detailTask ? getTaskMtdadaContext(detailTask, mtdadaById) : null;
     // 搜索或筛选（不含状态）把已有任务全部过滤掉时显示「无结果」，而不是「还没有任务」。
     const searchOrFilterActive = Boolean(keyword.trim() || projectFilter !== "all" || kindFilter !== "all" || modelFilter !== "all");
     const filtersActive = searchOrFilterActive || statusFilter !== "all";
@@ -419,7 +383,7 @@ export default function TasksPage() {
         setPage(1);
     };
     const renderTaskList = (items: GenerationTask[]) => (
-        <div className="task-center-list" data-billing={creditsEnabled || undefined}>
+        <div className="task-center-list">
             {items.map(renderTaskRow)}
         </div>
     );
@@ -437,7 +401,7 @@ export default function TasksPage() {
                             </span>
                         }
                         actions={
-                            <Button ref={agentCommandRef("taskForm")} type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
+                            <Button type="primary" icon={<Plus className="size-3.5" />} onClick={() => setCreateOpen(true)}>
                                 {t("library.tasks.page.newTask")}
                             </Button>
                         }
@@ -589,7 +553,6 @@ export default function TasksPage() {
                 actingId={actingId}
                 mtdadaName={detailContext ? (detailContext.projectName ? `${detailContext.mtdadaName} · ${detailContext.projectName}` : detailContext.mtdadaName) : ""}
                 modelName={detailTask ? formatModelName(effectiveConfig, detailTask) : ""}
-                creditsEnabled={creditsEnabled}
                 onClose={() => setDetailTask(null)}
                 onRetry={(task) => void runAction(task.id)}
                 onQueryProvider={(task) => void queryProviderTask(task)}
@@ -661,11 +624,7 @@ function reconcileTaskSummaries(current: GenerationTask[], next: GenerationTask[
         if (
             previous?.updatedAt === task.updatedAt &&
             previous.previewUrl === task.previewUrl &&
-            previous.previewPosterUrl === task.previewPosterUrl &&
-            previous.billing?.status === task.billing?.status &&
-            previous.billing?.amountMicrocredits === task.billing?.amountMicrocredits &&
-            previous.billing?.chargedMicrocredits === task.billing?.chargedMicrocredits &&
-            previous.billing?.refundedMicrocredits === task.billing?.refundedMicrocredits
+            previous.previewPosterUrl === task.previewPosterUrl
         )
             return previous;
         changed = true;
@@ -674,11 +633,11 @@ function reconcileTaskSummaries(current: GenerationTask[], next: GenerationTask[
     return changed ? reconciled : current;
 }
 
-function groupTasksByMtdada(tasks: GenerationTask[], mtdadaById: Map<string, { title: string; projectId?: string }>, projectNameById: Map<string, string>): TaskGroup[] {
+function groupTasksByMtdada(tasks: GenerationTask[], mtdadaById: Map<string, { title: string; projectId?: string }>): TaskGroup[] {
     const groups: TaskGroup[] = [];
     const byKey = new Map<string, TaskGroup>();
     for (const task of tasks) {
-        const context = getTaskMtdadaContext(task, mtdadaById, projectNameById);
+        const context = getTaskMtdadaContext(task, mtdadaById);
         const key = `${context.projectName}\u0000${context.mtdadaName}`;
         let group = byKey.get(key);
         if (!group) {

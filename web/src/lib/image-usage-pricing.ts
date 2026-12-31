@@ -1,4 +1,4 @@
-import type { ImagePricing } from "@/services/api/wallet";
+import type { ImagePricing } from "@/services/api/channel-models";
 
 export type ImagePricingForm = {
     inputPrice: number | null;

@@ -19,11 +19,9 @@ import { imageResolutionUsesQuality } from "@/lib/image-size-presets";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { preserveImageSettings as normalizeImageValue, preserveVideoSettings as normalizeVideoValue, mediaSettingIssues } from "@/lib/media-settings";
 import { MediaSettingsNotice } from "@/components/media-settings-notice";
-import { modelQuoteRequest, requestCreditCost } from "@/lib/model-pricing";
 import { creationVideoConfig } from "@/pages/create/creation-generation-config";
 import { resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/services/browser-download";
 import { prepareBackendGenerationTask } from "@/services/api/generation-task";
-import { quoteModel } from "@/services/api/logical-models";
 import { resourceStorageKey, uploadResourceFile } from "@/services/api/resources";
 import { cancelGenerationTask, createGenerationTask, queryGenerationTask, retryGenerationTask, type GenerationTask } from "@/services/api/task-center";
 import { capabilitySupportedModes, createWorkbenchTask, listWorkbenchTasks, listWorkbenchTools, resolveWorkbenchResourceURL, type WorkbenchKind, type WorkbenchPromptPreset, type WorkbenchReferenceSlot, type WorkbenchTool } from "@/services/api/workbench";
@@ -156,7 +154,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const isAiConfigReady = useConfigStore((state) => state.isAiConfigReady);
     const features = useUserStore((state) => state.features);
-    const creditsEnabled = features.creditsEnabled;
     const activeTaskLimit = useUserStore((state) => state.runtimeLimits.activeTaskLimit);
     const [searchParams, setSearchParams] = useSearchParams();
 
@@ -214,7 +211,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     const [filter, setFilter] = useState<GalleryFilter>("all");
     const [query, setQuery] = useState("");
     const [mobileTab, setMobileTab] = useState<"compose" | "gallery">("compose");
-    const [estimateState, setEstimateState] = useState<{ key?: string; credits: number | null; estimated: boolean; tone: "quote" | "local" | "usage" | "loading" | "unavailable" }>({ credits: null, estimated: false, tone: "unavailable" });
 
     const capability = kind;
     const configuredModel = kind === "image" ? config.imageModel || config.model : config.videoModel || config.model;
@@ -355,7 +351,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
     }, [kind, selectedModel, settingsReady, videoProfile]);
 
     // ---------- 报价：按拆分后的每个任务分别报价再求和 ----------
-    const quoteRequirementsFor = useCallback(
+    const modelRequirementsFor = useCallback(
         (outputs: number) => ({
             capability,
             input: {
@@ -372,51 +368,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
         }),
         [capability, imageProfile, imageResolution, kind, prompt, quality, ratio, references, seconds, videoQuality],
     );
-    const pickerRequirements = useMemo(() => quoteRequirementsFor(plan[0] || 1), [plan, quoteRequirementsFor]);
-    const estimateKey = JSON.stringify([composerConfig.model, pickerRequirements, plan, composerConfig.videoGenerateAudio, composerConfig.videoWatermark, composerConfig.imageParameters, config.channels]);
-    const estimate = estimateState.key === estimateKey ? estimateState : { credits: null, estimated: false, tone: "loading" as const };
-
-    useEffect(() => {
-        const setEstimate = (value: Omit<typeof estimateState, "key">) => setEstimateState({ ...value, key: estimateKey });
-        if (!creditsEnabled || !selectedModel || mediaSettingIssues(composerConfig, kind, selectedModel).length) {
-            setEstimate({ credits: null, estimated: false, tone: "unavailable" });
-            return;
-        }
-        const priceChannel = resolveModelChannel(config, selectedModel);
-        const distinct = [...new Set(plan)];
-        const localFor = (outputs: number) =>
-            requestCreditCost({
-                channelMode: priceChannel.scope === "system" ? "remote" : "local",
-                modelCosts: priceChannel.modelCosts,
-                model: modelOptionName(selectedModel),
-                count: kind === "image" ? outputs : 1,
-                seconds: kind === "video" ? Number(seconds) || 1 : 1,
-                capability,
-                config: composerConfig,
-                requirements: quoteRequirementsFor(outputs),
-            });
-        const localAmounts = new Map(distinct.map((outputs) => [outputs, localFor(outputs)]));
-        const localTotal = plan.every((outputs) => localAmounts.get(outputs) !== null) ? plan.reduce((sum, outputs) => sum + (localAmounts.get(outputs) || 0), 0) : null;
-        const requests = distinct.map((outputs) => ({ outputs, request: modelQuoteRequest(kind === "image" ? { ...composerConfig, count: String(outputs) } : composerConfig, selectedModel, capability, quoteRequirementsFor(outputs)) }));
-        if (requests.some((item) => !item.request)) {
-            setEstimate({ credits: localTotal, estimated: false, tone: localTotal === null ? "usage" : "local" });
-            return;
-        }
-        const controller = new AbortController();
-        setEstimate(localTotal === null ? { credits: null, estimated: false, tone: "loading" } : { credits: localTotal, estimated: false, tone: "local" });
-        Promise.all(requests.map(async (item) => ({ outputs: item.outputs, quote: (await quoteModel(item.request!, controller.signal)).quote })))
-            .then((quotes) => {
-                if (controller.signal.aborted) return;
-                const byOutputs = new Map(quotes.map((item) => [item.outputs, item.quote]));
-                const total = plan.reduce((sum, outputs) => sum + (byOutputs.get(outputs)?.amountMicrocredits || 0), 0) / 1_000_000;
-                setEstimate({ credits: total, estimated: quotes.some((item) => item.quote.estimated === true), tone: "quote" });
-            })
-            .catch(() => {
-                if (controller.signal.aborted) return;
-                setEstimate({ credits: localTotal, estimated: false, tone: localTotal === null ? "unavailable" : "local" });
-            });
-        return () => controller.abort();
-    }, [capability, composerConfig, config, creditsEnabled, kind, plan, quoteRequirementsFor, seconds, selectedModel, estimateKey]);
+    const pickerRequirements = useMemo(() => modelRequirementsFor(plan[0] || 1), [plan, modelRequirementsFor]);
 
     // ---------- 任务列表轮询 ----------
     const loadFailedRef = useRef(false);
@@ -1059,7 +1011,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                     created += 1;
                     updateLocalBatch(batchId, (batch) => ({ ...batch, states: batch.states.map((state, itemIndex) => (itemIndex === index ? "created" : state)), receipts: { ...batch.receipts, [index]: task } }));
                 } catch (error) {
-                    // 一个任务失败（并发上限、积分不足、参数被拒）时后面的大概率同样失败：停下来，交给用户决定是否继续提交。
                     failure = errorMessage(error, "任务提交失败");
                     const remaining = new Set(indices.slice(position));
                     updateLocalBatch(batchId, (batch) => ({ ...batch, error: failure, states: batch.states.map((state, itemIndex) => (remaining.has(itemIndex) ? "failed" : state)) }));
@@ -1305,7 +1256,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
             if (!active.length) return;
             modal.confirm({
                 title: `取消这组 ${active.length} 个未完成的任务？`,
-                content: "已完成的作品会保留；未完成的任务停止生成，费用按任务计费规则处理。",
+                content: "已完成的作品会保留，未完成的任务将停止生成。",
                 okText: "取消任务",
                 cancelText: "返回",
                 okButtonProps: { danger: true },
@@ -1367,15 +1318,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
 
     // ---------- 文案 ----------
     const unit = kind === "image" ? "张" : "条";
-    const estimateLabel = !creditsEnabled
-        ? ""
-        : estimate.credits !== null
-          ? `${estimate.estimated || estimate.tone !== "quote" ? "预估" : "预计"} ${estimate.credits.toLocaleString("zh-CN", { maximumFractionDigits: 6 })} 积分`
-          : estimate.tone === "loading"
-            ? "正在计算积分"
-            : estimate.tone === "usage"
-              ? "按实际用量结算"
-              : "报价暂不可用";
     const countHint =
         kind === "image"
             ? plan.length > 1
@@ -1555,8 +1497,6 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                                     variant="creation"
                                     fullWidth
                                     className="creation-model-picker wb-model-picker"
-                                    showSelectedPrice={false}
-                                    showOptionPrices
                                     onChange={(value) => {
                                         updateConfig(kind === "image" ? "imageModel" : "videoModel", value);
                                         updateConfig("model", value);
@@ -1604,7 +1544,7 @@ export function WorkbenchPage({ kind }: { kind: WorkbenchKind }) {
                             <CountStepper kind={kind} value={requestedCount} max={batchLimit} onChange={changeCount} />
                         </ComposerSection>
                     </div>
-                    <ComposerFooter kind={kind} count={requestedCount} taskCount={plan.length} estimate={estimateLabel} busy={busy} disabledReason={disabledReason} onSubmit={() => void submit()} />
+                    <ComposerFooter kind={kind} count={requestedCount} taskCount={plan.length} estimate="" busy={busy} disabledReason={disabledReason} onSubmit={() => void submit()} />
                 </aside>
                 <WorkbenchGallery
                     kind={kind}

@@ -185,6 +185,8 @@ func TestPublicSystemChannelCatalogIsolatesCorruptModel(t *testing.T) {
 	validConfig := mustEncodeModelCapabilityConfig(t, DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceOpenAIImage), "valid-model"))
 	models := []model.ChannelModel{
 		{ID: "valid-model", ChannelID: channel.ID, ModelKey: "valid-model", Capability: "image", Protocol: model.ChannelInterfaceOpenAIImage, CapabilityConfigJSON: validConfig, Enabled: true},
+		{ID: "uninstalled", ChannelID: channel.ID, ModelKey: "uninstalled", Capability: "image", Protocol: "uninstalled", CapabilityConfigJSON: validConfig, Enabled: true},
+		{ID: "inactive", ChannelID: channel.ID, ModelKey: "inactive", Capability: "image", Protocol: "uninstalled", CapabilityConfigJSON: validConfig},
 		{ID: "broken-model", ChannelID: channel.ID, ModelKey: "broken-model", Capability: "image", Protocol: model.ChannelInterfaceOpenAIImage, CapabilityConfigJSON: `{`, Enabled: true},
 	}
 	for index := range models {
@@ -199,6 +201,14 @@ func TestPublicSystemChannelCatalogIsolatesCorruptModel(t *testing.T) {
 	}
 	if len(catalog) != 1 || len(catalog[0].Models) != 1 || catalog[0].Models[0].ID != "valid-model" {
 		t.Fatalf("catalog should retain only the valid model: %#v", catalog)
+	}
+	admin := &model.User{ID: "admin", Role: model.UserRoleAdmin}
+	if _, err := svc.SetAdminChannelModelEnabled(admin, channel.ID, "inactive", true); err == nil {
+		t.Fatal("enabled a channel model without an installed protocol")
+	}
+	var inactive model.ChannelModel
+	if err := db.First(&inactive, "id = ?", "inactive").Error; err != nil || inactive.Enabled {
+		t.Fatalf("expected model to remain disabled: %v, %v", inactive.Enabled, err)
 	}
 }
 

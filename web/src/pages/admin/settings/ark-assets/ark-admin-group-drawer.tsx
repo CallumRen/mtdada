@@ -81,7 +81,7 @@ export function ArkAdminGroupDrawer({ groupId, onClose, onChanged }: { groupId: 
         if (!group) return;
         modal.confirm({
             title: `删除素材组「${group.name}」？`,
-            content: "会同时删除方舟侧的素材组和组内全部素材，用户素材库中已认证的图片会取消认证并恢复原分类。用户已支付的建组费用不退还，删除不可恢复。",
+            content: "会同时删除方舟侧的素材组和组内全部素材，用户素材库中已认证的图片会取消认证并恢复原分类。删除不可恢复。",
             okText: "删除素材组",
             cancelText: "取消",
             okButtonProps: { danger: true },

@@ -44,7 +44,6 @@ describe("登录入口打开方式", () => {
         for (const file of [
             "components/layout/workspace-account-menu.tsx",
             "components/layout/workspace-sidebar-nav.tsx",
-            "components/layout/workspace-sidebar-footer.tsx",
             "pages/mtdada/shared.tsx",
             "hooks/use-workspace-logout.ts",
             "pages/settings/profile-pane.tsx",
@@ -70,7 +69,7 @@ describe("登录入口打开方式", () => {
         expect(panel).toContain("<WechatSettingsSection");
         expect(panel).toContain("updateAdminRegistrationSetting({ enabled: registration.enabled, loginMode })");
         expect(panel).toContain('role="radiogroup"');
-        expect(source("services/api/wallet.ts")).toContain("loginMode?: AuthLoginMode");
+        expect(source("services/api/channel-models.ts")).toContain("loginMode?: AuthLoginMode");
         expect(source("services/api/auth.ts")).toContain("loginMode: AuthLoginMode;");
     });
 });

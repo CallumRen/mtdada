@@ -1,11 +1,9 @@
 import { translate } from "@/i18n";
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type Dispatch, type DragEvent, type SetStateAction } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { MTDADA_IMAGE_ASSET_DND_TYPE } from "@/components/mtdada/mtdada-asset-tray";
 import type { InsertAssetPayload } from "@/components/mtdada/asset-picker-modal";
-import { MTDADA_PROJECT_CHAPTER_DND_TYPE, type MtdadaProjectChapterPayload } from "@/lib/mtdada/mtdada-project-chapter-dnd";
 import { isMtdadaNodesClipboardPlainText } from "@/lib/mtdada/mtdada-node-clipboard";
 import { NODE_DEFAULT_SIZE } from "@/constant/mtdada";
 import { getActiveUserScope } from "@/lib/user-scope";
@@ -23,7 +21,6 @@ import { resolveImageUrl, uploadImage } from "@/services/image-storage";
 import { prepareMtdadaImage } from "@/services/mtdada-image-loader";
 import { registerUploadPreview, releaseUploadPreview } from "@/services/mtdada-upload-preview";
 import { acquireCachedResourceObjectUrl } from "@/services/resource-blob-cache";
-import { getProjectUnit } from "@/services/api/projects";
 import { ensureMtdadaNodeAsset } from "@/services/project-asset-sync";
 import { useAssetStore, type ImageAsset } from "@/stores/use-asset-store";
 import { MtdadaNodeType, type MtdadaNodeData, type ContextMenuState, type Position } from "@/types/mtdada";
@@ -31,7 +28,6 @@ import type { MtdadaUploadStatus } from "./mtdada-project-feedback";
 
 type UseMtdadaUploadOptions = {
     mtdadaId: string;
-    domainProjectId?: string;
     nodesRef: { current: MtdadaNodeData[] };
     selectedNodeIdsRef: { current: Set<string> };
     getMtdadaCenter: () => Position;
@@ -94,9 +90,8 @@ async function warmUploadedImage(storageKey?: string) {
     }
 }
 
-export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedNodeIdsRef, getMtdadaCenter, screenToMtdada, setNodes, setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId }: UseMtdadaUploadOptions) {
+export function useMtdadaUpload({ mtdadaId, nodesRef, selectedNodeIdsRef, getMtdadaCenter, screenToMtdada, setNodes, setSelectedNodeIds, setSelectedConnectionId, setContextMenu, setDialogNodeId }: UseMtdadaUploadOptions) {
     const { message } = App.useApp();
-    const queryClient = useQueryClient();
     const imageInputRef = useRef<HTMLInputElement>(null);
     const uploadTargetRef = useRef<{ nodeId?: string; position?: Position; preserveSelection?: boolean } | null>(null);
     const assetInsertPositionRef = useRef<Position | null>(null);
@@ -151,18 +146,17 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
     );
 
     const persistMediaNode = useCallback(
-        async (node: MtdadaNodeData, options: { refreshProject?: boolean } = {}) => {
+        async (node: MtdadaNodeData) => {
             try {
-                const result = await ensureMtdadaNodeAsset({ mtdadaId, domainProjectId, node, source: "mtdada-upload" });
+                const result = await ensureMtdadaNodeAsset({ mtdadaId, node, source: "mtdada-upload" });
                 setNodes((current) => current.map((item) => (item.id === node.id ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item)));
-                if (domainProjectId && options.refreshProject !== false) await queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
                 return { persisted: true, syncPending: result.syncPending };
             } catch (error) {
                 message.warning(error instanceof Error ? translate("mtdadaPage.upload.mediaSyncFailedWithReason", { error: error.message }) : translate("mtdadaPage.upload.mediaSyncFailed"));
                 return { persisted: false, syncPending: false };
             }
         },
-        [mtdadaId, domainProjectId, message, queryClient, setNodes],
+        [mtdadaId, message, setNodes],
     );
 
     const activeUploadsRef = useRef(new Set<string>());
@@ -177,7 +171,7 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             const batch = options.batch;
             const silent = Boolean(batch || options.quiet);
             activeUploadsRef.current.add(id);
-            const progress = silent ? SILENT_UPLOAD_PROGRESS : startUploadStatus(replaceId ? translate("mtdadaPage.upload.replaceFile") : translate("mtdadaPage.upload.uploadFile"), translate("mtdadaPage.upload.readingFile"), domainProjectId ? 4 : 3);
+            const progress = silent ? SILENT_UPLOAD_PROGRESS : startUploadStatus(replaceId ? translate("mtdadaPage.upload.replaceFile") : translate("mtdadaPage.upload.uploadFile"), translate("mtdadaPage.upload.readingFile"), 3);
             const fileType = uploadNodeType(file);
             // 占位节点首帧就显示本地文件，上传进度叠加在预览之上，不再是一块空白。
             if (fileType === MtdadaNodeType.Image || fileType === MtdadaNodeType.Video) registerUploadPreview(id, file);
@@ -281,10 +275,9 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
                 // 替换文件保留旧媒体为历史版本，可在版本面板切回。
                 const node = replaceId ? recordReplacedMediaVersion(original, uploadedNode, "upload") : uploadedNode;
                 setNodes((current) => current.map((item) => (item.id === id ? { ...item, title: node.title, type: node.type, metadata: node.metadata } : item)));
-                if (domainProjectId) progress.update(translate("mtdadaPage.upload.writingProjectAssets"), 4);
-                const persisted = await persistMediaNode(node, { refreshProject: !batch });
+                const persisted = await persistMediaNode(node);
                 const localOnly = metadata.storageKey && !resourceIdFromStorageKey(metadata.storageKey);
-                const pendingLabel = domainProjectId ? translate("mtdadaPage.upload.projectAssetsSyncing") : translate("mtdadaPage.upload.cloudAssetsSyncing");
+                const pendingLabel = translate("mtdadaPage.upload.cloudAssetsSyncing");
                 progress.done(
                     localOnly
                         ? translate("mtdadaPage.upload.savedLocalOnly")
@@ -326,7 +319,7 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
                 releaseUploadPreview(id);
             }
         },
-        [domainProjectId, message, nodesRef, persistMediaNode, selectInsertedNode, setNodes, startUploadStatus],
+        [message, nodesRef, persistMediaNode, selectInsertedNode, setNodes, startUploadStatus],
     );
 
     // quiet：Agent 输入框拖入素材时不改选区；返回新节点 ID，失败返回 null。
@@ -390,40 +383,6 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             return true;
         },
         [getMtdadaCenter, selectInsertedNode, setContextMenu, setNodes],
-    );
-
-    const handleProjectChapterInsert = useCallback(
-        async (chapter: MtdadaProjectChapterPayload, position?: Position) => {
-            let sourceText = chapter.sourceText;
-            if (sourceText === undefined) {
-                try {
-                    sourceText = (await getProjectUnit(chapter.projectId, chapter.id)).unit.sourceText;
-                } catch (error) {
-                    message.error(error instanceof Error ? translate("mtdadaPage.upload.chapterReadFailedWithReason", { error: error.message }) : translate("mtdadaPage.upload.chapterReadFailed"));
-                    return;
-                }
-            }
-            const content = htmlToPlainText(sourceText);
-            const node = createMtdadaNode(MtdadaNodeType.Text, position || getMtdadaCenter(), {
-                content,
-                prompt: content,
-                status: NODE_STATUS_SUCCESS,
-                workflowKind: "free",
-                workflowTitle: translate("mtdadaPage.upload.projectChapter"),
-                workflowDescription: translate("mtdadaPage.upload.chapterNumber", { index: chapter.position + 1 }),
-                chapterId: chapter.id,
-                chapterTitle: chapter.title,
-                fontSize: 14,
-            });
-            node.title = translate("mtdadaPage.upload.chapterTitle", { title: chapter.title });
-            node.width = 460;
-            node.height = 280;
-            setNodes((current) => [...current, node]);
-            selectInsertedNode(node.id, "preserve");
-            setContextMenu(null);
-            message.success(translate("mtdadaPage.upload.chapterAdded", { title: chapter.title }));
-        },
-        [getMtdadaCenter, message, selectInsertedNode, setContextMenu, setNodes],
     );
 
     const handleUploadRequest = useCallback(
@@ -495,7 +454,6 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             };
             await Promise.all(Array.from({ length: Math.min(BATCH_UPLOAD_CONCURRENCY, total) }, worker));
             const createdIds = results.filter((id): id is string => Boolean(id));
-            if (batch && domainProjectId && createdIds.length) void queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
             if (!createdIds.length) {
                 progress?.fail(translate("mtdadaPage.upload.allFailed"));
                 return false;
@@ -510,7 +468,7 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             else message.success(translate("mtdadaPage.upload.addedFilesToMtdada", { count: createdIds.length }));
             return true;
         },
-        [createFileNode, domainProjectId, getMtdadaCenter, message, queryClient, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds, startUploadStatus],
+        [createFileNode, getMtdadaCenter, message, setDialogNodeId, setSelectedConnectionId, setSelectedNodeIds, startUploadStatus],
     );
 
     const replaceNodeMedia = useCallback(
@@ -627,11 +585,6 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             event.stopPropagation();
             fileDragDepthRef.current = 0;
             setFileDropActive(false);
-            const chapterPayload = parseProjectChapterPayload(event.dataTransfer.getData(MTDADA_PROJECT_CHAPTER_DND_TYPE));
-            if (chapterPayload) {
-                void handleProjectChapterInsert(chapterPayload, screenToMtdada(event.clientX, event.clientY));
-                return;
-            }
             const imageAssetId = event.dataTransfer.getData(MTDADA_IMAGE_ASSET_DND_TYPE);
             if (imageAssetId) {
                 const asset = useAssetStore.getState().assets.find((item): item is ImageAsset => item.kind === "image" && item.id === imageAssetId);
@@ -662,7 +615,7 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             }
             void createFileNode(file, position);
         },
-        [createFileNode, createImageAssetNode, handleProjectChapterInsert, handleUploadFiles, message, nodesRef, replaceNodeMedia, screenToMtdada],
+        [createFileNode, createImageAssetNode, handleUploadFiles, message, nodesRef, replaceNodeMedia, screenToMtdada],
     );
 
     const handleFileDragEnter = useCallback((event: DragEvent<HTMLDivElement>) => {
@@ -688,7 +641,7 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
             setFileDropActive(false);
             return;
         }
-        if (!hasDraggedFiles(event) && !Array.from(event.dataTransfer.types).includes(MTDADA_PROJECT_CHAPTER_DND_TYPE)) return;
+        if (!hasDraggedFiles(event)) return;
         event.preventDefault();
         event.stopPropagation();
         event.dataTransfer.dropEffect = "copy";
@@ -899,7 +852,6 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
         handleFileDragOver,
         handleImageInputChange,
         handleProjectAssetsInsert,
-        handleProjectChapterInsert,
         handleUploadFiles,
         handleUploadRequest,
         imageInputRef,
@@ -916,21 +868,4 @@ export function useMtdadaUpload({ mtdadaId, domainProjectId, nodesRef, selectedN
 
 function hasDraggedFiles(event: DragEvent<HTMLElement>) {
     return Array.from(event.dataTransfer.types).includes("Files");
-}
-
-function parseProjectChapterPayload(value: string): MtdadaProjectChapterPayload | null {
-    if (!value) return null;
-    try {
-        const payload = JSON.parse(value) as Partial<MtdadaProjectChapterPayload>;
-        const validSource = payload.sourceText === undefined || typeof payload.sourceText === "string";
-        return typeof payload.id === "string" && typeof payload.projectId === "string" && typeof payload.title === "string" && validSource && typeof payload.position === "number" ? (payload as MtdadaProjectChapterPayload) : null;
-    } catch {
-        return null;
-    }
-}
-
-function htmlToPlainText(value: string) {
-    if (!value) return "";
-    const document = new DOMParser().parseFromString(value, "text/html");
-    return document.body.textContent?.trim() || "";
 }

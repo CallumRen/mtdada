@@ -1,12 +1,10 @@
 package app
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"mtdada/backend/internal/model"
 	"mtdada/backend/internal/protocol"
@@ -172,6 +170,9 @@ func selectModelRelease(registry *protocol.Registry, id, digest string) (protoco
 	}
 	releases := modelProtocolReleases(registry, id)
 	if len(releases) == 0 && digest == "" {
+		if _, installed := registry.Resolve(id); !installed {
+			return protocol.ProviderRelease{}, BadAuthRequest("请求协议未安装或已停用：" + id)
+		}
 		return protocol.ProviderRelease{Registry: registry}, nil
 	}
 	for _, release := range releases {
@@ -223,82 +224,16 @@ func (s *Service) Plugins() []PluginView {
 	}
 	items := s.pluginRuntime.list()
 	for index := range items {
-		items[index].Management = pluginManagementFromView(items[index])
+		items[index].Management = PluginManagementView{Origin: PluginOriginOfficial, Kind: "protocol", ActivationScope: "system", ConfigurationScope: "system"}
 	}
 	return items
 }
 
-// PluginsForUser keeps the plugin center response aligned with the public
-// feature switch. Administrators must still be able to inspect and recover
-// bundled plugins even when ordinary users cannot see them.
 func (s *Service) PluginsForUser(actor *model.User) ([]PluginView, error) {
-	items := s.Plugins()
-	if actor != nil && actor.Role == model.UserRoleAdmin {
-		return items, nil
-	}
-	visible, err := s.FeatureEnabled(FeatureSystemPlugins)
-	if err != nil {
+	if err := s.RequireAdmin(actor); err != nil {
 		return nil, err
 	}
-	if visible {
-		return items, nil
-	}
-	filtered := make([]PluginView, 0, len(items))
-	for _, item := range items {
-		if item.Management.ActivationScope == PluginScopeUser {
-			filtered = append(filtered, item)
-		}
-	}
-	return filtered, nil
-}
-
-func (s *Service) InstallPlugin(data []byte, fileName string) (PluginView, error) {
-	result, err := s.installPlugin(data, fileName)
-	return result.PluginView, err
-}
-
-func (s *Service) installPlugin(data []byte, fileName string, checks ...func(protocol.Manifest) error) (pluginInstallResult, error) {
-	if s.pluginRuntime == nil {
-		return pluginInstallResult{}, fmt.Errorf("插件运行时未初始化")
-	}
-	result, err := s.pluginRuntime.install(data, fileName, append(checks, s.ensurePaymentPluginLifecycle)...)
-	if err == nil && result.changed {
-		s.invalidateRouteCatalog()
-		s.refreshPaymentRegistry()
-	}
-	return result, err
-}
-
-func (s *Service) InstallPluginForAdmin(actor *model.User, data []byte, fileName string) (PluginView, error) {
-	if err := s.RequireAdmin(actor); err != nil {
-		return PluginView{}, err
-	}
-	result, err := s.installPlugin(data, fileName, func(manifest protocol.Manifest) error {
-		if _, reserved := officialApplicationPolicies[manifest.Metadata.ID]; reserved {
-			return NewAppError(CodeConflict, "该插件 ID 由官方应用保留。")
-		}
-		if _, reserved := systemPaymentPolicies[manifest.Metadata.ID]; reserved && !isPaymentPluginManifest(manifest) {
-			return NewAppError(CodeConflict, "该插件 ID 由系统支付插件保留。")
-		}
-		return nil
-	})
-	if err != nil {
-		return PluginView{}, err
-	}
-	plugin := result.PluginView
-	plugin.Management = pluginManagementFromView(plugin)
-	if !result.changed {
-		return plugin, nil
-	}
-	now := time.Now()
-	state := &model.PluginPlatformState{PluginID: plugin.Manifest.ID, Available: plugin.Status == "enabled", UpdatedBy: actor.ID, CreatedAt: now, UpdatedAt: now}
-	if err := s.repo.SavePluginPlatformState(state); err != nil {
-		return PluginView{}, fmt.Errorf("保存插件平台状态：%w", err)
-	}
-	if err := s.appendAdminAudit(actor, "plugin.install", "plugin", plugin.Manifest.ID, "安装自定义插件", map[string]any{"fileName": fileName, "sha256": plugin.SHA256}); err != nil {
-		return PluginView{}, err
-	}
-	return plugin, nil
+	return s.Plugins(), nil
 }
 
 func (s *Service) PluginPackage(id string) ([]byte, string, error) {
@@ -328,103 +263,6 @@ func (s *Service) SetPluginEnabled(id string, enabled bool) (PluginView, error) 
 	plugin, err := s.pluginRuntime.setEnabled(id, enabled)
 	if err == nil {
 		s.invalidateRouteCatalog()
-		s.refreshPaymentRegistry()
 	}
 	return plugin, err
-}
-
-func (s *Service) UninstallPlugin(id string) error {
-	if s.pluginRuntime == nil {
-		return fmt.Errorf("插件运行时未初始化")
-	}
-	if err := s.ensurePaymentPluginCanBeRemoved(id); err != nil {
-		return err
-	}
-	err := s.pluginRuntime.uninstall(id)
-	if err == nil {
-		s.invalidateRouteCatalog()
-		s.refreshPaymentRegistry()
-	}
-	return err
-}
-
-func (s *Service) ensurePaymentPluginLifecycle(next protocol.Manifest) error {
-	if s.repo == nil || s.pluginRuntime == nil || len(next.Contributes.PaymentProviders) == 0 {
-		return nil
-	}
-	s.pluginRuntime.mu.RLock()
-	current, exists := s.pluginRuntime.plugins[next.Metadata.ID]
-	s.pluginRuntime.mu.RUnlock()
-	if !exists {
-		return nil
-	}
-	var currentManifest protocol.Manifest
-	if err := json.Unmarshal(current.Raw, &currentManifest); err != nil {
-		return fmt.Errorf("读取现有插件 %q：%w", next.Metadata.ID, err)
-	}
-	if len(currentManifest.Contributes.PaymentProviders) == 0 || strings.TrimSpace(currentManifest.Metadata.Version) == strings.TrimSpace(next.Metadata.Version) {
-		return nil
-	}
-	count, err := s.repo.ActivePaymentOrderCountForPlugin(currentManifest.Metadata.ID, currentManifest.Metadata.Version)
-	if err != nil {
-		return fmt.Errorf("检查插件 %q 未完成订单：%w", current.Metadata.ID, err)
-	}
-	if count > 0 {
-		return fmt.Errorf("支付插件 %q 仍有 %d 个未完成订单，暂不能升级", current.Metadata.ID, count)
-	}
-	return nil
-}
-
-func (s *Service) ensurePaymentPluginCanBeRemoved(id string) error {
-	if s.repo == nil || s.pluginRuntime == nil {
-		return nil
-	}
-	s.pluginRuntime.mu.RLock()
-	record, exists := s.pluginRuntime.plugins[strings.TrimSpace(id)]
-	s.pluginRuntime.mu.RUnlock()
-	if !exists {
-		return nil
-	}
-	var manifest protocol.Manifest
-	if err := json.Unmarshal(record.Raw, &manifest); err != nil {
-		return fmt.Errorf("读取插件 %q：%w", id, err)
-	}
-	if len(manifest.Contributes.PaymentProviders) == 0 {
-		return nil
-	}
-	count, err := s.repo.ActivePaymentOrderCountForPlugin(manifest.Metadata.ID, "")
-	if err != nil {
-		return fmt.Errorf("检查插件 %q 未完成订单：%w", id, err)
-	}
-	if count > 0 {
-		return fmt.Errorf("支付插件 %q 仍有 %d 个未完成订单，暂不能卸载", id, count)
-	}
-	return nil
-}
-
-func (s *Service) refreshPaymentRegistry() {
-	if s.pluginRuntime == nil {
-		return
-	}
-	if registry := s.pluginRuntime.paymentRegistrySnapshot(); registry != nil {
-		s.registrationMu.Lock()
-		s.paymentRegistry = registry
-		s.registrationMu.Unlock()
-	}
-}
-
-func (s *Service) UninstallPluginForAdmin(actor *model.User, id string) error {
-	if err := s.RequireAdmin(actor); err != nil {
-		return err
-	}
-	if err := s.UninstallPlugin(id); err != nil {
-		return err
-	}
-	if err := s.repo.DeleteUserPluginStates(id); err != nil {
-		return fmt.Errorf("清理用户插件状态：%w", err)
-	}
-	if err := s.repo.DeletePluginPlatformState(id); err != nil {
-		return fmt.Errorf("清理插件平台状态：%w", err)
-	}
-	return s.appendAdminAudit(actor, "plugin.uninstall", "plugin", id, "卸载自定义插件", nil)
 }

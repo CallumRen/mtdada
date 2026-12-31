@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -251,6 +252,15 @@ func isTransientTransportError(err error) bool {
 	var opError *net.OpError
 	if !errors.As(err, &urlError) && !errors.As(err, &opError) {
 		return false
+	}
+	if runtime.GOOS == "windows" {
+		const (
+			wsaConnAborted = syscall.Errno(10053)
+			wsaConnReset   = syscall.Errno(10054)
+		)
+		if errors.Is(err, wsaConnAborted) || errors.Is(err, wsaConnReset) {
+			return true
+		}
 	}
 	for _, target := range []error{io.EOF, syscall.ECONNRESET, syscall.ECONNABORTED, syscall.EPIPE} {
 		if errors.Is(err, target) {

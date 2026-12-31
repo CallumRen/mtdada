@@ -28,7 +28,7 @@ type MtdadaFolderCardProps = {
 export function MtdadaFolderCard({ project, projectName, onClick, onPrefetch, opening = false }: MtdadaFolderCardProps) {
     const { message } = App.useApp();
     const { t } = useTranslation();
-    const { exporting, exportProjects, canTransfer, transferHint } = useMtdadaExport();
+    const { exporting, exportProjects } = useMtdadaExport();
     const renameProject = useMtdadaStore((state) => state.renameProject);
     const selectedIds = useMtdadaUiStore((state) => state.selectedProjectIds);
     const editingId = useMtdadaUiStore((state) => state.editingProjectId);
@@ -154,7 +154,7 @@ export function MtdadaFolderCard({ project, projectName, onClick, onPrefetch, op
                         onClick: ({ domEvent }) => domEvent.stopPropagation(),
                         items: [
                             { key: "rename", icon: <Pencil className="size-3.5" />, label: t("mtdadaB.common.rename"), onClick: () => startEditing(project.id, project.title) },
-                            { key: "export", icon: <Download className="size-3.5" />, label: <span title={transferHint}>{t("mtdadaB.folderCard.exportMtdada")}</span>, disabled: exporting || !canTransfer, onClick: () => void exportProject() },
+                            { key: "export", icon: <Download className="size-3.5" />, label: <span>{t("mtdadaB.folderCard.exportMtdada")}</span>, disabled: exporting, onClick: () => void exportProject() },
                             { type: "divider" },
                             { key: "delete", danger: true, icon: <Trash2 className="size-3.5" />, label: t("common.delete"), onClick: () => setDeleteIds([project.id]) },
                         ],

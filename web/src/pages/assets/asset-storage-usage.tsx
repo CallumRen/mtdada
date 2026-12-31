@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 
 import { useAccountFileStorageUsage } from "@/hooks/use-account-file-storage-usage";
 import { accountFileStorageUsageQueryKey, accountStorageMeter, accountStorageStateMessage, formatStorageBytes } from "@/lib/account-storage-usage";
-import { openStoragePurchase } from "@/lib/workspace-storage";
 import { progressFillStyle } from "@/lib/progress-fill";
 
 export const assetStorageUsageQueryKey = accountFileStorageUsageQueryKey;
@@ -44,9 +43,6 @@ export function AssetStorageUsage() {
                         <span style={progressFillStyle(meter.percent)} />
                     </span>
                     <span className="assets-storage-usage-percent">{meter.percentLabel}</span>
-                    <button type="button" className="assets-storage-usage-action" onClick={() => openStoragePurchase()}>
-                        {showUpsell ? t("library.assets.storage.expand") : t("library.assets.storage.buy")}
-                    </button>
                 </>
             ) : query.isError ? (
                 <span className="assets-storage-usage-status">

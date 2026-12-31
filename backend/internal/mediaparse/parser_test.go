@@ -41,7 +41,7 @@ func TestMediaParseFormats(t *testing.T) {
 	}
 	p := Platform{Name: "抖音"}
 	r, err := response.Normalize(p)
-	if err != nil || len(r.Items) != 5 || r.Items[3].LiveURL == "" || len(r.Subtitles) != 1 || !r.Billable() {
+	if err != nil || len(r.Items) != 5 || r.Items[3].LiveURL == "" || len(r.Subtitles) != 1 || r.Preview {
 		t.Fatal(r, err)
 	}
 	response.Data.Videos = nil
@@ -49,12 +49,12 @@ func TestMediaParseFormats(t *testing.T) {
 	response.Data.Images = nil
 	response.Data.Preview = true
 	r, err = response.Normalize(p)
-	if err != nil || r.Billable() {
+	if err != nil || !r.Preview || len(r.Items) != 2 || r.Items[0].Kind != "audio" || r.Items[1].Kind != "cover" {
 		t.Fatal(r, err)
 	}
 	response.Data.Audio = ""
 	if _, err = response.Normalize(p); err == nil {
-		t.Fatal("cover charged")
+		t.Fatal("accepted a cover without downloadable media")
 	}
 	if _, err = response.Normalize(Platform{Name: "快手"}); err == nil {
 		t.Fatal("wrong platform")

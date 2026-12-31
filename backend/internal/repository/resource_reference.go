@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"mtdada/backend/internal/model"
 
@@ -152,8 +151,7 @@ func (r *Repository) ResourceReferenceSnapshot(userID string, excludingAssetID s
 
 func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, excludingAssetIDs []string, resourceIDs []string) (ResourceReferenceSnapshot, error) {
 	snapshot := ResourceReferenceSnapshot{Documents: []ResourceReferenceDocument{}, Direct: []ResourceDirectReference{}}
-	_, team := model.TeamIDFromContentKey(userID)
-	if len(resourceIDs) == 0 && (!team || len(excludingAssetIDs) == 0) {
+	if len(resourceIDs) == 0 {
 		return snapshot, nil
 	}
 	history, err := r.MtdadaHistoryResourceReferences(resourceIDs)
@@ -168,24 +166,11 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 	for _, link := range links {
 		snapshot.Direct = append(snapshot.Direct, ResourceDirectReference{Kind: "创作对话", ID: link.ConversationID, Title: "创作历史中的媒体", ResourceID: link.ResourceID})
 	}
-	dramaReferences, err := r.DramaResourceReferences(userID, resourceIDs)
-	if err != nil {
-		return snapshot, err
-	}
-	snapshot.Direct = append(snapshot.Direct, dramaReferences...)
 	logReferences, err := r.APICallLogResourceReferences(userID, resourceIDs)
 	if err != nil {
 		return snapshot, err
 	}
 	snapshot.Direct = append(snapshot.Direct, logReferences...)
-	var leases []model.CloudAgentResourceLease
-	if err := r.db.Where("user_id = ? AND resource_id IN ? AND expires_at > ?", userID, resourceIDs, time.Now()).Find(&leases).Error; err != nil {
-		return snapshot, err
-	}
-	for _, lease := range leases {
-		snapshot.Direct = append(snapshot.Direct, ResourceDirectReference{Kind: "Agent 待执行引用", ID: lease.OwnerID, Title: "已准备的生成输入", ResourceID: lease.ResourceID})
-	}
-
 	var toolRecords []model.Tool
 	if err := r.db.Where("owner_id = ?", userID).Find(&toolRecords).Error; err != nil {
 		return snapshot, err
@@ -235,57 +220,12 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 	for _, mtdada := range mtdadaBoards {
 		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "画布", ID: mtdada.ID, Title: mtdada.Title, PrimaryJSON: mtdada.PayloadJSON})
 	}
-	if team && len(excludingAssetIDs) != 0 {
-		var snapshots []model.MtdadaSnapshot
-		if err := r.db.Select("id, title, payload_json").Where("user_id = ? AND payload_json LIKE ?", userID, `%"assetId"%`).Find(&snapshots).Error; err != nil {
-			return snapshot, err
-		}
-		for _, row := range snapshots {
-			snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "画布历史", ID: row.ID, Title: row.Title, PrimaryJSON: row.PayloadJSON})
-		}
-		var messages []ResourceReferenceDocument
-		err := r.db.Table("creation_conversation_messages AS m").Select("m.conversation_id AS id, c.title, m.payload_json AS primary_json").
-			Joins("JOIN creation_conversations AS c ON c.user_id = m.user_id AND c.id = m.conversation_id").
-			Where("m.user_id = ? AND c.deleted = ? AND m.deleted = ? AND m.payload_json LIKE ?", userID, false, false, `%"assetId"%`).Scan(&messages).Error
-		if err != nil {
-			return snapshot, err
-		}
-		for _, message := range messages {
-			message.Kind = "创作对话"
-			snapshot.Documents = append(snapshot.Documents, message)
-		}
-	}
-
-	if team && len(excludingAssetIDs) > 0 && excludingAssetIDs[0] != "" {
-		// Team asset deletion also needs assetId references in the task documents.
-		var tasks []model.Task
-		if err := r.db.Select("id", "prompt", "status", "input_json", "result_json").Where("user_id = ?", userID).Find(&tasks).Error; err != nil {
-			return snapshot, err
-		}
-		for _, task := range tasks {
-			snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务", ID: task.ID, Title: task.Prompt, PrimaryJSON: task.InputJSON, SecondaryJSON: task.ResultJSON, TaskStatus: task.Status})
-		}
-	} else {
+	{
 		references, err := r.taskResourceReferences(userID, resourceIDs)
 		if err != nil {
 			return snapshot, err
 		}
 		snapshot.Direct = append(snapshot.Direct, references...)
-	}
-
-	var runs []model.CreationRun
-	if err := r.db.Where("user_id = ?", userID).Find(&runs).Error; err != nil {
-		return snapshot, err
-	}
-	for _, run := range runs {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "创作会话", ID: run.ID, Title: "智能创作", PrimaryJSON: run.StateJSON, SecondaryJSON: run.ApprovedOperationsJSON})
-	}
-	var submissions []model.CreationSubmission
-	if err := r.db.Where("user_id = ? AND revoked_at IS NULL", userID).Find(&submissions).Error; err != nil {
-		return snapshot, err
-	}
-	for _, submission := range submissions {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "创作执行项", ID: submission.ID, Title: submission.ItemKey, PrimaryJSON: submission.RequestJSON})
 	}
 
 	var taskLogs []struct {
@@ -328,24 +268,6 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "任务结果", ID: result.ID, Title: result.Kind, PrimaryJSON: result.URL, SecondaryJSON: result.Payload, TaskStatus: result.TaskStatus})
 	}
 
-	var projects []model.Project
-	if err := r.db.Where("user_id = ?", userID).Find(&projects).Error; err != nil {
-		return snapshot, err
-	}
-	for _, project := range projects {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "项目", ID: project.ID, Title: project.Name, PrimaryJSON: project.StyleProfileJSON})
-		if project.CoverResourceID != "" && slices.Contains(resourceIDs, project.CoverResourceID) {
-			snapshot.Direct = append(snapshot.Direct, ResourceDirectReference{Kind: "项目主图", ID: project.ID, Title: project.Name, ResourceID: project.CoverResourceID})
-		}
-	}
-
-	var ecommerceProjects []model.EcommerceProject
-	if err := r.db.Where("user_id = ?", userID).Find(&ecommerceProjects).Error; err != nil {
-		return snapshot, err
-	}
-	for _, project := range ecommerceProjects {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "电商项目", ID: project.ID, Title: project.Name, PrimaryJSON: project.DraftJSON, SecondaryJSON: project.PlanJSON})
-	}
 	var styles []model.StyleProfile
 	if err := r.db.Where("user_id = ?", userID).Find(&styles).Error; err != nil {
 		return snapshot, err
@@ -373,44 +295,6 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 	}
 	for _, version := range versions {
 		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "素材", ID: version.ID, Title: version.Title, PrimaryJSON: version.PrimaryJSON})
-	}
-
-	var candidates []joinedDocument
-	candidateQuery := r.db.Table("project_asset_candidates").
-		Select("project_asset_candidates.id, projects.name AS title, project_asset_candidates.details_json AS primary_json").
-		Joins("JOIN projects ON projects.id = project_asset_candidates.project_id").
-		Where("projects.user_id = ?", userID)
-	if err := candidateQuery.Scan(&candidates).Error; err != nil {
-		return snapshot, err
-	}
-	for _, candidate := range candidates {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "项目", ID: candidate.ID, Title: candidate.Title, PrimaryJSON: candidate.PrimaryJSON})
-	}
-
-	var steps []joinedDocument
-	stepQuery := r.db.Table("workflow_step_instances").
-		Select("workflow_step_instances.id, workflow_step_instances.name AS title, workflow_step_instances.input_json AS primary_json, workflow_step_instances.output_json AS secondary_json").
-		Joins("JOIN workflow_instances ON workflow_instances.id = workflow_step_instances.workflow_instance_id").
-		Joins("JOIN projects ON projects.id = workflow_instances.project_id").
-		Where("projects.user_id = ?", userID)
-	if err := stepQuery.Scan(&steps).Error; err != nil {
-		return snapshot, err
-	}
-	for _, step := range steps {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "工作流", ID: step.ID, Title: step.Title, PrimaryJSON: step.PrimaryJSON, SecondaryJSON: step.SecondaryJSON})
-	}
-
-	var shotArtifacts []joinedDocument
-	artifactDocumentQuery := r.db.Table("shot_artifacts").
-		Select("shot_artifacts.id, shots.title, shot_artifacts.metadata_json AS primary_json").
-		Joins("JOIN shots ON shots.id = shot_artifacts.shot_id").
-		Joins("JOIN projects ON projects.id = shots.project_id").
-		Where("projects.user_id = ?", userID)
-	if err := artifactDocumentQuery.Scan(&shotArtifacts).Error; err != nil {
-		return snapshot, err
-	}
-	for _, artifact := range shotArtifacts {
-		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: "镜头产物", ID: artifact.ID, Title: artifact.Title, PrimaryJSON: artifact.PrimaryJSON})
 	}
 
 	type joinedRepresentation struct {
@@ -444,24 +328,6 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		snapshot.Direct = append(snapshot.Direct, ResourceDirectReference{Kind: "声音", ID: voice.ID, Title: voice.Name, ResourceID: voice.SampleResourceID})
 	}
 
-	type joinedShotArtifact struct {
-		ID         string
-		Title      string
-		ResourceID string
-	}
-	var artifacts []joinedShotArtifact
-	if err := r.db.Table("shot_artifacts").
-		Select("shot_artifacts.id, shots.title, shot_artifacts.resource_id").
-		Joins("JOIN shots ON shots.id = shot_artifacts.shot_id").
-		Joins("JOIN projects ON projects.id = shots.project_id").
-		Where("projects.user_id = ? AND shot_artifacts.resource_id IN ?", userID, resourceIDs).
-		Scan(&artifacts).Error; err != nil {
-		return snapshot, err
-	}
-	for _, artifact := range artifacts {
-		snapshot.Direct = append(snapshot.Direct, ResourceDirectReference{Kind: "镜头产物", ID: artifact.ID, Title: artifact.Title, ResourceID: artifact.ResourceID})
-	}
-
 	var announcements []model.Announcement
 	if err := r.db.Where("created_by = ? AND image_resource_id IN ?", userID, resourceIDs).Find(&announcements).Error; err != nil {
 		return snapshot, err
@@ -487,44 +353,6 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		snapshot.Documents = append(snapshot.Documents, ResourceReferenceDocument{Kind: FeedbackResourceReferenceKind, ID: feedback.ID, Title: feedback.Title, PrimaryJSON: feedback.Attachments})
 	}
 	return snapshot, nil
-}
-
-func (r *Repository) AssetBusinessReferences(userID string, assetID string) ([]ResourceDirectReference, error) {
-	type projectReference struct {
-		ID    string
-		Title string
-	}
-	var projects []projectReference
-	if err := r.db.Table("project_asset_links").
-		Distinct("projects.id, projects.name AS title").
-		Joins("JOIN projects ON projects.id = project_asset_links.project_id").
-		Where("projects.user_id = ? AND project_asset_links.asset_id = ?", userID, assetID).
-		Scan(&projects).Error; err != nil {
-		return nil, err
-	}
-	var shotProjects []projectReference
-	if err := r.db.Table("shot_asset_references").
-		Distinct("projects.id, projects.name AS title").
-		Joins("JOIN asset_versions ON asset_versions.id = shot_asset_references.asset_version_id").
-		Joins("JOIN shots ON shots.id = shot_asset_references.shot_id").
-		Joins("JOIN projects ON projects.id = shots.project_id").
-		Where("projects.user_id = ? AND asset_versions.asset_id = ?", userID, assetID).
-		Scan(&shotProjects).Error; err != nil {
-		return nil, err
-	}
-	var candidateProjects []projectReference
-	if err := r.db.Table("project_asset_candidates").
-		Distinct("projects.id, projects.name AS title").
-		Joins("JOIN projects ON projects.id = project_asset_candidates.project_id").
-		Where("projects.user_id = ? AND project_asset_candidates.resolved_asset_id = ?", userID, assetID).
-		Scan(&candidateProjects).Error; err != nil {
-		return nil, err
-	}
-	result := make([]ResourceDirectReference, 0, len(projects)+len(shotProjects)+len(candidateProjects))
-	for _, project := range append(append(projects, shotProjects...), candidateProjects...) {
-		result = append(result, ResourceDirectReference{Kind: "项目", ID: project.ID, Title: project.Title})
-	}
-	return result, nil
 }
 
 func (r *Repository) DeleteAssetAndResources(userID string, assetID string, resourceIDs []string, deletionJobs []model.ResourceDeletionJob, deleteReferencedResources bool) error {
@@ -590,19 +418,11 @@ func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, 
 			}
 		}
 		versionIDs := tx.Model(&model.AssetVersion{}).Select("id").Where("asset_id IN ?", assetIDs)
-		if err := tx.Where("asset_version_id IN (?)", versionIDs).Delete(&model.ShotAssetReference{}).Error; err != nil {
-			return err
-		}
+
 		if err := tx.Where("asset_version_id IN (?)", versionIDs).Delete(&model.CharacterVoiceBinding{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("asset_version_id IN (?)", versionIDs).Delete(&model.AssetRepresentation{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("asset_id IN ?", assetIDs).Delete(&model.ProjectAssetLink{}).Error; err != nil {
-			return err
-		}
-		if err := tx.Where("resolved_asset_id IN ?", assetIDs).Delete(&model.ProjectAssetCandidate{}).Error; err != nil {
 			return err
 		}
 		if err := tx.Where("asset_id IN ?", assetIDs).Delete(&model.AssetVersion{}).Error; err != nil {

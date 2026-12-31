@@ -20,7 +20,6 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 		s.cleanupMtdadaTransferSessions()
 		s.backfillTaskResourceReferences(ctx)
 		s.drainResourceDeletionJobs(32)
-		s.cleanupExpiredTeamAssetPublications()
 		s.cleanupStaleAnnouncementImageDrafts()
 		s.cleanupExpiredArchivedAssets()
 		s.cleanupDetachedResources()
@@ -34,7 +33,6 @@ func (s *Service) startResourceDeletionWorker(ctx context.Context) {
 			case <-ticker.C:
 				s.backfillTaskResourceReferences(ctx)
 				s.drainResourceDeletionJobs(32)
-				s.cleanupExpiredTeamAssetPublications()
 				if time.Since(lastPeriodicCleanup) >= time.Hour {
 					s.cleanupMtdadaTransferSessions()
 					s.cleanupStaleAnnouncementImageDrafts()

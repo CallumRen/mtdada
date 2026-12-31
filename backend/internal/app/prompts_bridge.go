@@ -24,8 +24,6 @@ const (
 	promptOperationCharacterExtract     = prompts.OperationCharacterExtract
 	promptOperationChapterAssetsExtract = prompts.OperationChapterAssetsExtract
 	promptOperationCharacterTurnaround  = prompts.OperationCharacterTurnaround
-	promptOperationShortDramaOutline    = prompts.OperationShortDramaOutline
-	promptOperationSkillDraft           = prompts.OperationSkillDraft
 )
 
 type promptAdminGate struct {

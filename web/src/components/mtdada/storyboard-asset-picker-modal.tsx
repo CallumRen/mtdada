@@ -8,14 +8,12 @@ import { AssetThumbnail, STORYBOARD_ASSET_ROLE_LABELS } from "@/components/mtdad
 import { Select } from "@/components/ui/base/select";
 import { bindingForConnectedNode, isStoryboardPreviewAsset } from "@/lib/mtdada/mtdada-storyboard-materializer";
 import { normalizeStoryboardAssetBindings } from "@/lib/mtdada/mtdada-storyboard-assets";
-import type { ProjectDetail } from "@/services/api/projects";
 import type { MtdadaNodeData, StoryboardAssetBinding } from "@/types/mtdada";
 
 export function StoryboardAssetPickerModal({
     nodes,
     bindings,
     shotNumber,
-    detail,
     onClose,
     onSave,
     onImport,
@@ -23,7 +21,6 @@ export function StoryboardAssetPickerModal({
     nodes: MtdadaNodeData[];
     bindings: StoryboardAssetBinding[];
     shotNumber: number;
-    detail?: ProjectDetail;
     onClose: () => void;
     onSave: (bindings: StoryboardAssetBinding[]) => void;
     onImport: (payloads: InsertAssetPayload[]) => Promise<MtdadaNodeData[]>;
@@ -143,7 +140,6 @@ export function StoryboardAssetPickerModal({
             {libraryOpen ? (
                 <MtdadaProjectAssetModal
                     open
-                    detail={detail}
                     onClose={() => setLibraryOpen(false)}
                     onInsert={async (payloads) => {
                         if (payloads.some((payload) => payload.kind === "text")) throw new Error("镜头关联请选择角色、图片、视频或音频；文本请连接到分镜设定入口");

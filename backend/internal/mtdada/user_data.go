@@ -385,9 +385,7 @@ func (s *Service) ApplyUserMtdadaOperations(userID, mtdadaID string, req MtdadaO
 					}
 				}
 				guard := New(tx, nil)
-				if err := guard.validateNewWorkspaceBindings(userID, existing, raw); err != nil {
-					return err
-				}
+
 				if err := guard.ValidateMtdadaMediaAssets(userID, raw); err != nil {
 					return err
 				}
@@ -474,9 +472,7 @@ func (s *Service) upsertUserMtdadaProjectWithHistory(userID string, raw json.Raw
 		if existingErr != nil && !errors.Is(existingErr, gorm.ErrRecordNotFound) {
 			return existingErr
 		}
-		if err := s.validateNewWorkspaceBindings(userID, existing, raw); err != nil {
-			return err
-		}
+
 		existingBytes := int64(0)
 		project.Revision = *version.Revision
 		project.UpdatedAt = time.Now().UTC()
@@ -540,11 +536,6 @@ func (s *Service) upsertUserMtdadaProjectWithHistory(userID string, raw json.Raw
 
 func (s *Service) DeleteUserMtdadaProject(userID string, id string) error {
 	err := s.repo.DeleteMtdadaProject(userID, id)
-	var busy *repository.MtdadaAgentBusyError
-	if errors.As(err, &busy) {
-		return &kernel.AppError{Status: 409, Code: 409, Reason: "mtdada_agent_busy", Message: "画布 Agent 仍在执行或收尾，请先停止并等待任务完成后再删除",
-			Details: map[string]any{"mtdadaId": id, "agent": busy.Activity}}
-	}
 	if errors.Is(err, repository.ErrMtdadaEditLease) {
 		return mtdadaMutationError("mtdada_edit_lease_conflict", err.Error())
 	}
@@ -634,9 +625,7 @@ func mtdadaProjectFromJSONWithValidation(userID string, raw json.RawMessage, val
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return model.MtdadaProject{}, kernel.WrapAppError(http.StatusBadRequest, "画布数据格式错误", err)
 	}
-	if _, team := model.TeamIDFromContentKey(userID); team && strings.TrimSpace(payload.ProjectID) != "" {
-		return model.MtdadaProject{}, kernel.BadAuthRequest("团队空间不能关联个人项目")
-	}
+
 	now := time.Now()
 	createdAt := parseClientTime(payload.CreatedAt, now)
 	updatedAt := parseClientTime(payload.UpdatedAt, createdAt)

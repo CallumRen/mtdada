@@ -10,17 +10,14 @@ import { generationErrorMessage } from "@/lib/generation-error";
 import { formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel } from "@/lib/generation-task-display";
 import type { GenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
-import { formatModelName, getTaskMtdadaContext, isTaskActive, isTaskFailed, isTaskRetryBlocked, TaskBilling, TaskDate, taskDistinctFailureDetail, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
+import { formatModelName, getTaskMtdadaContext, isTaskActive, isTaskFailed, isTaskRetryBlocked, TaskDate, taskDistinctFailureDetail, taskKindIcon, TaskStatusPill, taskTone } from "./task-shared";
 import { TaskVideoThumbnail } from "./task-video-thumbnail";
 import { progressFillStyle } from "@/lib/progress-fill";
 
-/** 列表行：缩略图 / 标题与状态 / 时间 / 积分 / 操作。点行内空白处也能打开详情，键盘走标题按钮。 */
 export function TaskListRow({
     task,
     mtdadaById,
-    projectNameById,
     effectiveConfig,
-    creditsEnabled,
     actingId,
     onOpen,
     onRetry,
@@ -28,16 +25,14 @@ export function TaskListRow({
 }: {
     task: GenerationTask;
     mtdadaById: Map<string, { title: string; projectId?: string }>;
-    projectNameById: Map<string, string>;
     effectiveConfig: AiConfig;
-    creditsEnabled: boolean;
     actingId: string;
     onOpen: () => void;
     onRetry: () => void;
     onPreview: () => void;
 }) {
     const { t } = useTranslation();
-    const context = getTaskMtdadaContext(task, mtdadaById, projectNameById);
+    const context = getTaskMtdadaContext(task, mtdadaById);
     const mtdadaLabel = context.projectName ? `${context.mtdadaName} · ${context.projectName}` : context.mtdadaName;
     const active = isTaskActive(task);
     const failed = isTaskFailed(task);
@@ -85,11 +80,6 @@ export function TaskListRow({
             <div className="task-center-row-time">
                 <TaskDate value={task.createdAt} />
             </div>
-            {creditsEnabled ? (
-                <div className="task-center-row-billing">
-                    <TaskBilling billing={task.billing} />
-                </div>
-            ) : null}
             <div className="task-center-row-actions">
                 {failed ? (
                     <Tooltip title={retryBlocked ? t("library.tasks.row.retryBlocked") : task.canRecoverMedia ? t("library.tasks.row.retrySaveHint") : t("library.tasks.row.retryTask")}>

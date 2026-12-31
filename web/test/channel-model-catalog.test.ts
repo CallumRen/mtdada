@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { App } from "antd";
-import axios from "axios";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -9,18 +8,14 @@ import { VideoSettingsPanel } from "../src/components/video-settings-panel";
 import { mtdadaThemes } from "../src/lib/mtdada-theme";
 import { mergeFetchedChannelModelCosts, type ChannelModelCatalogItem } from "../src/lib/channel-model-catalog";
 import { defaultModelCapabilityConfig, pluginWorkflowCapabilityConfig } from "../src/lib/model-capabilities";
-import { ChannelModelSettings } from "../src/pages/settings/channel-video-pricing";
-import { fetchChannelModels } from "../src/services/api/image";
+import { fetchChannelModels } from "../src/services/api/image-models";
 import { apiClient } from "../src/services/api/request";
 import { fetchPluginProviderCatalog } from "../src/services/api/plugin-catalog";
-import { createVideoGenerationTask } from "../src/services/api/video";
 import { createModelChannel, defaultConfig, modelDisplayName, normalizeConfigSnapshot, resolveModelRequestConfig, selectableModelsByCapability, type AiConfig } from "../src/stores/use-config-store";
 
-const originalAxiosRequest = axios.request;
 const originalApiRequest = apiClient.request;
 
 afterEach(() => {
-    axios.request = originalAxiosRequest;
     apiClient.request = originalApiRequest;
 });
 
@@ -60,11 +55,6 @@ function configForCatalog(catalog: ChannelModelCatalogItem[], input: Partial<AiC
     return input.vquality ? { ...normalized, vquality: input.vquality } : normalized;
 }
 
-function formEntries(body: unknown) {
-    expect(body).toBeInstanceOf(FormData);
-    return Object.fromEntries(Array.from((body as FormData).entries()).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
-}
-
 describe("public channel model catalog", () => {
     test("projects Manifest video workflow parameters without inventing a size capability", () => {
         const profile = pluginWorkflowCapabilityConfig("autodl-comfyui", {
@@ -94,14 +84,14 @@ describe("public channel model catalog", () => {
                 data: {
                     providers: [
                         {
-                            id: "cangyuan-midjourney-v82",
+                            id: "volcengine-ark-image",
                             version: "1.0.0",
-                            name: "沧元 Midjourney 1K/2K · V8.2",
-                            vendor: "沧元算力 / 影绘",
+                            name: "Seedream 5.5",
+                            vendor: "火山方舟",
                             categories: ["image"],
                             scopes: ["admin.system-channel", "user.custom-channel", "mtdada"],
                             enabled: true,
-                            parameters: [{ name: "providerOptions", type: "object", mapping: "cangyuan-midjourney-v82.speed/reference" }],
+                            parameters: [{ name: "providerOptions", type: "object", mapping: "volcengine-ark-image.layer_decomposition" }],
                             workflows: [],
                         },
                     ],
@@ -111,7 +101,7 @@ describe("public channel model catalog", () => {
 
         const result = await fetchPluginProviderCatalog("admin.system-channel", "image");
         expect(result).toHaveLength(1);
-        expect(result[0]?.parameters).toEqual([{ name: "providerOptions", type: "object", mapping: "cangyuan-midjourney-v82.speed/reference" }]);
+        expect(result[0]?.parameters).toEqual([{ name: "providerOptions", type: "object", mapping: "volcengine-ark-image.layer_decomposition" }]);
         expect(result[0]?.workflows).toEqual([]);
     });
 
@@ -133,7 +123,7 @@ describe("public channel model catalog", () => {
         })) as typeof apiClient.request;
         const channel = createModelChannel({ baseUrl: "https://flow.example", apiKey: "synthetic-test-key", models: [] });
 
-        const result = await fetchChannelModels(channel, true);
+        const result = await fetchChannelModels(channel);
 
         expect(result.models).toHaveLength(6);
         expect(result.models).toContain("omni");
@@ -190,9 +180,9 @@ describe("public channel model catalog", () => {
         expect(costs[0]?.displayName).toBe("Manual Video");
     });
 
-    test("refreshing a video catalog preserves manually configured Manchuang options and initializes new models", () => {
-        const model = "seedance2.5-flash";
-        const protocol = "manchuang-seedance";
+    test("refreshing a video catalog preserves manually configured Ark options and initializes new models", () => {
+        const model = "doubao-seedance-2-0-fast-260128";
+        const protocol = "volcengine-ark-video";
         const channel = createModelChannel({ models: [model] });
         const capabilityConfig = defaultModelCapabilityConfig(protocol, model);
         const video = capabilityConfig.video!;
@@ -255,17 +245,17 @@ describe("public channel model catalog", () => {
             interfaceType: "chat-completion",
             models: ["video-x"],
         });
-        const capabilityConfig = defaultModelCapabilityConfig("gemini-veo", "video-x");
+        const capabilityConfig = defaultModelCapabilityConfig("dashscope-kling-video", "video-x");
         capabilityConfig.video!.resolutions = ["1440p"];
         capabilityConfig.video!.defaultResolution = "1440p";
-        channel.modelCosts = [{ model: "video-x", capability: "video", protocol: "gemini-veo", billingMode: "per_second", unitPriceMicrocredits: 7654, capabilityConfig }];
+        channel.modelCosts = [{ model: "video-x", capability: "video", protocol: "dashscope-kling-video", billingMode: "per_second", unitPriceMicrocredits: 7654, capabilityConfig }];
 
         const costs = mergeFetchedChannelModelCosts(channel, [{ id: "video-x", modelType: "video" }]);
 
         expect(costs).toEqual(channel.modelCosts);
     });
 
-    test("requires the declared minimum image count and selects image-to-video", async () => {
+    test("requires the declared minimum image count and selects image-to-video", () => {
         const catalog: ChannelModelCatalogItem = {
             id: "image-required-video",
             modelType: "video",
@@ -278,7 +268,6 @@ describe("public channel model catalog", () => {
         expect(profile.references).toMatchObject({ minImages: 1, maxImages: 2 });
         expect(profile.operations).toEqual(["image_to_video"]);
         expect(profile.defaultOperation).toBe("image_to_video");
-        expect(createVideoGenerationTask(config, "synthetic prompt")).rejects.toThrow("至少需要 1 张参考图");
     });
 
     test("preserves an ID-only manual video model cost when both protocol sources are missing", () => {
@@ -349,14 +338,6 @@ describe("public channel model catalog", () => {
         expect(panelHtml).not.toContain("1280");
     });
 
-    test("shows the public display name in channel model settings instead of only the internal ID", () => {
-        const config = configForCatalog([omniCatalog]);
-
-        const html = renderToStaticMarkup(React.createElement(App, null, React.createElement(ChannelModelSettings, { channel: config.channels[0]!, onChange: () => undefined })));
-
-        expect(html).toContain("Omni Flash");
-    });
-
     test("builds the creation catalog only from public backend models and user channels", () => {
         const platform = createModelChannel({
             id: "public-logical-models",
@@ -390,59 +371,7 @@ describe("public channel model catalog", () => {
         expect(selectableModelsByCapability(staleSnapshot, "image")).not.toContain("ghost-image");
     });
 
-    test("omits resolution_name for Omni and for auto instead of inventing 720p", async () => {
-        const bodies: Record<string, string>[] = [];
-        axios.request = (async (request) => {
-            bodies.push(formEntries(request.data));
-            return { data: { id: `synthetic-${bodies.length}` } };
-        }) as typeof axios.request;
-
-        const omniConfig = configForCatalog([omniCatalog], { videoSeconds: "10", size: "16:9", vquality: "720" });
-        await createVideoGenerationTask(omniConfig, "synthetic prompt");
-
-        const declaredResolution: ChannelModelCatalogItem = {
-            ...omniCatalog,
-            id: "veo-public",
-            displayName: "Veo Public",
-            defaultParameters: { ...omniCatalog.defaultParameters, durationSeconds: "8", resolution: "1080p" },
-            options: { ...omniCatalog.options, durationSeconds: [{ value: "8" }], resolution: [{ value: "720p" }, { value: "1080p" }] },
-        };
-        const autoConfig = configForCatalog([declaredResolution], { videoSeconds: "8", size: "16:9", vquality: "auto" });
-        await createVideoGenerationTask(autoConfig, "synthetic prompt");
-
-        expect(bodies[0]).not.toHaveProperty("resolution_name");
-        expect(bodies[1]).not.toHaveProperty("resolution_name");
-    });
-
-    test("sends a declared compatible HD resolution for a video capability", async () => {
-        let body: Record<string, string> = {};
-        axios.request = (async (request) => {
-            body = formEntries(request.data);
-            return { data: { id: "synthetic-hd" } };
-        }) as typeof axios.request;
-        const catalog: ChannelModelCatalogItem = {
-            ...omniCatalog,
-            id: "veo-public",
-            displayName: "Veo Public",
-            defaultParameters: { aspectRatio: "16:9", durationSeconds: "8", resolution: "1080p" },
-            options: { ...omniCatalog.options, durationSeconds: [{ value: "8" }], resolution: [{ value: "1080p" }] },
-        };
-        const config = configForCatalog([catalog], { videoSeconds: "8", size: "16:9", vquality: "1080" });
-
-        await createVideoGenerationTask(config, "synthetic prompt");
-
-        expect(body.resolution_name).toBe("1080p");
-        expect(body.model).toBe("veo-public");
-        expect(body.seconds).toBe("8");
-        expect(body.size).toBe("1280x720");
-    });
-
-    test("preserves provider resolution enums with direction suffixes across Mtdada display and requests", async () => {
-        let body: Record<string, string> = {};
-        axios.request = (async (request) => {
-            body = formEntries(request.data);
-            return { data: { id: "synthetic-directional" } };
-        }) as typeof axios.request;
+    test("preserves provider resolution enums with direction suffixes across Mtdada display", () => {
         const catalog: ChannelModelCatalogItem = {
             ...omniCatalog,
             id: "directional-video",
@@ -458,10 +387,8 @@ describe("public channel model catalog", () => {
 
         const html = renderToStaticMarkup(React.createElement(MtdadaVideoSettingsPopover, { config, onConfigChange: () => undefined }));
         const panelHtml = renderToStaticMarkup(React.createElement(VideoSettingsPanel, { config, onConfigChange: () => undefined, theme: mtdadaThemes.dark }));
-        await createVideoGenerationTask(config, "synthetic prompt");
 
         expect(html).toContain("768P竖 · 16:9 · 8s");
         expect(panelHtml).toMatch(/aria-pressed="true"[^>]*>768P竖<\/button>/);
-        expect(body.resolution_name).toBe("768p竖");
     });
 });

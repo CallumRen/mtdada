@@ -435,7 +435,6 @@
     --mtdada-frame-tint-teal: var(--mtdada-frame-swatch-teal);
     --mtdada-frame-tint-slate: var(--mtdada-frame-swatch-slate);
 }
-:root[data-skin="longying-ink"] .mtdada-project-sidebar.mtdada-drama-sidebar,
 :root[data-skin="longying-ink"] .mtdada-project-sidebar.is-collapsed {
     --mtdada-sidebar-surface: var(--ly-ov-l2-bg);
     border-right-width: 0;
@@ -445,9 +444,6 @@
         var(--ly-ov-l2-shadow-start);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
-}
-:root[data-skin="longying-ink"] .mtdada-project-sidebar.mtdada-drama-sidebar :is(.mtdada-project-sidebar-header, .mtdada-project-sidebar-assets) {
-    border-color: var(--ly-divider);
 }
 :root[data-skin="longying-ink"] :has(> .mtdada-project-sidebar.is-collapsed) {
     --ly-sidebar-foreground: var(--foreground);

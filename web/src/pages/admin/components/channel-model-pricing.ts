@@ -1,4 +1,4 @@
-import type { ChannelModel, ChannelModelPriceTier, ChannelModelRepriceInput } from "@/services/api/wallet";
+import type { ChannelModel, ChannelModelPriceTier, ChannelModelRepriceInput } from "@/services/api/channel-models";
 
 const validPrice = (value: number | undefined): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 

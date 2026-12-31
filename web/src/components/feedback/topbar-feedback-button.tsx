@@ -2,15 +2,12 @@ import { useState } from "react";
 import { MessageSquarePlus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { useUserFeedbackEnabled } from "@/lib/plugins/builtin/user-feedback";
 import { FeedbackModal } from "./feedback-modal";
 
 export function TopbarFeedbackButton() {
     const { t } = useTranslation();
-    const enabled = useUserFeedbackEnabled();
     const [open, setOpen] = useState(false);
 
-    if (!enabled) return null;
 
     return (
         <>

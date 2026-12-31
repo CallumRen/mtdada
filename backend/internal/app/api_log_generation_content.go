@@ -64,7 +64,7 @@ func generationReferenceID(seed, kind string, index int) string {
 }
 
 func (s *Service) generationSnapshot(userID, seed string, input mtdadaGenerationInput) apiLogGenerationSnapshot {
-	secrets := []string{input.Config.APIKey, input.Config.SecretKey, input.Config.RunningHubWalletKey, input.Config.RunningHubUploadKey}
+	secrets := []string{input.Config.APIKey, input.Config.SecretKey}
 	for _, header := range input.Config.Headers {
 		name := strings.ToLower(header.Name)
 		if strings.Contains(name, "authorization") || strings.Contains(name, "cookie") || strings.Contains(name, "token") || strings.Contains(name, "key") || strings.Contains(name, "secret") {

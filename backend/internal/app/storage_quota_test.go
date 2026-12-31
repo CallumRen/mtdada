@@ -101,7 +101,5 @@ func TestSaveTaskCompletionPersistsRelatedRowsTogether(t *testing.T) {
 }
 
 func storageQuotaTestModels() []any {
-	return []any{&model.SystemSetting{}, &model.Asset{}, &model.MtdadaProject{}, &model.Task{}, &model.TaskResourceReference{}, &model.TaskLog{}, &model.Result{}, &model.ApiCallLog{}, &model.TaskTextDelta{},
-		&model.AgentStorageUsage{}, &model.CloudAgentExecution{}, &model.CloudAgentEventRecord{}, &model.CloudAgentMessageRecord{}, &model.CloudAgentPiSession{}, &model.CloudAgentMtdadaMutation{},
-		&model.MCPStorageUsage{}, &model.MCPConnection{}, &model.MCPToolExecution{}}
+	return []any{&model.SystemSetting{}, &model.Asset{}, &model.MtdadaProject{}, &model.Task{}, &model.TaskResourceReference{}, &model.TaskLog{}, &model.Result{}, &model.ApiCallLog{}, &model.TaskTextDelta{}}
 }

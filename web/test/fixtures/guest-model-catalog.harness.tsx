@@ -41,7 +41,7 @@ const { apiClient } = await import("../../src/services/api/request");
 const noop = () => {};
 afterAll(() => dom.happyDOM.abort());
 
-const profile = defaultModelCapabilityConfig("openai-video", "sora-2");
+const profile = defaultModelCapabilityConfig("newapi", "sora-2");
 const channel = createModelChannel({
     id: "guest-catalog",
     scope: "system",
@@ -53,7 +53,7 @@ const channel = createModelChannel({
             channelId: "guest-catalog",
             displayName: "游客可见视频模型",
             capability: "video",
-            protocol: "openai-video",
+            protocol: "newapi",
             capabilityConfig: profile,
             billingMode: "fixed_request",
             unitPriceMicrocredits: 1000000,
@@ -65,7 +65,7 @@ const model = "guest-catalog::sora-2";
 const config = normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [channel], model, videoModel: model } }).config;
 
 for (const component of ["picker", "composer"] as const) {
-    test(`${component} 游客不报价，登录后恢复报价`, async () => {
+    test(`${component} 游客与登录用户均可浏览模型且不请求个人报价`, async () => {
         const originalAdapter = apiClient.defaults.adapter;
         const requests: string[] = [];
         apiClient.defaults.adapter = async (request) => {
@@ -123,7 +123,6 @@ for (const component of ["picker", "composer"] as const) {
             setTextThinkingLevel: noop,
             promptOptimizerProvider: null,
             composerFocusRef: createRef<HTMLTextAreaElement>(),
-            onPromptFocus: noop,
             onSubmit: noop,
         };
         try {
@@ -139,15 +138,14 @@ for (const component of ["picker", "composer"] as const) {
             );
             expect(host.textContent).toContain("游客可见视频模型");
             expect(requests).toEqual([]);
-            if (component === "composer") expect(host.querySelector('button[aria-label^="预估"]')).not.toBeNull();
+            expect(host.querySelector('button[aria-label^="预估"]')).toBeNull();
             await act(async () => useUserStore.setState({ user: { id: "member", username: "member", displayName: "会员", role: "user", status: "active" } }));
-            expect(requests.length).toBeGreaterThan(0);
-            expect(requests.every((url) => url === "/model-catalog/quote")).toBe(true);
-            const count = requests.length;
-            await act(async () => useUserStore.setState({ user: null }));
-            expect(requests).toHaveLength(count);
             expect(host.textContent).toContain("游客可见视频模型");
-            if (component === "composer") expect(host.querySelector('button[aria-label^="预估"]')).not.toBeNull();
+            expect(requests).toEqual([]);
+            await act(async () => useUserStore.setState({ user: null }));
+            expect(requests).toEqual([]);
+            expect(host.textContent).toContain("游客可见视频模型");
+            expect(host.querySelector('button[aria-label^="预估"]')).toBeNull();
         } finally {
             await act(async () => root.unmount());
             apiClient.defaults.adapter = originalAdapter;

@@ -247,24 +247,6 @@ func (s *Service) projectImageHistory(userID string, candidates []model.Asset) (
 		}
 		history[reference.AssetID][reference.ResourceID] = struct{}{}
 	}
-	if _, team := model.TeamIDFromContentKey(userID); team && len(candidates) != 0 {
-		ids = ids[:0]
-		for _, asset := range candidates {
-			ids = append(ids, asset.ID)
-		}
-		versions, err := s.repo.AssetVersionsForAssets(ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, version := range versions {
-			if history[version.AssetID] == nil {
-				history[version.AssetID] = map[string]struct{}{}
-			}
-			if err := assets.CollectOwnedDocumentReferences(version.DefinitionJSON, history[version.AssetID]); err != nil {
-				return nil, err
-			}
-		}
-	}
 	return history, nil
 }
 
@@ -336,73 +318,6 @@ func mtdadaAssetReferences(raw json.RawMessage, includeAssetBindings bool) ([]Me
 		})
 	}
 	return references, nil
-}
-
-func (s *Service) validateNewWorkspaceBindings(ownerKey string, existing *model.MtdadaProject, raw json.RawMessage) error {
-	if _, team := model.TeamIDFromContentKey(ownerKey); !team {
-		return nil
-	}
-	current, err := mtdadaAssetReferences(raw, true)
-	if err != nil || len(current) == 0 {
-		return err
-	}
-	retained := map[MediaAssetReference]bool{}
-	if existing != nil {
-		previous, err := mtdadaAssetReferences(json.RawMessage(existing.PayloadJSON), true)
-		if err != nil {
-			return err
-		}
-		for _, ref := range previous {
-			retained[ref] = true
-		}
-	}
-	assetIDs := map[string]struct{}{}
-	versionAssets := map[string]struct{}{}
-	for _, ref := range current {
-		if ref.AssetID == "" || retained[ref] {
-			continue
-		}
-		assetIDs[ref.AssetID] = struct{}{}
-		if ref.VersionID != "" {
-			versionAssets[ref.AssetID] = struct{}{}
-		}
-	}
-	if len(assetIDs) == 0 {
-		return nil
-	}
-	owned, err := s.repo.AssetsForUserIDs(ownerKey, assets.SortedIDs(assetIDs))
-	if err != nil {
-		return err
-	}
-	if len(owned) != len(assetIDs) {
-		return mtdadaMediaAssetsPendingError()
-	}
-	for _, asset := range owned {
-		if asset.Status == model.AssetVersionStatusArchived {
-			return mtdadaMutationError("asset_archived", "不能新增已归档素材的引用，请先恢复素材")
-		}
-	}
-	if len(versionAssets) == 0 {
-		return nil
-	}
-	versions, err := s.repo.AssetVersionsForAssets(assets.SortedIDs(versionAssets))
-	if err != nil {
-		return err
-	}
-	byVersion := make(map[string]model.AssetVersion, len(versions))
-	for _, version := range versions {
-		byVersion[version.ID] = version
-	}
-	for _, ref := range current {
-		if ref.VersionID == "" || retained[ref] || ref.AssetID == "" {
-			continue
-		}
-		version, ok := byVersion[ref.VersionID]
-		if !ok || version.AssetID != ref.AssetID || (ref.ResourceID != "" && !assets.DocumentReferences(version.DefinitionJSON, map[string]struct{}{ref.ResourceID: {}})) {
-			return mtdadaMediaAssetsPendingError()
-		}
-	}
-	return nil
 }
 
 func firstMtdadaResourceID(values ...string) string {

@@ -6,8 +6,6 @@ export const PromptTemplateOperation = {
     StoryboardRepair: "storyboard_repair",
     StoryboardFirstFrame: "storyboard_first_frame",
     StoryboardVideo: "storyboard_video",
-    ShortDramaOutline: "short_drama_outline",
-    SkillDraft: "skill_draft",
 } as const;
 
 export type PromptTemplateOperationId = (typeof PromptTemplateOperation)[keyof typeof PromptTemplateOperation];

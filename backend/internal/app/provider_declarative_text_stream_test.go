@@ -20,7 +20,6 @@ func TestDeclarativeTextStreaming(t *testing.T) {
 	}{
 		{"chat-completion", "/v1/chat/completions", "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"}}]}\n\ndata: [DONE]\n\n", `{"choices":[{"message":{"content":"hello"}}]}`},
 		{"openai-response", "/v1/responses", "event: response.output_text.delta\ndata: {\"delta\":\"hello\"}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{}}\n\n", `{"output_text":"hello"}`},
-		{"claude-api", "/v1/messages", "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"hello\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n", `{"content":[{"type":"text","text":"hello"}]}`},
 	} {
 		for _, scenario := range []string{"stream", "json_fallback", "stream_disabled", "http_524", "cancel"} {
 			t.Run(wire.id+"/"+scenario, func(t *testing.T) {

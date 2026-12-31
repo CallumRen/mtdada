@@ -158,7 +158,7 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
         projectionAfterLabel: "Frame projection: 3s later",
         projectionAfterDesc: "Generate the frame from 3 seconds later",
         previsLabel: "Create previs stage",
-        previsDesc: "Let the Agent analyze this image and rebuild it as an editable 3D previs stage",
+        previsDesc: "Analyze this image and recreate it as an editable 3D scene",
         storyboardLabel: "Storyboard",
         storyboardDesc: "15 seconds and 6 shots by default; creates continuous story panels with off-frame notes",
         storyboardPlaceholder: "Describe a 10–15 second scene. Who acts, where, and what changes? Add a four-view character sheet or a location reference for 4–8 consecutive shots.",
@@ -329,7 +329,6 @@ export const enUS: DeepStringRecord<typeof zhCN> = {
     },
     textDetection: {
         unsupported: "The current text model doesn't accept image input. Choose a vision-capable text model in Settings",
-        price: "About {{credits}} credits per run",
     },
     portraitTexture: {
         title: "Skin texture",

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 
 import { VerificationFields } from "@/components/auth/verification-fields";
 import { CaptchaCancelledError, useAuthCaptcha } from "@/components/auth/use-auth-captcha";
-import { clearReferralCode, readReferralCode, type AuthView } from "@/lib/auth-entry";
+import { type AuthView } from "@/lib/auth-entry";
 import { getAuthSession, invalidateAuthSessionCache, linuxDOLoginURL, login, oidcLoginURL, register, type AuthSettings } from "@/services/api/auth";
 import { ApiError } from "@/services/api/request";
 import { wechatLoginURL } from "@/services/api/wechat";
@@ -49,8 +49,6 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
     const [agreementAccepted, setAgreementAccepted] = useState(false);
     const [agreementOpen, setAgreementOpen] = useState(false);
     const [retryCountdown, setRetryCountdown] = useState(0);
-    // 推广码由登录路由从 ?ref= 写入会话缓存；弹窗与独立页面都从这里读取。
-    const [referralCode] = useState(readReferralCode);
     const agreement = useAuthAgreement(settings);
 
     // 验证码登录排在密码登录之前；配置读取失败时只保留密码登录。
@@ -149,7 +147,6 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
                     ...contact,
                     password,
                     acceptedTerms: agreementAccepted,
-                    ...(referralCode ? { referralCode } : {}),
                     ...proof,
                 }),
             );
@@ -159,7 +156,6 @@ export function AuthLoginForm({ settings, settingsFailed, onReloadSettings, next
             if (error instanceof ApiError && error.status === 429) setRetryCountdown(Math.max(1, Math.ceil((error.retryAfterMs ?? 60000) / 1000)));
             throw error;
         }
-        clearReferralCode();
         if (!settings?.firstUser) window.sessionStorage.setItem("mtdada:model-setup-guide", "1");
         await restoreCreatedAccount(created);
     };

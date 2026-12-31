@@ -33,7 +33,7 @@ const imageStorage = await import("@/services/image-storage");
 const silent = () => {};
 const warning = mock(silent);
 const upload = mock(async (_image: Blob): Promise<UploadedImage> => uploaded());
-type AssetInput = { mtdadaId: string; domainProjectId?: string; node: MtdadaNodeData; source: string };
+type AssetInput = { mtdadaId: string; node: MtdadaNodeData; source: string };
 type AssetResult = { assetId: string; syncPending: boolean };
 const ensureAsset = mock(async ({ node }: AssetInput): Promise<AssetResult> => ({ assetId: `asset:${node.id}`, syncPending: false }));
 mock.module("antd", () => ({ ...antd, App: { ...antd.App, useApp: () => ({ message: { info: silent, error: silent, warning, success: silent } }) } }));
@@ -74,7 +74,6 @@ let root: ReturnType<typeof createRoot> | undefined;
 function Harness({ id }: { id: string }) {
     api = useMtdadaPrevis({
         projectId: id,
-        domainProjectId: "domain-project",
         previsNodeId: "source",
         previsScenes: [scene],
         nodesRef,
@@ -267,7 +266,7 @@ for (const renderMode of ["beauty", "clay"] as const) {
             expect(connectionsRef.current.slice(beforeLinks.length)).toEqual([expect.objectContaining({ fromNodeId: picture.id, toNodeId: video.id })]);
             expect(upload).toHaveBeenCalledWith(output.image);
             expect(ensureAsset).toHaveBeenCalledTimes(1);
-            expect(ensureAsset.mock.calls[0][0]).toMatchObject({ mtdadaId: projectId, domainProjectId: "domain-project", source: "mtdada-manual", node: { id: picture.id, type: MtdadaNodeType.Image } });
+            expect(ensureAsset.mock.calls[0][0]).toMatchObject({ mtdadaId: projectId, source: "mtdada-manual", node: { id: picture.id, type: MtdadaNodeType.Image } });
             expect(selectedNodeIds).toEqual(new Set([picture.id, video.id]));
             expect(selectedConnectionId).toBeNull();
             expect(setNodes).toHaveBeenCalledTimes(1);

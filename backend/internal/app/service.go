@@ -12,17 +12,13 @@ import (
 	"unicode/utf8"
 
 	"mtdada/backend/internal/auth"
-	"mtdada/backend/internal/inspirations"
 	"mtdada/backend/internal/kernel"
 	"mtdada/backend/internal/model"
 	"mtdada/backend/internal/mtdada"
-	"mtdada/backend/internal/payment"
 	"mtdada/backend/internal/platform"
 	"mtdada/backend/internal/poselibrary"
 	"mtdada/backend/internal/prompts"
-	"mtdada/backend/internal/providercatalog"
 	"mtdada/backend/internal/repository"
-	"mtdada/backend/internal/skills"
 	"mtdada/backend/internal/sms"
 	"mtdada/backend/internal/tools"
 	"mtdada/backend/internal/workbench"
@@ -34,19 +30,11 @@ type Service struct {
 	cancelMu                 sync.Mutex
 	registrationMu           sync.Mutex
 	emailCodeMu              sync.Mutex
-	redeemBatchMu            sync.Mutex
-	billingAutoRefund        billingAutoRefundScan
 	storageMu                sync.Mutex
 	storageTestMu            sync.Mutex
 	workerRuntimeMu          sync.Mutex
-	agentSchedulerMu         sync.Mutex
-	agentSchedulerWake       chan struct{}
 	taskDispatcherWake       chan struct{}
-	geminiCacheLockMu        sync.Mutex
-	agentSchedulerCursor     string
-	agentConflictStreak      map[string]int
 	activeStorageTests       map[string]bool
-	characterTaskMu          sync.Mutex
 	activeCancels            map[string]context.CancelFunc
 	pendingStorage           map[string]int64
 	taskStorageUsageCache    map[string]taskStorageUsageEntry
@@ -62,7 +50,6 @@ type Service struct {
 	runtimeErr               error
 	pluginRuntime            *pluginRuntime
 	pluginRuntimeErr         error
-	paymentRegistry          *payment.Registry
 	workerID                 string
 	routeCatalogMu           sync.RWMutex
 	routeCatalogRefreshMu    sync.Mutex
@@ -74,83 +61,43 @@ type Service struct {
 	routeHealthBlocked       map[string]time.Time
 	workers                  *platform.Worker
 	resourceThumbnails       resourceThumbnailWorker
-	updateManager            UpdateManager
 	readCachesOnce           sync.Once
 	concurrencyReadCache     *platform.BoundedReadCache[string, platform.RuntimeTaskPolicy]
 	textReplayReadCache      *platform.BoundedReadCache[textReplayCacheKey, *TextReplayResult]
 	routeVersionReadCache    *platform.BoundedReadCache[string, int64]
-	geminiCacheLocks         map[string]*geminiCacheKeyLock
 	routeCatalogRetryAt      time.Time
 	routeCatalogRefreshError error
-	skills                   *skills.Service
 	tools                    *tools.Service
 	prompts                  *prompts.Service
 	auth                     *auth.Service
 	sms                      *sms.Service
 	mtdada                   *mtdada.Service
 	mtdadaRealtime           *mtdada.RealtimeHub
-	bridge                   *bridgeHub
 	workbench                *workbench.Service
 	poseLibrary              *poselibrary.Service
-	inspirationFeed          *inspirations.Service
-	piRunnerMu               sync.Mutex
-	piRunnerWg               sync.WaitGroup
-	piRunners                map[string]context.CancelFunc
-	// piRunnerRestarts 记录审批恢复时旧会话仍在收尾的运行，旧会话退出后再启动一次。
-	piRunnerRestarts map[string]struct{}
-	piRunnersClosed  bool
-	disablePiRuntime bool
-	// legacyCloudAgentRootTask is enabled only by tests that exercise the pre-Pi
-	// model-worker path. Runtime availability must not change root task semantics.
-	legacyCloudAgentRootTask bool
-	// cloudAgentModelRetryBase 是模型步骤重试的指数退避基数；零值为 1 秒，只有测试会调小。
-	cloudAgentModelRetryBase time.Duration
-	approvedMediaMu          sync.Mutex
-	approvedMediaWg          sync.WaitGroup
-	approvedMediaWaiters     map[string]context.CancelFunc
-	approvedMediaClosed      bool
-	approvalFollowUpMu       sync.Mutex
-	approvalFollowUpWg       sync.WaitGroup
-	approvalFollowUps        map[string]struct{} // 正在执行批准后收尾的审批（runID:approvalID），见 cloud_agent_approval_followup.go
-	approvalFollowUpClosed   bool
-	providerCatalogOnce      sync.Once
-	providerCatalog          *providercatalog.Source
 	userGroups               userGroupState
 	modelAvailabilityMu      sync.RWMutex
 	modelAvailabilityCache   map[publicModelAvailabilityKey]*PublicModelAvailability
 	modelAvailabilityAt      time.Time
 	adminModelHealthMu       sync.Mutex
 	adminModelHealthCache    *AdminChannelModelHealthReport
-	// dramaTaskHook 只在测试中替换短剧调度的任务提交，生产路径始终走 CreateTask 准入。
-	dramaTailFrameHook func(userID, resourceID string, contentDurationMs int64) (string, error)
-	dramaTaskHook      func(userID string, req CreateTaskRequest, timeline *renderProject) (*model.Task, error)
-	// dramaTails 跟踪调度循环之外的尾帧抽取；dramaBackgroundRunner 为空时用后台 worker，测试替换为同步执行。
-	dramaTails            dramaTailWorker
-	dramaBackgroundRunner func(fn func()) bool
 }
 
 const taskWorkerConcurrency = 3
 const taskLogPayloadLimit = 4000
 
 type CreateTaskRequest struct {
-	creationPrepare *creationTaskPreparation
-	admission       *taskAdmission
-	workbenchKind   string
-	// callerHoldsStorageMu 只给已经持有 Service.storageMu 的内部调用设置。
-	// 文件容量检查不能再锁一次，否则审批改参数会自锁。
-	callerHoldsStorageMu  bool
-	ProjectID             string         `json:"projectId"`
-	Type                  string         `json:"type"`
-	Operation             string         `json:"operation"`
-	Prompt                string         `json:"prompt"`
-	Provider              string         `json:"provider"`
-	Model                 string         `json:"model"`
-	LogicalModelID        string         `json:"logicalModelId"`
-	MaxChargeMicrocredits *int64         `json:"maxChargeMicrocredits,omitempty"`
-	IdempotencyKey        string         `json:"idempotencyKey,omitempty"`
-	Input                 map[string]any `json:"input"`
-	TraceID               string         `json:"-"`
-	RequestID             string         `json:"-"`
+	workbenchKind  string
+	ProjectID      string         `json:"projectId"`
+	Type           string         `json:"type"`
+	Operation      string         `json:"operation"`
+	Prompt         string         `json:"prompt"`
+	Provider       string         `json:"provider"`
+	Model          string         `json:"model"`
+	LogicalModelID string         `json:"logicalModelId"`
+	Input          map[string]any `json:"input"`
+	TraceID        string         `json:"-"`
+	RequestID      string         `json:"-"`
 }
 
 type TaskListOptions struct {
@@ -169,19 +116,12 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 	mtdadaRealtime := mtdada.NewRealtimeHub(coordinator.Redis())
 	repo = repo.WithMtdadaChangeNotifier(mtdadaRealtime.Changed)
 	pluginRuntime, pluginRuntimeErr := newPluginRuntime(dataDir)
-	paymentRegistry, _ := payment.NewRegistry()
-	if pluginRuntime != nil {
-		if dynamic := pluginRuntime.paymentRegistrySnapshot(); dynamic != nil {
-			paymentRegistry = dynamic
-		}
-	}
-	service := &Service{repo: repo, dataDir: dataDir, activeStorageTests: make(map[string]bool), activeCancels: make(map[string]context.CancelFunc), agentConflictStreak: make(map[string]int), agentSchedulerWake: make(chan struct{}, 1), taskDispatcherWake: make(chan struct{}, 1), piRunners: make(map[string]context.CancelFunc), coordinator: coordinator, runtimeErr: err, pluginRuntime: pluginRuntime, pluginRuntimeErr: pluginRuntimeErr, paymentRegistry: paymentRegistry, workerID: newID(), routeCatalogTTL: 30 * time.Second, routeCatalogMaxStale: 5 * time.Minute, routeHealthBlocked: make(map[string]time.Time), geminiCacheLocks: make(map[string]*geminiCacheKeyLock)}
+	service := &Service{repo: repo, dataDir: dataDir, activeStorageTests: make(map[string]bool), activeCancels: make(map[string]context.CancelFunc), taskDispatcherWake: make(chan struct{}, 1), coordinator: coordinator, runtimeErr: err, pluginRuntime: pluginRuntime, pluginRuntimeErr: pluginRuntimeErr, workerID: newID(), routeCatalogTTL: 30 * time.Second, routeCatalogMaxStale: 5 * time.Minute, routeHealthBlocked: make(map[string]time.Time)}
 	service.taskBillingCoordinator = newTaskBillingCoordinator(service.repo)
 	service.taskTerminalCoordinator = newTaskTerminalCoordinator(service)
 	service.taskRouteExecutor = newTaskRouteExecutor(service)
 	service.taskWorkerCoordinator = newTaskWorkerCoordinator(service)
 	service.taskLifecycleCoordinator = newTaskLifecycleCoordinator(service)
-	service.skills = skills.New(service.repo, service.dataDir, service.runWorkerLoop)
 	service.tools = tools.New(service.repo)
 	service.prompts = prompts.New(service.repo, promptAdminGate{svc: service})
 	service.auth = auth.New(service.repo, authHost{svc: service}, nil)
@@ -191,7 +131,6 @@ func newService(repo *repository.Repository, dataDir string) *Service {
 	service.mtdadaRealtime = mtdadaRealtime
 	service.workbench = workbench.New(service.repo, workbenchAdminGate{svc: service}, workbenchAdminGate{svc: service})
 	service.poseLibrary = poselibrary.New(service.repo, service.dataDir, poseLibraryAdminGate{svc: service})
-	service.inspirationFeed = inspirations.New(service.repo, inspirationFeedAdminGate{svc: service}, service.inspirationFeedLock, service.runWorkerLoop)
 	service.platform = platform.New(service.repo, coordinator, platformHost{svc: service})
 	return service
 }
@@ -215,22 +154,9 @@ func (s *Service) StartWorker() {
 	s.startResourceOffloadWorker()
 	s.startResourceThumbnailWorker()
 	s.startArkPortraitWorker()
-	s.startConsumptionReportWorker()
+	s.runWorkerLoop(s.cleanEmailLogs)
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()
-}
-
-func (s *Service) syncAgentSessionLimit() {
-	policy, err := s.RuntimePolicy()
-	if err != nil {
-		slog.Warn("agent session limit load failed", "error", err)
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := s.applyAgentSessionLimit(ctx, policy.Task.AgentMaxSessions); err != nil {
-		slog.Warn("agent session limit apply failed", "error", err)
-	}
 }
 
 func (s *Service) BeginDrain() { s.backgroundWorkers().BeginDrain() }
@@ -484,4 +410,19 @@ func defaultString(value string, fallback string) string {
 
 func newID() string {
 	return kernel.NewID()
+}
+
+func (s *Service) cleanEmailLogs(ctx context.Context) {
+	ticker := time.NewTicker(6 * time.Hour)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if deleted, err := s.authDomain().CleanupEmailLogs(); err != nil {
+				slog.Warn("email log cleanup failed", "deleted", deleted, "error", err)
+			}
+		}
+	}
 }

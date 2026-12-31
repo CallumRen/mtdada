@@ -19,7 +19,7 @@ func testMtdadaHistory(t *testing.T, db *gorm.DB) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.AutoMigrate(&model.MtdadaSnapshot{}, &model.MtdadaSnapshotResource{}, &model.MtdadaShare{}, &model.Task{}, &model.CloudAgentExecution{}); err != nil {
+	if err := db.AutoMigrate(&model.MtdadaSnapshot{}, &model.MtdadaSnapshotResource{}, &model.MtdadaShare{}, &model.Task{}); err != nil {
 		t.Fatal(err)
 	}
 	repo := New(db)

@@ -9,7 +9,6 @@ import type { PrevisAspectRatio, PrevisCamera, PrevisShot } from "@/types/previs
  */
 export const PREVIS_SENSOR_WIDTH_MM = 36;
 
-/** 未设置画幅的镜头按短剧竖屏处理。 */
 export const PREVIS_DEFAULT_ASPECT_RATIO: PrevisAspectRatio = "9:16";
 /** 自适应画幅拿不到有效视口尺寸时的回落比例。 */
 export const PREVIS_AUTO_ASPECT_FALLBACK = 16 / 9;

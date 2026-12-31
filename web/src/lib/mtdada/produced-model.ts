@@ -1,14 +1,12 @@
 import { decodeChannelModel, modelOptionName, type AiConfig } from "@/stores/use-config-store";
 import type { MtdadaNodeMetadata } from "@/types/mtdada";
 
-/** 生成提交时记下的模型身份。RunningHub 任务提交的就是「RunningHub · 工作流名」。 */
 export function submittedProducedModel(model: string | undefined): string | undefined {
     const value = model?.trim();
     return value || undefined;
 }
 
-export function producedModelCandidateForGeneration(config: { model?: string; taskWorkflowProvider?: string }): string | undefined {
-    if (config.taskWorkflowProvider && config.taskWorkflowProvider !== "model") return undefined;
+export function producedModelCandidateForGeneration(config: { model?: string }): string | undefined {
     return submittedProducedModel(config.model);
 }
 

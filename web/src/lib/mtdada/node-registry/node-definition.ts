@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 
 import type { MtdadaResourceKind } from "@/lib/mtdada/mtdada-resource-references";
 import type { MtdadaGenerationMode, MtdadaNodeData, MtdadaNodeMetadata, MtdadaNodeTypeId } from "@/types/mtdada";
-import type { PluginMtdadaNodeContribution } from "@/lib/plugins/plugin-types";
 
 /** 作为上游输入被容量校验计数时归入的类别 */
 export type MtdadaNodeInputKind = "image" | "video" | "audio" | "text" | "table_data";
@@ -52,26 +51,4 @@ export type MtdadaNodeDefinition = {
      * 不设表示不参与计数（生成配置、背板）。与 resourceKind 不同，计数不看内容。
      */
     inputKind?: MtdadaNodeInputKind;
-    plugin?: {
-        pluginId: string;
-        renderer: PluginMtdadaNodeContribution["renderer"];
-        schema: Record<string, unknown>;
-    };
 };
-
-export function mtdadaNodeDefinitionFromPlugin(pluginId: string, contribution: PluginMtdadaNodeContribution): MtdadaNodeDefinition {
-    return {
-        type: contribution.id,
-        label: contribution.label,
-        icon: null,
-        defaultTitle: contribution.defaultTitle,
-        defaultSize: contribution.defaultSize,
-        defaultMetadata: { pluginId, pluginNodeId: contribution.id, pluginData: {}, content: "" },
-        minSize: { width: Math.min(contribution.defaultSize.width, 220), height: Math.min(contribution.defaultSize.height, 160) },
-        showInCreateMenu: true,
-        showOutputConnection: contribution.showOutputConnection,
-        acceptsInputKind: contribution.acceptsInputKind,
-        maxInputCount: contribution.maxInputCount,
-        plugin: { pluginId, renderer: contribution.renderer, schema: contribution.schema },
-    };
-}

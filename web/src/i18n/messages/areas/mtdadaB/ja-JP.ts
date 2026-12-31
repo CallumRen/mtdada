@@ -158,7 +158,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         projectionAfterLabel: "画面推定：3秒後",
         projectionAfterDesc: "3 秒後のフレームを生成します",
         previsLabel: "プレビズステージを生成",
-        previsDesc: "Agent が現在の画像を認識し、編集可能な 3D プレビズステージとして再現します",
+        previsDesc: "この画像を解析し、編集可能な 3D シーンとして再構築します",
         storyboardLabel: "ストーリーボード",
         storyboardDesc: "デフォルトは 15 秒・6 カット。枠外の説明付きで連続したストーリーのコマを生成します",
         storyboardPlaceholder: "10〜15 秒のシーンで、誰がどこで何をし、最後に何が変わるかを記述してください。キャラクター四面図や舞台の参考画像を添えて、4〜8 カットの絵コンテを作成できます。",
@@ -329,7 +329,6 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
     },
     textDetection: {
         unsupported: "現在のテキストモデルは画像入力に対応していません。設定で画像を扱えるテキストモデルを選択してください",
-        price: "約 {{credits}} クレジット/回",
     },
     portraitTexture: {
         title: "質感調整",

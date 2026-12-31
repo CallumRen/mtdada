@@ -6,6 +6,6 @@ test("分镜工作区通过阅读、单镜编辑、批量制作与脚本隔离�
     const result = Bun.spawnSync([process.execPath, "test", "./test/fixtures/mtdada-script-editor.harness.tsx"], { cwd: resolve(import.meta.dir, ".."), timeout: 60000 });
     const output = new TextDecoder().decode(result.stdout) + new TextDecoder().decode(result.stderr);
     expect(result.exitCode, output).toBe(0);
-    expect(output).toContain("17 pass");
+    expect(output).toContain("16 pass");
     expect(output).toContain("0 fail");
 }, 60000);

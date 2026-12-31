@@ -4,7 +4,6 @@ import { Window } from "happy-dom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createJSONStorage } from "zustand/middleware";
-import { DEFAULT_MTDADA_APPEARANCE } from "../../src/lib/mtdada/agent-appearance";
 import { DEFAULT_CLASSIC_SKIN } from "../../src/lib/skin-themes";
 import { useAppearanceStore } from "../../src/stores/use-appearance-store";
 import { useUserStore } from "../../src/stores/use-user-store";
@@ -17,7 +16,7 @@ for (const [key, value] of Object.entries({ window: dom, document: dom.document,
     originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
 }
-const { useAppearancePreferencesStore, useEffectiveSkin, useEffectiveMtdadaAppearance, usePersonalAppearancePreferences } = await import("../../src/stores/use-appearance-preferences-store");
+const { useAppearancePreferencesStore, useEffectiveSkin } = await import("../../src/stores/use-appearance-preferences-store");
 useAppearancePreferencesStore.persist.setOptions({ storage: createJSONStorage(() => dom.localStorage) });
 const initialAppearance = useAppearanceStore.getState().appearance;
 const initialUser = useUserStore.getState().user;
@@ -26,11 +25,7 @@ let container: HTMLDivElement;
 
 function Preview() {
     const skin = useEffectiveSkin();
-    const mtdada = useEffectiveMtdadaAppearance();
-    const preferences = usePersonalAppearancePreferences();
-    return (
-        <output data-skin={skin.id} data-avatar={preferences.avatar} data-type={mtdada.avatarType} data-bundle={mtdada.avatarBundleResourceId} data-name={mtdada.agentName} data-scope={mtdada.avatarAssetScope ?? "public"} data-entry={mtdada.live2dEntry} />
-    );
+    return <output data-skin={skin.id} />;
 }
 
 async function render() {
@@ -70,22 +65,17 @@ afterAll(() => {
     }
 });
 
-test("ordinary accounts switch real themes and avatars without changing site configuration", async () => {
+test("ordinary accounts switch real themes without changing site configuration", async () => {
     const siteSkin = { ...DEFAULT_CLASSIC_SKIN, id: "site-custom" };
-    const siteMtdada = { ...DEFAULT_MTDADA_APPEARANCE, agentName: "测试助手", avatarBundleResourceId: "site-bundle" };
-    const site = { ...initialAppearance, activeSkin: siteSkin, mtdada: siteMtdada };
+    const site = { ...initialAppearance, activeSkin: siteSkin };
     useAppearanceStore.setState({ appearance: site });
     await account("creator-a");
     const output = await render();
     expect(output.dataset.skin).toBe("site-custom");
-    expect(output.dataset.bundle).toBe("site-bundle");
     await act(async () => {
-        useAppearancePreferencesStore.getState().update("creator-a", { skinId: "classic", avatar: "classic" });
+        useAppearancePreferencesStore.getState().update("creator-a", { skinId: "classic" });
     });
     expect(output.dataset.skin).toBe("classic");
-    expect(output.dataset.type).toBe("bundle");
-    expect(output.dataset.bundle).toBe("");
-    expect(output.dataset.name).toBe("测试助手");
     expect(useAppearanceStore.getState().appearance).toBe(site);
     await act(async () => {
         useAppearancePreferencesStore.getState().update("creator-a", { skinId: "longying-ink" });
@@ -93,37 +83,33 @@ test("ordinary accounts switch real themes and avatars without changing site con
     expect(output.dataset.skin).toBe("longying-ink");
     await account("creator-b");
     expect(output.dataset.skin).toBe("site-custom");
-    expect(output.dataset.bundle).toBe("site-bundle");
     await act(async () => {
-        useAppearancePreferencesStore.getState().update("creator-b", { avatar: "orb" });
+        useAppearancePreferencesStore.getState().update("creator-b", { skinId: "classic" });
     });
-    expect(output.dataset.type).toBe("orb");
+    expect(output.dataset.skin).toBe("classic");
     await account("creator-a");
-    expect(output.dataset.type).toBe("bundle");
     expect(output.dataset.skin).toBe("longying-ink");
     await account(null);
-    expect(output.dataset.bundle).toBe("site-bundle");
     expect(output.dataset.skin).toBe("site-custom");
 });
 
 test("preferences survive reload, reset to the site default and reject invalid writes", async () => {
     await account("creator-a");
-    useAppearancePreferencesStore.getState().update("creator-a", { skinId: "classic", avatar: "orb" });
+    useAppearancePreferencesStore.getState().update("creator-a", { skinId: "classic" });
     const serialized = dom.localStorage.getItem("mtdada:personal-appearance");
     expect(serialized).toContain("creator-a");
     useAppearancePreferencesStore.setState({ byUser: {} });
     dom.localStorage.setItem("mtdada:personal-appearance", serialized!);
     await useAppearancePreferencesStore.persist.rehydrate();
     const output = await render();
-    expect(output.dataset.avatar).toBe("orb");
     expect(output.dataset.skin).toBe("classic");
-    expect(() => useAppearancePreferencesStore.getState().update("", { avatar: "orb" })).toThrow();
+    expect(() => useAppearancePreferencesStore.getState().update("", { skinId: "classic" })).toThrow();
     expect(() => useAppearancePreferencesStore.getState().update("creator-a", { skinId: "not-installed" })).toThrow();
     await act(async () => {
-        useAppearancePreferencesStore.getState().update("creator-a", { skinId: "", avatar: "site" });
+        useAppearancePreferencesStore.getState().update("creator-a", { skinId: "" });
     });
     expect(output.dataset.skin).toBe(initialAppearance.activeSkin.id);
-    expect(output.dataset.avatar).toBe("site");
+    expect(useAppearancePreferencesStore.getState().byUser["creator-a"].skinId).toBe("");
 });
 
 test("all supported interface languages include the personal appearance controls", () => {
@@ -132,42 +118,4 @@ test("all supported interface languages include the personal appearance controls
         expect(Object.keys(messages).sort()).toEqual(Object.keys(personalAppearanceMessages["zh-CN"]).sort());
         expect(Object.values(messages).every((message) => message.trim().length > 0)).toBe(true);
     }
-});
-
-test("custom uploads keep private URLs, state mapping and account isolation after reload", async () => {
-    await account("creator-a");
-    const output = await render();
-    await act(async () => {
-        useAppearancePreferencesStore.getState().update("creator-a", { avatar: "custom", customAvatar: { type: "bundle", resourceId: "private-bundle", clipStates: { idle: "idle", running: "work" } } });
-    });
-    expect(output.dataset.scope).toBe("personal");
-    expect(output.dataset.bundle).toBe("private-bundle");
-    const serialized = dom.localStorage.getItem("mtdada:personal-appearance")!;
-    await act(async () => {
-        useAppearancePreferencesStore.setState({ byUser: {} });
-        dom.localStorage.setItem("mtdada:personal-appearance", serialized);
-        await useAppearancePreferencesStore.persist.rehydrate();
-    });
-    expect(output.dataset.bundle).toBe("private-bundle");
-    expect(useAppearancePreferencesStore.getState().byUser["creator-a"].customAvatar?.clipStates?.running).toBe("work");
-    await account("creator-b");
-    expect(output.dataset.scope).toBe("public");
-    expect(output.dataset.bundle).not.toBe("private-bundle");
-    await account("creator-a");
-    await act(async () => {
-        useAppearancePreferencesStore.getState().update("creator-a", { avatar: "custom", customAvatar: { type: "live2d", resourceId: "private-model", entry: "model/avatar.model3.json" } });
-    });
-    expect(output.dataset.type).toBe("live2d");
-    expect(output.dataset.entry).toBe("model/avatar.model3.json");
-    expect(output.dataset.scope).toBe("personal");
-    await account(null);
-    expect(output.dataset.scope).toBe("public");
-});
-
-test("custom avatar preferences reject unowned URL inputs, missing uploads and invalid clip names", () => {
-    const update = useAppearancePreferencesStore.getState().update;
-    expect(() => update("creator-a", { avatar: "custom" })).toThrow();
-    expect(() => update("creator-a", { customAvatar: { type: "live2d", resourceId: "model", entry: "../avatar.model3.json" } })).toThrow();
-    expect(() => update("creator-a", { customAvatar: { type: "bundle", resourceId: "https://other.example/avatar" } })).toThrow();
-    expect(() => update("creator-a", { customAvatar: { type: "bundle", resourceId: "private-bundle", clipStates: { idle: "../video" } } })).toThrow();
 });

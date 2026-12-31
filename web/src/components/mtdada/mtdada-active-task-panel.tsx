@@ -3,8 +3,6 @@ import { ChevronDown, ChevronUp, Clock3, Coins, ListTodo, LoaderCircle, XCircle 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { formatCredits } from "@/constant/credits";
-import { taskBillingLabel } from "@/lib/generation-task-billing";
 import { aceternityMotion } from "@/lib/aceternity-motion";
 import { canCancelGenerationTask, formatTaskKind, generationTaskShowsProgress, generationTaskStageLabel, generationTaskStatusLabel } from "@/lib/generation-task-display";
 import { mtdadaThemes } from "@/lib/mtdada-theme";
@@ -16,7 +14,6 @@ import { useUserStore } from "@/stores/use-user-store";
 export function MtdadaActiveTaskPanel({ tasks, align = "right", topInset = "var(--mtdada-topbar-offset)", onCancelTask }: { tasks: GenerationTask[]; align?: "left" | "right"; topInset?: string; onCancelTask?: (task: GenerationTask) => void }) {
     const { t } = useTranslation();
     const theme = mtdadaThemes[useActiveTheme()];
-    const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const reducedMotion = useReducedMotion();
     const [now, setNow] = useState(() => Date.now());
     const [open, setOpen] = useState(false);
@@ -101,7 +98,6 @@ export function MtdadaActiveTaskPanel({ tasks, align = "right", topInset = "var(
                                             onToggle={() => setExpandedTaskId((current) => (current === task.id ? null : task.id))}
                                             onCancelTask={onCancelTask}
                                             reducedMotion={Boolean(reducedMotion)}
-                                            creditsEnabled={creditsEnabled}
                                         />
                                     ))}
                                 </motion.div>
@@ -122,7 +118,6 @@ function ActiveTaskCard({
     onToggle,
     onCancelTask,
     reducedMotion,
-    creditsEnabled,
 }: {
     task: GenerationTask;
     now: number;
@@ -131,7 +126,6 @@ function ActiveTaskCard({
     onToggle: () => void;
     onCancelTask?: (task: GenerationTask) => void;
     reducedMotion: boolean;
-    creditsEnabled: boolean;
 }) {
     const { t } = useTranslation();
     const showsProgress = generationTaskShowsProgress(task);
@@ -139,7 +133,6 @@ function ActiveTaskCard({
     const startedAt = task.startedAt || task.createdAt;
     const elapsedMs = Math.max(0, now - parseTime(startedAt));
     const durationLabel = t(task.status === "queued" ? "mtdadaA.activeTasks.waited" : "mtdadaA.activeTasks.running", { duration: formatDuration(elapsedMs) });
-    const billingLabel = task.billing ? taskBillingLabel(task.billing) : t("mtdadaA.activeTasks.unbilled");
     const statusTone = task.status === "running" ? theme.accent.primary : theme.node.muted;
     const transition = reducedMotion ? { duration: 0 } : aceternityMotion.spring.panel;
 
@@ -197,17 +190,11 @@ function ActiveTaskCard({
                         </span>
                     </div>
                 ) : (
-                    <div className={`mt-3 grid gap-2 text-[var(--fs-tiny)] ${creditsEnabled ? "grid-cols-2" : "grid-cols-1"}`} style={{ color: theme.node.muted }}>
+                    <div className={`mt-3 grid gap-2 text-[var(--fs-tiny)] grid-cols-1`} style={{ color: theme.node.muted }}>
                         <span className="inline-flex min-w-0 items-center gap-1 truncate" title={durationLabel}>
                             <Clock3 className="size-3 shrink-0" />
                             {durationLabel}
                         </span>
-                        {creditsEnabled ? (
-                            <span className="inline-flex min-w-0 items-center justify-end gap-1 truncate" title={billingLabel}>
-                                <Coins className="size-3 shrink-0" />
-                                {billingLabel}
-                            </span>
-                        ) : null}
                     </div>
                 )}
             </button>

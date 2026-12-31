@@ -3,11 +3,9 @@ import { Button } from "antd";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
 import { mtdadaThemes } from "@/lib/mtdada-theme";
-import { isMtdadaWorkflowProvider } from "@/lib/mtdada/mtdada-workflow";
 import { useActiveTheme } from "@/stores/mtdada/use-mtdada-theme-store";
 import { useMtdadaPromptPreferencesStore } from "@/stores/mtdada/use-mtdada-prompt-preferences-store";
 import { MtdadaPromptFontSizeControl } from "./mtdada-prompt-font-size-control";
-import type { MtdadaResourceReference } from "@/lib/mtdada/mtdada-resource-references";
 import type { MtdadaGenerationMode, MtdadaNodeMetadata, MtdadaWorkspaceMode } from "@/types/mtdada";
 import { normalizeGenerationNodeMentionTokens, type NodeGenerationInput } from "./mtdada-node-generation";
 import { MtdadaPresetPicker, type MtdadaPromptPreset } from "./mtdada-preset-picker";
@@ -21,7 +19,6 @@ type ComposerProps = {
     mtdadaId: string;
     value: string;
     inputs: NodeGenerationInput[];
-    skillReferences?: MtdadaResourceReference[];
     generationMode?: MtdadaGenerationMode;
     metadata?: MtdadaNodeMetadata;
     onChange: (value: string) => boolean | void;
@@ -30,7 +27,7 @@ type ComposerProps = {
     workspaceMode?: MtdadaWorkspaceMode;
 };
 
-export function MtdadaConfigComposer({ nodeId, mtdadaId, value, inputs, skillReferences = [], generationMode = "image", metadata, onChange, onMetadataChange, onClose, workspaceMode = "professional" }: ComposerProps) {
+export function MtdadaConfigComposer({ nodeId, mtdadaId, value, inputs, generationMode = "image", metadata, onChange, onMetadataChange, onClose, workspaceMode = "professional" }: ComposerProps) {
     const { t } = useTranslation();
     const readOnly = Boolean(metadata?.locked);
     const fontSize = useMtdadaPromptPreferencesStore((state) => state.fontSize);
@@ -38,10 +35,9 @@ export function MtdadaConfigComposer({ nodeId, mtdadaId, value, inputs, skillRef
     const container = useRef<HTMLDivElement>(null);
     const caret = useRef<{ start: number; end: number } | null>(null);
     const [presetsOpen, setPresetsOpen] = useState(false);
-    const references = useMemo(() => composerReferences(inputs, skillReferences), [inputs, skillReferences]);
+    const references = useMemo(() => composerReferences(inputs), [inputs]);
     const prompt = useMemo(() => normalizeGenerationNodeMentionTokens(value, inputs), [value, inputs]);
     const simple = workspaceMode === "simple";
-    const workflow = generationMode === "video" && isMtdadaWorkflowProvider(metadata);
     const updatePrompt = (next: string) => {
         if (readOnly) return false;
         if (next === prompt) return true;
@@ -77,11 +73,11 @@ export function MtdadaConfigComposer({ nodeId, mtdadaId, value, inputs, skillRef
             <header className="mb-3 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                     <h3 className="text-xs font-semibold">{simple ? t("mtdadaA.configComposer.quickTitle") : t("mtdadaA.configComposer.assembleTitle")}</h3>
-                    <p className="mt-1 text-xs opacity-60">{workflow ? t("mtdadaA.configComposer.workflowHint") : t("mtdadaA.configComposer.mentionHint")}</p>
+                    <p className="mt-1 text-xs opacity-60">{t("mtdadaA.configComposer.mentionHint")}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                     <MtdadaPromptFontSizeControl />
-                    {!simple ? <MtdadaPresetPicker mode={generationMode} skillReferences={skillReferences} open={presetsOpen} onOpenChange={setPresetsOpen} onSelect={insertPreset} /> : null}
+                    {!simple ? <MtdadaPresetPicker mode={generationMode} open={presetsOpen} onOpenChange={setPresetsOpen} onSelect={insertPreset} /> : null}
                     <Button size="small" type="text" aria-label={t("mtdadaA.configComposer.close")} icon={<X className="size-4" />} onClick={onClose} />
                 </div>
             </header>
@@ -90,7 +86,7 @@ export function MtdadaConfigComposer({ nodeId, mtdadaId, value, inputs, skillRef
                     <MtdadaVideoPromptTools
                         metadata={metadata}
                         frameOptions={frameOptions}
-                        referenceMode={workflow ? "all" : "frames"}
+                        referenceMode="frames"
                         referenceSummary={{
                             imageCount: inputs.filter((input) => input.type === "image" || input.type === "character").length,
                             videoCount: inputs.filter((input) => input.type === "video").length,

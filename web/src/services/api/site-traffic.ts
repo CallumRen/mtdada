@@ -62,7 +62,7 @@ export type SiteTrafficOperations = {
     };
     funnel: {
         steps: Array<{
-            key: "inspirations" | "open_create" | "create" | "submit";
+            key: "mtdada_list" | "open_create" | "create" | "submit";
             visits: number;
             possibleVisits: number;
             uncertainVisits: number;
@@ -242,7 +242,7 @@ function isOperations(value: SiteTrafficOperations | null | undefined, overview:
         })
     )
         return false;
-    const stepKeys = ["inspirations", "open_create", "create", "submit"];
+    const stepKeys = ["mtdada_list", "open_create", "create", "submit"];
     const steps = value.funnel.steps;
     if (
         !Array.isArray(steps) ||

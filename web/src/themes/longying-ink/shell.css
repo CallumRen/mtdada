@@ -44,34 +44,6 @@
         border-bottom-color: var(--ly-divider);
     }
 }
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-topbar-wallet {
-    border-color: var(--ly-hair);
-    background: var(--ly-sheet);
-}
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-topbar-topup {
-    position: relative;
-    padding-inline: 12px;
-    background: transparent;
-    color: var(--ly-ink);
-    font-weight: 500;
-}
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-topbar-topup::before {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 0;
-    width: 1px;
-    height: 14px;
-    background: var(--ly-hair-strong);
-    translate: 0 -50%;
-}
-:root[data-skin="longying-ink"] .app-user-workspace .app-workspace-topbar-topup:hover {
-    background: var(--ly-wash);
-    color: var(--ly-ink);
-}
-:root[data-skin="longying-ink"].dark .app-user-workspace .app-workspace-topbar-credit-pill {
-    background: transparent;
-}
 :root[data-skin="longying-ink"] .app-user-workspace .app-workspace-sidebar.is-mobile-expanded {
     --workspace-page: var(--ly-sheet);
     --workspace-navigation: var(--ly-sheet);

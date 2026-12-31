@@ -67,7 +67,7 @@ func TestMtdadaRevision(t *testing.T) {
 
 func testMtdadaRevision(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	if err := db.AutoMigrate(&model.MtdadaEditLease{}, &model.MtdadaProject{}, &model.MtdadaUnitLink{}, &model.Project{}); err != nil {
+	if err := db.AutoMigrate(&model.MtdadaEditLease{}, &model.MtdadaProject{}); err != nil {
 		t.Fatal(err)
 	}
 	repo := New(db)
@@ -136,19 +136,6 @@ func testMtdadaRevision(t *testing.T, db *gorm.DB) {
 		t.Fatal("rejected save changed the mtdada")
 	}
 
-	if err := repo.AssignMtdadaToProject("owner", initial.ID, "project"); err != nil {
-		t.Fatal(err)
-	}
-	if err := repo.UpsertMtdadaProject(winner); !errors.Is(err, ErrMtdadaRevisionConflict) {
-		t.Fatalf("association did not invalidate old content: %v", err)
-	}
-	if err := repo.UnassignMtdadaFromProject("owner", "project", initial.ID, `{"nodes":[]}`, time.Now(), 2); err == nil {
-		t.Fatal("stale unassignment replaced mtdada content")
-	}
-	stored, _ = repo.MtdadaProjectForUser("owner", initial.ID)
-	if stored.PayloadJSON != winner.PayloadJSON || stored.Revision != 3 {
-		t.Fatal("stale unassignment changed the mtdada")
-	}
 	if err := db.Delete(&model.MtdadaProject{}, "id = ?", initial.ID).Error; err != nil {
 		t.Fatal(err)
 	}

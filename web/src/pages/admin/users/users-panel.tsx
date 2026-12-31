@@ -18,7 +18,6 @@ import "./users-page.css";
 import { Select } from "@/components/ui/base/select";
 import { AdminSearchInput } from "../components/admin-search-input";
 
-// v2：新增累计充值、累计消耗、最近登录列，旧的显示列偏好不再适用。
 const columnStorageKey = "admin-users-visible-columns-v2";
 const allColumnKeys = userColumnOptions.map((item) => item.key);
 
@@ -154,7 +153,7 @@ export default function UsersPanel({ onUserChanged }: { onUserChanged?: (user: L
     const bulkDisable = () => {
         modal.confirm({
             title: `停用选中的 ${selectedUserIds.length} 个用户？`,
-            content: "这些用户的全部登录态会被清除，身份、任务和积分流水继续保留。操作会整体成功或整体回滚。",
+            content: "这些用户的全部登录态会被清除，身份和任务记录继续保留。操作会整体成功或整体回滚。",
             okText: "确认批量停用",
             cancelText: "取消",
             okButtonProps: { danger: true },

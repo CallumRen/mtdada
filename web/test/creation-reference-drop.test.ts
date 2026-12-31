@@ -119,7 +119,7 @@ describe("创作参考图拖拽", () => {
         // 只构造任务合同；不调用 createTask，不上传或请求供应商。
         const task = await prepareBackendGenerationTask({ mode: "image", prompt: "保留两张参考图", config, referenceImages });
         expect(task.input.referenceImages.map((item) => item.storageKey)).toEqual(["resource:uploaded", "resource:second"]);
-        const userMessage: CreationMessage = { id: "dropped-references", role: "user", mode: "image", content: "保留两张参考图", createdAt: message.createdAt, attachments, references: buildCreationMentionReferences([], attachments) };
+        const userMessage: CreationMessage = { id: "dropped-references", role: "user", mode: "image", content: "保留两张参考图", createdAt: message.createdAt, attachments, references: buildCreationMentionReferences(attachments) };
         const payload = await creationHistoryMedia("test-scope", new AbortController().signal, () => true)(userMessage);
         expect(JSON.stringify(payload)).not.toContain("expired.invalid");
         const restored = restoreHistoryMedia(JSON.parse(JSON.stringify(payload)) as CreationMessage);

@@ -110,7 +110,7 @@ func TestVideoTokenSettlementChoosesProviderOrFormulaSnapshot(t *testing.T) {
 				if test.wantSource == "video_formula" && !strings.Contains(entries[0].Note, "公式") {
 					t.Fatalf("formula source not recorded: %+v", entries[0])
 				}
-				if test.cap > 0 && !strings.Contains(entries[0].Note, "硬上限") {
+				if test.cap > 0 && !strings.Contains(entries[0].Note, "上限") {
 					t.Fatalf("charge cap not recorded: %+v", entries[0])
 				}
 			})

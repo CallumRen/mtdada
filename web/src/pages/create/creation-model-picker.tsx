@@ -26,8 +26,6 @@ export function CreationModelPicker({ config, value, onChange, mode, requirement
             fullWidth={fullWidth}
             popoverClassName={popoverClassName}
             placeholder={placeholder ?? `选择${modeLabels[mode]}模型`}
-            showSelectedPrice={false}
-            showOptionPrices
             variant="creation"
         />
     );

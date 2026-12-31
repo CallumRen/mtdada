@@ -1,6 +1,5 @@
 import { translate } from "@/i18n";
 import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { App } from "antd";
 
 import { applyGenerationTaskResultToNodes, generationTaskCanReloadResource, generationTaskNodeId, generationTaskOutputsApplied, shouldRecoverMtdadaImageOutputs } from "@/lib/mtdada/mtdada-generation-task-sync";
@@ -8,7 +7,7 @@ import { commitMtdadaGenerationResult } from "@/lib/mtdada/mtdada-generation-res
 import { reconcileImageBatchRoot } from "@/lib/mtdada/mtdada-image-batch-retry";
 import { mtdadaTaskBindingStatus, isInterruptedMtdadaPreparation, markMtdadaTaskRecoveryUnconfirmed, resetGenerationTaskMetadata, restoreVideoDraftAfterUpgradeFailure } from "@/lib/mtdada/mtdada-task-state";
 import { applyMtdadaGenerationTaskNodeEffect, MtdadaGenerationDurableAckError, isMtdadaGenerationDurableAckError } from "@/services/mtdada-generation-consumer";
-import { consumeGenerationTaskNode, ensureMtdadaNodeAsset, isGenerationOutputAssetDeletedError, retryMtdadaAssetSyncAfterRateLimit, subscribeMtdadaProjectAssetLinkFailures } from "@/services/project-asset-sync";
+import { consumeGenerationTaskNode, ensureMtdadaNodeAsset, isGenerationOutputAssetDeletedError, retryMtdadaAssetSyncAfterRateLimit } from "@/services/project-asset-sync";
 import { listGenerationTasks, listTaskLogs, queryGenerationTask, recoverMissingVideoResult, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
 import { MtdadaNodeType, type MtdadaNodeData } from "@/types/mtdada";
 import { useMtdadaStore } from "@/stores/mtdada/use-mtdada-store";
@@ -19,7 +18,6 @@ import { generationFailureMetadata } from "@/lib/generation-error";
 import { runGenerationConsumer } from "@/services/generation-consumer-lifecycle";
 import { hasRemoteUserDataSyncSession } from "@/services/user-data-sync";
 import { attachNodeEffectKey } from "@/services/generation-task-materializer";
-import { consumeMtdadaGenerationContinuation } from "./use-mtdada-operation-history";
 
 type MtdadaGenerationRequest = {
     targetNodeId: string;
@@ -30,7 +28,6 @@ type MtdadaGenerationRequest = {
 
 type UseMtdadaGenerationOptions = {
     projectId: string;
-    domainProjectId?: string;
     projectLoaded: boolean;
     nodes: MtdadaNodeData[];
     nodesRef: { current: MtdadaNodeData[] };
@@ -95,24 +92,20 @@ export async function recoverMtdadaGenerationTaskNode(input: {
     projectId: string;
     node: MtdadaNodeData;
     completed: GenerationTask;
-    continuationOnly: boolean;
     nodesRef: { current: MtdadaNodeData[] };
     setNodes: Dispatch<SetStateAction<MtdadaNodeData[]>>;
     applyGenerationTaskResult: (nodeId: string, task: GenerationTask) => Promise<void>;
     signal: AbortSignal;
     isCurrentProject?: () => boolean;
-    consumeContinuation?: typeof consumeMtdadaGenerationContinuation;
 }) {
     const isCurrentProject = () => !input.signal.aborted && (input.isCurrentProject?.() ?? true);
     if (!isCurrentProject()) return;
-    const consumeContinuation = input.consumeContinuation ?? consumeMtdadaGenerationContinuation;
-    const recoveryBaseNodes = useMtdadaStore.getState().projects.find((project) => project.id === input.projectId)?.nodes ?? input.nodesRef.current;
     try {
         if (input.completed.projectId && input.completed.projectId !== input.projectId) throw new Error(translate("mtdadaPage.taskRecovery.notThisMtdada"));
         if (!isCurrentProject()) return;
         if (input.completed.status === "failed" || input.completed.status === "cancelled") {
             const details = input.completed.error || (input.completed.status === "cancelled" ? translate("mtdadaPage.taskStatus.canceled") : translate("mtdadaPage.taskStatus.failed"));
-            if (!input.continuationOnly && input.node.metadata?.videoDraftStage === "final_generating") {
+            if (input.node.metadata?.videoDraftStage === "final_generating") {
                 input.setNodes((current) =>
                     current.map((node) =>
                         node.id === input.node.id && node.metadata?.taskId === input.completed.id && node.metadata.videoDraftStage === "final_generating"
@@ -124,7 +117,6 @@ export async function recoverMtdadaGenerationTaskNode(input: {
             }
             throw new Error(details);
         }
-        if (!input.continuationOnly) {
             if (input.node.type === MtdadaNodeType.Script && input.completed.type === "mtdada_text" && input.completed.operation === "storyboard") {
                 const result = storyboardRowsFromTask(input.completed);
                 const recoveredNodes = input.nodesRef.current.map((item) =>
@@ -152,38 +144,6 @@ export async function recoverMtdadaGenerationTaskNode(input: {
                 if (!isCurrentProject()) return;
                 await input.applyGenerationTaskResult(input.node.id, input.completed);
             }
-        }
-        if (!isCurrentProject()) return;
-        const continuation = input.nodesRef.current.find((item) => item.id === input.node.id)?.metadata?.agentGenerationContinuation ?? input.node.metadata?.agentGenerationContinuation;
-        if (continuation?.status === "pending" && continuation.taskId === input.completed.id) {
-            await consumeContinuation(
-                input.completed,
-                continuation,
-                (nextContinuation) => {
-                    if (!isCurrentProject()) return;
-                    input.setNodes((current) =>
-                        current.map((item) =>
-                            item.id === input.node.id
-                                ? {
-                                      ...item,
-                                      metadata: {
-                                          ...item.metadata,
-                                          agentGenerationContinuation: nextContinuation,
-                                          ...(nextContinuation.effectKey
-                                              ? {
-                                                    generationEffectKeys: Array.from(new Set([...(item.metadata?.generationEffectKeys || []), nextContinuation.effectKey])),
-                                                }
-                                              : {}),
-                                      },
-                                  }
-                                : item,
-                        ),
-                    );
-                },
-                { projectId: input.projectId, nodeId: input.node.id, previousNodes: recoveryBaseNodes, nodesRef: input.nodesRef, setNodes: input.setNodes },
-                input.signal,
-            );
-        }
     } catch (error) {
         if (!isCurrentProject() || (error instanceof Error && error.name === "AbortError")) return;
         if (isMtdadaGenerationDurableAckError(error)) return;
@@ -195,15 +155,10 @@ export async function recoverMtdadaGenerationTaskNode(input: {
                           ...item,
                           metadata: {
                               ...item.metadata,
-                              status: input.continuationOnly ? item.metadata?.status : NODE_STATUS_ERROR,
-                              ...(input.continuationOnly ? {} : failure),
+                              status: NODE_STATUS_ERROR,
+                              ...failure,
                               ...(item.metadata?.layerExtraction && item.metadata.taskId === input.completed.id && input.completed.status === "succeeded"
                                   ? { layerExtraction: { ...item.metadata.layerExtraction, rejectedTaskId: input.completed.id } }
-                                  : {}),
-                              ...(item.metadata?.agentGenerationContinuation?.status === "pending"
-                                  ? {
-                                        agentGenerationContinuation: { ...item.metadata.agentGenerationContinuation, status: "failed" as const },
-                                    }
                                   : {}),
                           },
                       }
@@ -213,9 +168,8 @@ export async function recoverMtdadaGenerationTaskNode(input: {
     }
 }
 
-export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded, nodes, nodesRef, setNodes }: UseMtdadaGenerationOptions) {
+export function useMtdadaGeneration({ projectId, projectLoaded, nodes, nodesRef, setNodes }: UseMtdadaGenerationOptions) {
     const { message } = App.useApp();
-    const queryClient = useQueryClient();
     const generationRequestsRef = useRef(new Map<string, MtdadaGenerationRequest>());
     const recoveringTaskIdsRef = useRef(new Set<string>());
     const autoSavedTaskIdsRef = useRef(new Set<string>());
@@ -297,36 +251,22 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
 
     const saveGeneratedAsset = useCallback(
         async (node: MtdadaNodeData, taskId: string, signal?: AbortSignal) => {
-            const result = await retryMtdadaAssetSyncAfterRateLimit(() => ensureMtdadaNodeAsset({ mtdadaId: projectId, domainProjectId, node, source: "mtdada-generation", taskId, signal }), { signal });
+            const result = await retryMtdadaAssetSyncAfterRateLimit(() => ensureMtdadaNodeAsset({ mtdadaId: projectId, node, source: "mtdada-generation", taskId, signal }), { signal });
             if (signal?.aborted) return;
             setNodes((current) =>
                 current.map((item) =>
                     item.id === node.id && item.metadata?.taskId === taskId && (!node.metadata?.imageLayerGroup || item.metadata.storageKey === node.metadata.storageKey) ? { ...item, metadata: { ...item.metadata, assetId: result.assetId } } : item,
                 ),
             );
-            if (domainProjectId) await queryClient.invalidateQueries({ queryKey: ["project", domainProjectId] });
             if (result.syncPending) {
                 message.info({
                     key: `mtdada-asset-sync:${projectId}`,
-                    content: domainProjectId ? translate("mtdadaPage.taskRecovery.savedLocalProjectSync") : translate("mtdadaPage.taskRecovery.savedLocalAssetSync"),
+                    content: translate("mtdadaPage.taskRecovery.savedLocalAssetSync"),
                     duration: 4,
                 });
             }
         },
-        [domainProjectId, message, projectId, queryClient, setNodes],
-    );
-
-    useEffect(
-        () =>
-            subscribeMtdadaProjectAssetLinkFailures((failure) => {
-                if (!domainProjectId || failure.domainProjectId !== domainProjectId) return;
-                message.warning({
-                    key: `mtdada-asset-sync:${projectId}`,
-                    content: translate("mtdadaPage.taskRecovery.projectSyncFailed", { error: failure.message }),
-                    duration: 6,
-                });
-            }),
-        [domainProjectId, message, projectId],
+        [message, projectId, setNodes],
     );
 
     const applyGenerationTaskResult = useCallback(
@@ -446,18 +386,16 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
             if (!isCurrentProject()) return;
             const recoveryNodes = nodesRef.current.filter((node) => {
                 if (node.metadata?.experimentalLayerPlan) return false;
-                const pendingAgentContinuation = node.metadata?.agentGenerationContinuation?.status === "pending";
                 const aggregateBatchRoot = node.metadata?.isBatchRoot && node.metadata.batchChildIds?.length;
-                if (aggregateBatchRoot && !pendingAgentContinuation) return false;
+                if (aggregateBatchRoot) return false;
                 return (
                     shouldRecoverMtdadaImageOutputs(node) ||
-                    pendingAgentContinuation ||
                     node.metadata?.status === NODE_STATUS_LOADING ||
                     node.metadata?.errorDetails === "页面刷新后生成已中断，请重新生成。" ||
                     Boolean(node.metadata?.taskId && node.metadata.status !== NODE_STATUS_SUCCESS)
                 );
             });
-            const needsDiscovery = recoveryNodes.some((node) => !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId);
+            const needsDiscovery = recoveryNodes.some((node) => !node.metadata?.taskId);
             let projectTasks: GenerationTask[] = [];
             let discoverySucceeded = false;
             if (needsDiscovery) {
@@ -472,7 +410,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
                 if (
                     discoverySucceeded &&
                     isCurrentProject() &&
-                    recoveryNodes.some((node) => !isInterruptedMtdadaPreparation(node) && !node.metadata?.taskId && !node.metadata?.agentGenerationContinuation?.taskId && !projectTasks.some((task) => generationTaskNodeId(task) === node.id))
+                    recoveryNodes.some((node) => !isInterruptedMtdadaPreparation(node) && !node.metadata?.taskId && !projectTasks.some((task) => generationTaskNodeId(task) === node.id))
                 ) {
                     message.warning({ key: `mtdada-task-recovery:${startedProjectId}`, content: translate("mtdadaPage.taskRecovery.someNotFound"), duration: 6 });
                 }
@@ -481,7 +419,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
             await Promise.all(
                 recoveryNodes.map(async (node) => {
                     const discoveredTask = projectTasks.find((task) => generationTaskNodeId(task) === node.id);
-                    const taskId = node.metadata?.taskId || node.metadata?.agentGenerationContinuation?.taskId || discoveredTask?.id;
+                    const taskId = node.metadata?.taskId || discoveredTask?.id;
                     if (!taskId) {
                         if (!isCurrentProject()) return;
                         setNodes((current) =>
@@ -497,18 +435,16 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
                     }
                     if (recoveringTaskIdsRef.current.has(taskId)) return;
                     recoveringTaskIdsRef.current.add(taskId);
-                    const continuationOnly = !node.metadata?.taskId && node.metadata?.agentGenerationContinuation?.taskId === taskId && !discoveredTask;
                     try {
                         const completed = await observeSubscribedGenerationTask(taskId, signal, (task) => {
                             const live = nodesRef.current.find((item) => item.id === node.id);
-                            if (isCurrentProject() && !continuationOnly && live && (!live.metadata?.taskId || live.metadata.taskId === taskId)) bindGenerationTask(node.id, task);
+                            if (isCurrentProject() && live && (!live.metadata?.taskId || live.metadata.taskId === taskId)) bindGenerationTask(node.id, task);
                         });
                         if (!isCurrentProject()) return;
                         await recoverMtdadaGenerationTaskNode({
                             projectId: startedProjectId,
                             node,
                             completed,
-                            continuationOnly,
                             nodesRef,
                             setNodes,
                             applyGenerationTaskResult,
@@ -526,12 +462,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
                                                 ...item,
                                                 metadata: {
                                                     ...item.metadata,
-                                                    ...(continuationOnly ? {} : markMtdadaTaskRecoveryUnconfirmed(item, item.metadata?.taskId, failure.errorDetails || translate("mtdadaPage.taskRecovery.recoveryUnavailable")).metadata),
-                                                    ...(item.metadata?.agentGenerationContinuation?.status === "pending"
-                                                        ? {
-                                                              agentGenerationContinuation: { ...item.metadata.agentGenerationContinuation, status: "failed" as const },
-                                                          }
-                                                        : {}),
+                                                    ...markMtdadaTaskRecoveryUnconfirmed(item, item.metadata?.taskId, failure.errorDetails || translate("mtdadaPage.taskRecovery.recoveryUnavailable")).metadata,
                                                 },
                                             }
                                           : item,
@@ -556,7 +487,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
     );
 
     /**
-     * 重新获取节点已绑定任务的结果：只查询并接回原任务，不重新提交、不重复扣费。
+     * 重新获取节点已绑定任务的结果：只查询并接回原任务，不重新提交。
      * 用于页面轮询中断（任务其实仍在后台跑）或结果回写失败；任务未结束时继续观察到终态。
      */
     const resyncGenerationTaskNode = useCallback(
@@ -634,7 +565,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
         nodes.forEach((node) => {
             const taskId = node.metadata?.taskId;
             if (!taskId || !node.metadata?.content || node.metadata.status !== NODE_STATUS_SUCCESS || (node.type !== MtdadaNodeType.Image && node.type !== MtdadaNodeType.Video && node.type !== MtdadaNodeType.Audio)) return;
-            const saveKey = `${taskId}:${node.id}:${domainProjectId || "personal"}${node.metadata.imageLayerGroup ? `:${node.metadata.storageKey}` : ""}`;
+            const saveKey = `${taskId}:${node.id}${node.metadata.imageLayerGroup ? `:${node.metadata.storageKey}` : ""}`;
             if (autoSavedTaskIdsRef.current.has(saveKey)) return;
             autoSavedTaskIdsRef.current.add(saveKey);
             void runGenerationConsumer(consumerControllerRef.current.signal, async (signal) => {
@@ -644,7 +575,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
                 if (error instanceof Error && error.name === "AbortError") return;
                 const detail = error instanceof Error ? error.message : translate("mtdadaPage.common.unknownError");
                 const content = hasRemoteUserDataSyncSession()
-                    ? translate(domainProjectId ? "mtdadaPage.taskRecovery.keptProjectSyncFailed" : "mtdadaPage.taskRecovery.keptAssetSyncFailed", { error: detail })
+                    ? translate("mtdadaPage.taskRecovery.keptAssetSyncFailed", { error: detail })
                     : translate("mtdadaPage.taskRecovery.keptLocalSignIn");
                 message.warning({
                     key: `mtdada-asset-sync:${projectId}`,
@@ -653,7 +584,7 @@ export function useMtdadaGeneration({ projectId, domainProjectId, projectLoaded,
                 });
             });
         });
-    }, [domainProjectId, message, nodes, projectId, projectLoaded, saveGeneratedAsset]);
+    }, [message, nodes, projectId, projectLoaded, saveGeneratedAsset]);
 
     return {
         applyGenerationTaskResult,

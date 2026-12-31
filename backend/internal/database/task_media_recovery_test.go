@@ -1,6 +1,7 @@
 package database
 
 import (
+	"gorm.io/gorm"
 	"mtdada/backend/internal/model"
 	"testing"
 )
@@ -18,8 +19,18 @@ func TestTaskMediaRecoveryMigrationPreservesHistoricalTasks(t *testing.T) {
 	if err := db.Exec(`INSERT INTO tasks VALUES ('old-task', 'failed', 'download failed')`).Error; err != nil {
 		t.Fatal(err)
 	}
+	var apply func(*gorm.DB) error
+	for _, step := range schemaMigrations {
+		if step.version == 34 {
+			apply = step.apply
+			break
+		}
+	}
+	if apply == nil {
+		t.Fatal("missing task recovery migration")
+	}
 	for i := 0; i < 2; i++ {
-		if err := schemaMigrations[33].apply(db); err != nil {
+		if err := apply(db); err != nil {
 			t.Fatal(err)
 		}
 	}

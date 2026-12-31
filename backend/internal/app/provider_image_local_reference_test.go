@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/base64"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"mtdada/backend/internal/model"
@@ -10,7 +12,7 @@ import (
 )
 
 func TestOpenAIImageLocalReferencesWithoutPublicURL(t *testing.T) {
-	service, _, imageBytes := cloudAgentVisionFixture(t)
+	service, imageBytes := localReferenceFixture(t)
 	t.Setenv("MTDADA_PUBLIC_BASE_URL", "")
 	input := mtdadaGenerationInput{
 		Mode: "image", Prompt: "Keep the character consistent with @图片1",
@@ -44,4 +46,22 @@ func TestOpenAIImageLocalReferencesWithoutPublicURL(t *testing.T) {
 	if err := service.hydrateGenerationMedia("other-user", &foreign, policy); err == nil {
 		t.Fatal("another user's reference resource was accepted")
 	}
+}
+
+func localReferenceFixture(t *testing.T) (*Service, []byte) {
+	t.Helper()
+	svc, db := newMediaRecoveryTestService(t)
+	data := mediaTestPNG(t)
+	resource := model.Resource{ID: "ref-one", UserID: "user", Kind: "image", Status: model.ResourceStatusReady, Provider: "local", ObjectKey: "ref-one.png", MimeType: "image/png", Size: int64(len(data))}
+	if err := db.Create(&resource).Error; err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(svc.dataDir, "resources")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, resource.ObjectKey), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return svc, data
 }

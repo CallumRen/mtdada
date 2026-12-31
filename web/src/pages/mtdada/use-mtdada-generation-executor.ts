@@ -19,14 +19,11 @@ import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
 import { modelCompatibilityError, modelGroupReferenceLimits, modelPromptLengthError, modelRequestOptions, type ModelRequirements } from "@/lib/model-selection";
 import { navigateToSettings } from "@/lib/settings-navigation";
 import { resetGenerationTaskMetadata } from "@/lib/mtdada/mtdada-task-state";
-import type { Skill } from "@/services/api/skills";
-import { skillRuntime } from "@/services/skill-runtime";
 import { loadPromptMentionedAssets } from "@/services/user-data-sync";
 import type { GenerationTask } from "@/services/api/task-center";
 import { useConfigStore, useEffectiveConfig } from "@/stores/use-config-store";
 import type { Asset } from "@/stores/use-asset-store";
 import { MtdadaNodeType, type MtdadaBatchInputSnapshot, type MtdadaConnection, type MtdadaNodeData, type MtdadaNodeMetadata } from "@/types/mtdada";
-import { workspaceTeamId } from "@/lib/workspace-routes";
 
 import { executeImageGeneration } from "./mtdada-image-generation-executor";
 import { executeAudioGeneration, executeVideoDraftUpgrade, executeVideoGeneration } from "./mtdada-media-generation-executors";
@@ -34,8 +31,6 @@ import { executeTextGeneration } from "./mtdada-text-generation-executor";
 
 type UseMtdadaGenerationExecutorOptions = {
     projectId: string;
-    domainProjectId?: string;
-    addedSkills: Skill[];
     assets: Asset[];
     nodesRef: { current: MtdadaNodeData[] };
     connectionsRef: { current: MtdadaConnection[] };
@@ -68,8 +63,6 @@ export type MtdadaNodeGenerationOptions = {
 
 export function useMtdadaGenerationExecutor({
     projectId,
-    domainProjectId,
-    addedSkills,
     assets,
     nodesRef,
     connectionsRef,
@@ -110,10 +103,6 @@ export function useMtdadaGenerationExecutor({
                 submissionLocksRef.current,
                 nodeId,
                 async () => {
-                    if (workspaceTeamId && mode !== "text") {
-                        message.info("团队空间当前仅支持文本生成，图片和视频模型暂不可用");
-                        return;
-                    }
                     const sourceNode = nodesRef.current.find((node) => node.id === nodeId);
                     if (isMtdadaNodeGenerating(sourceNode)) {
                         message.info(translate("mtdadaPage.generation.stillRunning"));
@@ -191,9 +180,8 @@ export function useMtdadaGenerationExecutor({
                     let rawGenerationContext: Awaited<ReturnType<typeof hydrateNodeGenerationContext>>;
                     // AutoDL/其他声明式视频协议需要结构化参考素材；只有普通
                     // 模型视频接口才把提示词视为纯文本输入。
-                    const usesWorkflowProvider = Boolean(mode !== "text" && generationConfig.taskWorkflowProvider && generationConfig.taskWorkflowProvider !== "model");
                     // 普通视频协议只保留输入框文本（显式 @文本 引用仍会展开为真实内容）；声明式工作流还要保留连接媒体。
-                    const promptOnly = mode === "video" && !usesWorkflowProvider;
+                    const promptOnly = mode === "video";
                     try {
                         const contextPrompt = editingTextNode ? buildTextRewritePrompt(sourceTextContent, prompt) : generationPrompt;
                         // 批量快照已在入队时解析过引用；其余路径先补齐提示词引用的素材，再用最新列表解析。
@@ -201,13 +189,13 @@ export function useMtdadaGenerationExecutor({
                         const baseContext = resolveMtdadaBatchInputContext(options?.inputSnapshot, () => buildNodeGenerationContext(nodeId, nodesRef.current, connectionsRef.current, contextPrompt, contextAssets, promptOnly));
                         const requirements = generationModelRequirements(mode, baseContext, sourceNode, generationConfig, true);
                         generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode, requirements, false, referenceImageSize);
-                        const compatibilityError = usesWorkflowProvider ? "" : modelCompatibilityError(generationConfig, generationConfig.model, requirements);
+                        const compatibilityError = modelCompatibilityError(generationConfig, generationConfig.model, requirements);
                         if (compatibilityError) throw new Error(translate("mtdadaPage.generation.modelIncompatible", { error: compatibilityError }));
-                        const referenceLimits = usesWorkflowProvider ? undefined : modelGroupReferenceLimits(effectiveConfig, generationConfig.model, mode, requirements);
-                        rawGenerationContext = await hydrateNodeGenerationContext(baseContext, projectId, domainProjectId, mode, mode === "video" && Boolean(referenceLimits?.maxAudios), !promptOnly, referenceLimits, false);
+                        const referenceLimits = modelGroupReferenceLimits(effectiveConfig, generationConfig.model, mode, requirements);
+                        rawGenerationContext = await hydrateNodeGenerationContext(baseContext, projectId, mode, mode === "video" && Boolean(referenceLimits?.maxAudios), !promptOnly, referenceLimits, false);
                         const hydratedRequirements = generationModelRequirements(mode, rawGenerationContext, sourceNode, generationConfig);
                         generationConfig = buildGenerationConfig(effectiveConfig, sourceNode, mode, hydratedRequirements, false, referenceImageSize);
-                        const hydratedCompatibilityError = usesWorkflowProvider ? "" : modelCompatibilityError(generationConfig, generationConfig.model, hydratedRequirements);
+                        const hydratedCompatibilityError = modelCompatibilityError(generationConfig, generationConfig.model, hydratedRequirements);
                         if (hydratedCompatibilityError) throw new Error(translate("mtdadaPage.generation.modelIncompatible", { error: hydratedCompatibilityError }));
                     } catch (error) {
                         const errorDetails = generationErrorMessage(error);
@@ -218,17 +206,7 @@ export function useMtdadaGenerationExecutor({
                         return;
                     }
 
-                    let skillExecution: Awaited<ReturnType<typeof skillRuntime.prepare<"mtdada">>>;
-                    try {
-                        skillExecution = await skillRuntime.prepare({ profile: "mtdada", prompt: rawGenerationContext.prompt, skills: addedSkills });
-                    } catch (error) {
-                        message.error(error instanceof Error ? error.message : translate("mtdadaPage.generation.skillContextFailed"));
-                        resetUnsubmittedNode(NODE_STATUS_ERROR, generationFailureMetadata(error, prompt));
-                        finishGenerationRequest(nodeId, preparationController);
-                        setRunningNodeId(null);
-                        return;
-                    }
-                    let effectivePrompt = skillExecution.prompt.trim();
+                    let effectivePrompt = rawGenerationContext.prompt.trim();
                     let styleMetadata = {};
                     if (mode === "image") {
                         try {
@@ -256,7 +234,6 @@ export function useMtdadaGenerationExecutor({
                     }
                     const generationContext = { ...rawGenerationContext, prompt: effectivePrompt };
                     // 图生视频模型（references.minImages > 0）没有连线参考图时提前拦截：
-                    // 否则任务进入队列后才被上游拒绝，积分冻结再退回，用户只看到笼统报错。
                     if (mode === "video") {
                         const minReferenceImages = modelCapabilityConfigFor(generationConfig, generationConfig.model).video?.references.minImages ?? 0;
                         const referenceImageCount = generationContext.referenceImages?.length ?? 0;
@@ -299,15 +276,6 @@ export function useMtdadaGenerationExecutor({
                         prompt: effectivePrompt,
                         model: generationConfig.model,
                         options: { ...modelRequestOptions(generationConfig, mode), ...(generationConfig.videoDraftMode ? { draft: true } : {}) },
-                        workflow:
-                            generationConfig.taskWorkflowProvider && generationConfig.taskWorkflowProvider !== "model"
-                                ? {
-                                      provider: generationConfig.taskWorkflowProvider,
-                                      workflowId: generationConfig.runningHub.workflowId,
-                                      workflowKind: generationConfig.runningHub.selectedKind,
-                                      parameters: sourceNode?.metadata?.workflowParameters,
-                                  }
-                                : undefined,
                         operation: mode === "video" ? mtdadaVideoOperation(sourceNode, { ...generationContext, characterCount: generationContext.characterReferences.length }) : undefined,
                         videoStartFrameNodeId: mode === "video" ? sourceNode?.metadata?.videoStartFrameNodeId : undefined,
                         videoEndFrameNodeId: mode === "video" ? sourceNode?.metadata?.videoEndFrameNodeId : undefined,
@@ -402,7 +370,6 @@ export function useMtdadaGenerationExecutor({
                         controller,
                         editingTextNode,
                         styleMetadata,
-                        skillMetadata: skillExecution.metadata,
                         taskContext: options?.context,
                         retryContext: options?.retryContext,
                         setNodes,
@@ -471,11 +438,9 @@ export function useMtdadaGenerationExecutor({
                 () => message.info({ key: `mtdada-generation-submission-${nodeId}`, content: translate("mtdadaPage.generation.submissionInProgress") }),
             ),
         [
-            addedSkills,
             applyGenerationTaskResult,
             bindGenerationTask,
             confirmDuplicateSubmission,
-            domainProjectId,
             effectiveConfig,
             finishGenerationRequest,
             isAiConfigReady,
@@ -507,6 +472,6 @@ function generationModelRequirements(
         input: summary,
         videoOperation: mode === "video" ? mtdadaVideoOperation(sourceNode, summary) : undefined,
         videoSeconds: config.videoSeconds,
-        options: config.taskWorkflowProvider === "model" ? modelRequestOptions(config, mode) : undefined,
+        options: modelRequestOptions(config, mode),
     };
 }

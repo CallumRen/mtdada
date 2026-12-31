@@ -30,7 +30,7 @@ func currentContentKey(c *gin.Context, svc *service.Service) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return svc.WorkspaceContentKey(actor.ID, c.Param("teamId"))
+	return actor.ID, nil
 }
 
 func registerWorkspaceAssetBatchRoutes(r *gin.RouterGroup, svc *service.Service) {
@@ -65,7 +65,7 @@ func registerWorkspaceAssetBatchRoutes(r *gin.RouterGroup, svc *service.Service)
 			fail(c, http.StatusBadRequest, err)
 			return
 		}
-		if err := svc.DeleteWorkspaceAssets(actor.ID, c.Param("teamId"), ids); err != nil {
+		if err := svc.PurgeUserAssets(actor.ID, ids); err != nil {
 			failService(c, err)
 			return
 		}
@@ -366,9 +366,6 @@ func registerWorkspaceResourceFiles(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		cache := "private, no-cache"
-		if c.Param("teamId") != "" {
-			cache = "private, no-store"
-		}
 		serveResourceDelivery(c, delivery, cache, "")
 	}
 	r.GET("/resources/:id/file", fileHandler)
@@ -539,7 +536,7 @@ func registerWorkspaceContentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, service.BadAuthRequest("素材 ID 与请求路径不一致"))
 			return
 		}
-		asset, err := svc.UpsertWorkspaceAsset(actor.ID, c.Param("teamId"), req.Asset)
+		asset, err := svc.UpsertUserAsset(actor.ID, req.Asset)
 		if err != nil {
 			failService(c, err)
 			return
@@ -552,7 +549,7 @@ func registerWorkspaceContentRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		if err := svc.DeleteWorkspaceAssets(actor.ID, c.Param("teamId"), []string{c.Param("id")}); err != nil {
+		if err := svc.PurgeUserAssets(actor.ID, []string{c.Param("id")}); err != nil {
 			failService(c, err)
 			return
 		}

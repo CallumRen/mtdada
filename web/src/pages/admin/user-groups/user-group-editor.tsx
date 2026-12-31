@@ -110,7 +110,7 @@ export function UserGroupEditor({ open, group, onClose, onSaved }: { open: boole
                         <Input disabled={!creating} placeholder="vip" />
                     </Form.Item>
                     <Form.Item name="name" label="分组名称" rules={[{ required: true, whitespace: true, message: "请填写分组名称" }]}>
-                        <Input maxLength={80} placeholder="VIP 会员" />
+                        <Input maxLength={80} placeholder="设计组" />
                     </Form.Item>
                 </div>
                 <Form.Item name="description" label="说明">
@@ -130,7 +130,7 @@ export function UserGroupEditor({ open, group, onClose, onSaved }: { open: boole
 
                 <div className="mb-2 mt-2 text-sm font-medium">计费倍率与货币兑换</div>
                 <Callout tone="info" className="mb-4">
-                    实际扣费 = 模型售价 ×（USD/CNY 计价时乘以兑换比例）× 全局积分倍率 × 分组倍率 × 模型倍率。倍率 1 表示不打折，0.8 表示 8 折。
+                    预计报价 = 模型售价 ×（USD/CNY 计价时乘以兑换比例）× 全局积分倍率 × 分组倍率 × 模型倍率。倍率 1 表示不打折，0.8 表示 8 折。
                 </Callout>
                 <div className="grid gap-x-4 sm:grid-cols-3">
                     <Form.Item name="ratio" label="分组倍率" rules={[{ required: true, type: "number", min: 0.0001, max: 100, message: "0.0001 至 100" }]}>

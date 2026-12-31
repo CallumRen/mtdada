@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,39 +29,15 @@ func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {
 	for _, plugin := range plugins {
 		pluginsByID[plugin.Manifest.ID] = plugin
 	}
-	if manifest := pluginsByID["kling-v4-official"].Manifest; manifest.APIVersion != "mtdada.plugin/v2" || manifest.Version != "1.2.1" {
+	if manifest := pluginsByID["kling-v4-official"].Manifest; manifest.APIVersion != "mtdada.plugin/v2" || manifest.Version == "" {
 		t.Fatalf("Kling manifest schema=%q release=%q", manifest.APIVersion, manifest.Version)
 	}
 	packages, err := filepath.Glob(filepath.Join("..", "..", "..", "plugin-packages", "*.mtdada-plugin"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	bundledCount := len(bundledWorkflowPluginManifests())
-	packageIDs := make(map[string]bool, len(packages))
-	for _, packagePath := range packages {
-		data, err := os.ReadFile(packagePath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pkg, err := protocol.ParsePluginPackage(data)
-		if err != nil {
-			t.Fatal(err)
-		}
-		packageIDs[pkg.Manifest.Metadata.ID] = true
-	}
-	// This distribution includes workflows and SMS but no payment executables.
-	for _, manifest := range bundledPaymentPluginManifests() {
-		if _, present := pluginsByID[manifest.Metadata.ID]; present {
-			t.Errorf("unexpected payment provider in the internal edition: %s", manifest.Metadata.ID)
-		}
-	}
-	for _, manifest := range bundledSMSPluginManifests() {
-		if !packageIDs[manifest.Metadata.ID] {
-			bundledCount++
-		}
-	}
-	if len(plugins) != len(packages)+bundledCount {
-		t.Fatalf("plugin views = %d, official packages plus bundled plugins = %d", len(plugins), len(packages)+bundledCount)
+	if len(plugins) != len(packages) {
+		t.Fatalf("plugin views = %d, official packages = %d", len(plugins), len(packages))
 	}
 	for _, packagePath := range packages {
 		data, err := os.ReadFile(packagePath)
@@ -79,9 +54,6 @@ func TestPluginViewIncludesDocumentationForEveryOfficialProtocol(t *testing.T) {
 			continue
 		}
 		expectedSource := PluginOriginOfficial
-		if isSystemPaymentPluginID(plugin.Manifest.ID) {
-			expectedSource = PluginOriginSystem
-		}
 		if plugin.Source != expectedSource {
 			t.Errorf("plugin %q source = %q, want %s", plugin.Manifest.ID, plugin.Source, expectedSource)
 		}
@@ -147,67 +119,6 @@ func TestPluginRuntimeRefreshesExistingOfficialPackageDocumentation(t *testing.T
 	t.Fatal("refreshed OpenAI Images plugin is missing")
 }
 
-func TestSeedanceUpgradeRetainsInstalledRelease(t *testing.T) {
-	const id = "seedance-videos-compatible"
-	const deployedDigest = "08424dda3a7f972d4c882836d62a6e44223b96554b724017522762a0d01efd4a"
-	for _, test := range []struct{ fixture, digest, status string }{
-		{"seedance-2.0.1", "74dfbbd1469b03036014509f5ea57df25a3bf9d0ce933c71cfacd2daa8ba53ef", "disabled"},
-		{"seedance-2.0.1-v1.8.7.2", "b53040adf364fc6e4b1b3f03b73bacbc9bdc698ed257ae2d1e20092bd4117dc3", "enabled"},
-	} {
-		t.Run(test.fixture, func(t *testing.T) {
-			dataDir := t.TempDir()
-			t.Setenv("MTDADA_OFFICIAL_PLUGIN_DIR", filepath.Join("testdata", test.fixture))
-			previous, err := newPluginRuntime(dataDir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := previous.setEnabled(id, test.status == "enabled"); err != nil {
-				t.Fatal(err)
-			}
-			t.Setenv("MTDADA_OFFICIAL_PLUGIN_DIR", filepath.Join("..", "..", "..", "plugin-packages"))
-			for range 2 {
-				current, err := newPluginRuntime(dataDir)
-				if err != nil {
-					t.Fatal(err)
-				}
-				installed := current.plugins[id]
-				if installed.Status != test.status || installed.Metadata.Version != "2.0.2" || installed.SHA256 != deployedDigest {
-					t.Fatalf("installed %s@%s (%s), status %q", id, installed.Metadata.Version, installed.SHA256, installed.Status)
-				}
-				if _, err := current.verifiedRequestManifest(id, requestPackageVersion{Version: "2.0.1", SHA256: test.digest}, test.status == "enabled"); err != nil {
-					t.Fatalf("resolve original release: %v", err)
-				}
-			}
-		})
-	}
-}
-
-func TestBundledWorkflowPluginsControlAvailability(t *testing.T) {
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	svc := &Service{pluginRuntime: center}
-	if err := svc.RequireWorkflowPluginForInterface("runninghub-workflow-image"); err == nil {
-		t.Fatal("bundled RunningHub plugin was enabled by default")
-	}
-	if _, err := center.setEnabled(WorkflowPluginRunningHub, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.RequireWorkflowPluginForInterface("runninghub-workflow-image"); err != nil {
-		t.Fatalf("enabled RunningHub plugin rejected: %v", err)
-	}
-	if _, err := center.setEnabled(WorkflowPluginRunningHub, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := svc.RequireWorkflowPluginForInterface("runninghub-workflow-video"); err == nil {
-		t.Fatal("disabled RunningHub plugin remained available")
-	}
-	if got := svc.WorkflowPluginStatuses()[WorkflowPluginRunningHub]; got != "disabled" {
-		t.Fatalf("RunningHub status = %q, want disabled", got)
-	}
-}
-
 func TestBundledProviderCatalogExposesUpstreamOperation(t *testing.T) {
 	center, err := newPluginRuntime(t.TempDir())
 	if err != nil {
@@ -215,49 +126,15 @@ func TestBundledProviderCatalogExposesUpstreamOperation(t *testing.T) {
 	}
 	catalog := (&Service{pluginRuntime: center}).PluginProviderCatalog(string(protocol.SurfaceAdminSystemChannel), string(protocol.CapabilityVideo), false)
 	for _, item := range catalog {
-		if item.ID != "xai-video" {
+		if item.ID != "newapi" {
 			continue
 		}
-		if item.Create != "POST /v1/videos/generations" || strings.Contains(item.Create, "__host__") {
-			t.Fatalf("xAI catalog create operation = %q", item.Create)
+		if item.Create != "POST /v1/videos" || strings.Contains(item.Create, "__host__") {
+			t.Fatalf("OpenAI catalog create operation = %q", item.Create)
 		}
 		return
 	}
-	t.Fatal("xAI bundled provider missing from administrator catalog")
-}
-
-func TestMidjourneyProviderCatalogExposesDeclaredParameters(t *testing.T) {
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	catalog := (&Service{pluginRuntime: center}).PluginProviderCatalog(string(protocol.SurfaceAdminSystemChannel), string(protocol.CapabilityImage), false)
-	want := map[string]string{
-		"cangyuan-midjourney-v82": "providerOptions",
-		"kacang-midjourney":       "providerOptions",
-	}
-	for providerID, parameterName := range want {
-		var item *PluginProviderCatalogItem
-		for index := range catalog {
-			if catalog[index].ID == providerID {
-				item = &catalog[index]
-				break
-			}
-		}
-		if item == nil {
-			t.Fatalf("provider %q missing from administrator catalog", providerID)
-		}
-		found := false
-		for _, parameter := range item.Parameters {
-			if parameter.Name == parameterName && parameter.Mapping != "" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("provider %q parameters = %#v", providerID, item.Parameters)
-		}
-	}
+	t.Fatal("OpenAI bundled provider missing from administrator catalog")
 }
 
 func TestPluginRuntimeIsTheProtocolSourceOfTruth(t *testing.T) {
@@ -268,46 +145,6 @@ func TestPluginRuntimeIsTheProtocolSourceOfTruth(t *testing.T) {
 	}
 	if got := center.registrySnapshot().List("", "", false); len(got) == 0 {
 		t.Fatal("bundled providers were not reconciled into the unified plugin registry")
-	}
-	if _, err := center.install([]byte(`{"apiVersion":"mtdada.plugin/v1"}`), "legacy.json"); err == nil {
-		t.Fatal("bare JSON manifest was accepted by the upload runtime")
-	}
-	manifest := []byte(`{"apiVersion":"mtdada.plugin/v1","id":"uploaded-runtime","version":"1.0.0","name":"Uploaded Runtime","author":"Test","documentation":"# Uploaded Runtime","contributes":{"providers":[{"id":"uploaded-runtime","label":"Uploaded Runtime","capabilities":["video"],"scopes":["mtdada"],"create":{"method":"POST","path":"/tasks","fields":{"prompt":"request.prompt"}},"response":{"statusPaths":["status"]}}]}}`)
-	archive := testPluginPackage(t, manifest)
-	plugin, err := center.install(archive, "uploaded-runtime.mtdada-plugin")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plugin.Status != "enabled" || !center.registrySnapshot().IsCapability("uploaded-runtime", protocol.CapabilityVideo) {
-		t.Fatalf("installed plugin was not activated: %#v", plugin)
-	}
-	repeated, err := center.install(archive, "same-package.mtdada-plugin")
-	if err != nil || repeated.SHA256 != plugin.SHA256 || !repeated.UpdatedAt.Equal(plugin.UpdatedAt) {
-		t.Fatalf("reinstall changed release: %#v err=%v", repeated, err)
-	}
-	changed := testPluginPackage(t, bytes.ReplaceAll(manifest, []byte("/tasks"), []byte("/other")))
-	if _, err := center.install(changed, "changed-package.mtdada-plugin"); err == nil || !strings.Contains(err.Error(), "摘要不同") {
-		t.Fatalf("same version replacement: %v", err)
-	}
-	updatedManifest := []byte(`{"apiVersion":"mtdada.plugin/v1","id":"uploaded-runtime","version":"2.0.0","name":"Uploaded Runtime v2","author":"Test","documentation":"# Uploaded Runtime v2","contributes":{"providers":[{"id":"uploaded-runtime","label":"Uploaded Runtime v2","capabilities":["video"],"scopes":["mtdada"],"create":{"method":"POST","path":"/tasks","fields":{"prompt":"request.prompt"}},"response":{"statusPaths":["status"]}}]}}`)
-	updated, err := center.install(testPluginPackage(t, updatedManifest), "uploaded-runtime-v2.mtdada-plugin")
-	if err != nil || updated.Manifest.Version != "2.0.0" || updated.Manifest.Name != "Uploaded Runtime v2" {
-		t.Fatalf("plugin update = %#v, err = %v", updated, err)
-	}
-	if _, err := center.setEnabled("uploaded-runtime", false); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := center.registrySnapshot().Resolve("uploaded-runtime"); !ok {
-		t.Fatal("disabled plugin was removed from registry snapshot instead of being represented as unavailable")
-	}
-	if center.registrySnapshot().IsCapability("uploaded-runtime", protocol.CapabilityVideo) {
-		t.Fatal("disabled plugin remained selectable")
-	}
-	if err := center.uninstall("uploaded-runtime"); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := center.registrySnapshot().Resolve("uploaded-runtime"); ok {
-		t.Fatal("uninstalled plugin remained selectable")
 	}
 }
 
@@ -330,66 +167,6 @@ func TestPluginRuntimeDropsRemovedOfficialProtocol(t *testing.T) {
 	}
 }
 
-func TestPluginRuntimeRejectsPersistedUploadedPaymentProvider(t *testing.T) {
-	manifest := json.RawMessage(`{"apiVersion":"mtdada.plugin/v1","id":"uploaded-payment-provider","version":"1.0.0","name":"Uploaded Payment Provider","author":"Test","enabled":true,"runtime":{"backend":"host:untrusted-payment"},"contributes":{"paymentProviders":[{"id":"untrusted-payment","label":"Untrusted Payment","icon":"brand:untrusted","checkoutMode":"redirect","expiryPolicy":{"defaultMinutes":30,"minMinutes":5,"maxMinutes":1440}}]}}`)
-	registryData, err := json.Marshal([]pluginRegistryRecord{{ID: "uploaded-payment-provider", Raw: manifest, Source: "uploaded"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dataDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dataDir, "plugin_registry.json"), registryData, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	center, err := newPluginRuntime(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, plugin := range center.list() {
-		if plugin.Manifest.ID != "uploaded-payment-provider" {
-			continue
-		}
-		if plugin.Status != "invalid" || !strings.Contains(plugin.Error, "系统宿主适配器") {
-			t.Fatalf("persisted uploaded payment plugin = %#v", plugin)
-		}
-		return
-	}
-	t.Fatal("persisted uploaded payment plugin was not retained as invalid")
-}
-
-func TestAutoDLPluginPackageLoadsAsOfficialRuntime(t *testing.T) {
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plugin *PluginView
-	for _, item := range center.list() {
-		if item.Manifest.ID == "autodl-comfyui" {
-			copy := item
-			plugin = &copy
-			break
-		}
-	}
-	if plugin == nil || plugin.Status != "enabled" || plugin.Source != PluginOriginOfficial || plugin.Package != protocol.PluginPackageFormat {
-		t.Fatalf("official AutoDL plugin = %#v", plugin)
-	}
-	if !center.registrySnapshot().IsCapability("autodl-comfyui", protocol.CapabilityVideo) {
-		t.Fatal("AutoDL package provider was not registered")
-	}
-	catalog := (&Service{pluginRuntime: center}).PluginProviderCatalog(string(protocol.SurfaceAdminSystemChannel), string(protocol.CapabilityVideo), false)
-	var autoDL *PluginProviderCatalogItem
-	for index := range catalog {
-		if catalog[index].ID == "autodl-comfyui" {
-			autoDL = &catalog[index]
-		}
-		if catalog[index].ID == "autodl-comfyui-plugin" {
-			t.Fatal("legacy AutoDL provider ID leaked into administrator catalog")
-		}
-	}
-	if autoDL == nil || len(autoDL.Workflows) == 0 {
-		t.Fatalf("AutoDL administrator catalog = %#v", catalog)
-	}
-}
-
 func TestDeclarativeProtocolRuntimeExecutesCreatePollAndDownload(t *testing.T) {
 	allowLoopbackProviderTest(t)
 	manifest := []byte(`{
@@ -397,13 +174,7 @@ func TestDeclarativeProtocolRuntimeExecutesCreatePollAndDownload(t *testing.T) {
 			"id":"test-declarative-video-runtime","version":"1.0.0","name":"Test Declarative Video","author":"Test","documentation":"# Test Declarative Video",
 		"contributes":{"providers":[{"id":"test-declarative-video-runtime","label":"Test Declarative Video","capabilities":["video"],"scopes":["mtdada"],"create":{"method":"POST","path":"/tasks","fields":{"model":"request.model","prompt":"request.prompt","seconds":"request.duration"}},"poll":{"method":"GET","path":"/tasks/{{taskId}}","intervalSeconds":5},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"resultPaths":["video_url"],"resultKind":"video"}}]}
 	}`)
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := center.install(testPluginPackage(t, manifest), "test-declarative-video-runtime.mtdada-plugin"); err != nil {
-		t.Fatal(err)
-	}
+	registry := declarativeTestRegistry(t, manifest)
 
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -424,7 +195,7 @@ func TestDeclarativeProtocolRuntimeExecutesCreatePollAndDownload(t *testing.T) {
 	defer server.Close()
 
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "test-model", APIFormat: "openai", InterfaceType: "test-declarative-video-runtime"}
-	ctx, cancel := context.WithTimeout(withProtocolRegistry(t.Context(), center.registrySnapshot()), 15*time.Second)
+	ctx, cancel := context.WithTimeout(withProtocolRegistry(t.Context(), registry), 15*time.Second)
 	defer cancel()
 	result, err := runVideoTask(ctx, mtdadaGenerationInput{Mode: "video", Prompt: "a clip", Config: config})
 	if err != nil {
@@ -607,13 +378,7 @@ func TestDeclarativeProtocolRuntimeGeneratesPerCreateIdempotencyKey(t *testing.T
 		"id":"test-idempotency-key-runtime","version":"1.0.0","name":"Test Idempotency Key","author":"Test","documentation":"# Test Idempotency Key",
 		"contributes":{"providers":[{"id":"test-idempotency-key-runtime","label":"Test Idempotency Key","capabilities":["video"],"scopes":["mtdada"],"create":{"method":"POST","path":"/tasks","headers":{"Idempotency-Key":{"$ref":"request.extra.idempotencyKey"}},"body":{"model":{"$ref":"request.model"},"prompt":{"$ref":"request.prompt"}}},"poll":{"method":"GET","path":"/tasks/{{taskId}}"},"response":{"taskIdPaths":["id"],"statusPaths":["status"],"resultPaths":["video_url"],"resultKind":"video"}}]}
 	}`)
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := center.install(testPluginPackage(t, manifest), "test-idempotency-key-runtime.mtdada-plugin"); err != nil {
-		t.Fatal(err)
-	}
+	registry := declarativeTestRegistry(t, manifest)
 
 	var keys []string
 	var server *httptest.Server
@@ -648,7 +413,7 @@ func TestDeclarativeProtocolRuntimeGeneratesPerCreateIdempotencyKey(t *testing.T
 
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "test-model", APIFormat: "openai", InterfaceType: "test-idempotency-key-runtime"}
 	ctx := context.Background()
-	ctx = withProtocolRegistry(ctx, center.registrySnapshot())
+	ctx = withProtocolRegistry(ctx, registry)
 	adapter, ok := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)
 	if !ok {
 		t.Fatal("declarative adapter is unavailable")
@@ -839,13 +604,7 @@ func TestDeclarativeProtocolRecoveryQueriesExistingTaskWithoutCreating(t *testin
 		"id":"test-declarative-video-recovery","version":"1.0.0","name":"Test Declarative Video Recovery","author":"Test","documentation":"# Test Declarative Video Recovery",
 		"contributes":{"providers":[{"id":"test-declarative-video-recovery","label":"Test Declarative Video Recovery","capabilities":["video"],"scopes":["mtdada"],"create":{"method":"POST","path":"/tasks","body":{"model":{"$ref":"request.model"}}},"poll":{"method":"GET","path":"/videos/{{taskId}}"},"result":{"method":"GET","path":"/videos/{{taskId}}/content"},"response":{"taskId":{"$coalesce":[{"$ref":"response.id"},{"$ref":"taskId"}]},"status":{"$coalesce":[{"$ref":"response.status"},"pending"]}}}]}
 	}`)
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := center.install(testPluginPackage(t, manifest), "test-declarative-video-recovery.mtdada-plugin"); err != nil {
-		t.Fatal(err)
-	}
+	registry := declarativeTestRegistry(t, manifest)
 
 	createCalls := 0
 	pollCalls := 0
@@ -871,7 +630,7 @@ func TestDeclarativeProtocolRecoveryQueriesExistingTaskWithoutCreating(t *testin
 
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "test-model", APIFormat: "openai", InterfaceType: "test-declarative-video-recovery"}
 	ctx := context.Background()
-	ctx = withProtocolRegistry(ctx, center.registrySnapshot())
+	ctx = withProtocolRegistry(ctx, registry)
 	adapter, ok := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)
 	if !ok {
 		t.Fatal("declarative recovery adapter is unavailable")
@@ -892,13 +651,7 @@ func TestDeclarativeProtocolRuntimeMapsReferenceImageURL(t *testing.T) {
 		"id":"test-declarative-reference-image-runtime","version":"1.0.0","name":"Test Declarative Reference Image","author":"Test","documentation":"# Test Declarative Reference Image",
 		"contributes":{"providers":[{"id":"test-declarative-reference-image-runtime","label":"Test Declarative Reference Image","capabilities":["video"],"scopes":["mtdada"],"create":{"method":"POST","path":"/tasks","fields":{"prompt":"request.prompt","ref_image_0":"request.images.0.url"}},"response":{"statusPaths":["status"],"messagePaths":["msg"]}}]}
 	}`)
-	center, err := newPluginRuntime(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := center.install(testPluginPackage(t, manifest), "test-declarative-reference-image-runtime.mtdada-plugin"); err != nil {
-		t.Fatal(err)
-	}
+	registry := declarativeTestRegistry(t, manifest)
 
 	var createBody map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -916,8 +669,8 @@ func TestDeclarativeProtocolRuntimeMapsReferenceImageURL(t *testing.T) {
 
 	config := providerConfig{BaseURL: server.URL + "/v1", APIKey: "key", Model: "test-model", APIFormat: "openai", InterfaceType: "test-declarative-reference-image-runtime"}
 	ctx := context.Background()
-	ctx = withProtocolRegistry(ctx, center.registrySnapshot())
-	_, err = runDeclarativeProtocolTask(ctx, mtdadaGenerationInput{
+	ctx = withProtocolRegistry(ctx, registry)
+	_, err := runDeclarativeProtocolTask(ctx, mtdadaGenerationInput{
 		Mode: "video", Prompt: "a clip", Config: config,
 		ReferenceImages: []providerMedia{{URL: "https://cdn.example/reference.png"}},
 	})
@@ -951,99 +704,15 @@ func testPluginPackage(t *testing.T, manifest []byte) []byte {
 	return buffer.Bytes()
 }
 
-// 未声明能力时显式关闭网关默认思考；已声明能力时遵循模型的档位和默认值。
-func TestDeclarativeClaudeWireThinkingCapabilities(t *testing.T) {
-	allowLoopbackProviderTest(t)
-	var gotBody []byte
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotBody, _ = io.ReadAll(r.Body)
-		w.Header().Set("Content-Type", "text/event-stream")
-		_, _ = w.Write([]byte("event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"deepseek-flash\"}}\n\nevent: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"正文\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\nevent: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"))
-	}))
-	defer server.Close()
-
-	manifest := []byte(`{
-		"apiVersion":"mtdada.plugin/v1",
-		"id":"test-declarative-claude-thinking","version":"1.0.0","name":"Test Declarative Claude Thinking","author":"Test","documentation":"# Test",
-		"contributes":{"providers":[{"id":"test-declarative-claude-thinking","label":"Test Declarative Claude Thinking","capabilities":["text"],"scopes":["mtdada"],"create":{"method":"POST","path":"/v1/messages","fields":{"model":"request.model","messages":"request.messages","max_tokens":"request.extra.max_tokens","thinking":"request.providerOptions.test-declarative-claude-thinking.thinking"}},"response":{"status":"succeeded","textPaths":["content.0.text"]}}]}
-	}`)
-	center, err := newPluginRuntime(t.TempDir())
+func declarativeTestRegistry(t *testing.T, manifest []byte) *protocol.Registry {
+	t.Helper()
+	adapters, err := protocol.LoadInstalledProviders(manifest, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := center.install(testPluginPackage(t, manifest), "test-declarative-claude-thinking.mtdada-plugin"); err != nil {
+	registry, err := protocol.NewRegistry(adapters...)
+	if err != nil {
 		t.Fatal(err)
 	}
-	config := providerConfig{BaseURL: server.URL, APIKey: "key", Model: "deepseek-flash", APIFormat: "anthropic", InterfaceType: "test-declarative-claude-thinking"}
-	ctx := withProtocolRegistry(context.Background(), center.registrySnapshot())
-	adapter, ok := declarativeProtocolAdapterForContext(ctx, config.InterfaceType)
-	if !ok {
-		t.Fatal("declarative adapter is unavailable")
-	}
-	adaptive := mustThinkingPreset(t, "claude-adaptive", protocol.TextWireClaude)
-	adaptiveDefault := *adaptive
-	adaptiveDefault.Default = ThinkingLevelHigh
-	toggle := mustThinkingPreset(t, "thinking-type-toggle", protocol.TextWireClaude)
-	for _, tt := range []struct {
-		name         string
-		capability   *TextThinkingConfig
-		level        string
-		thinkingType string
-		effort       string
-		budget       int
-	}{
-		{name: "legacy default", thinkingType: "disabled"},
-		{name: "legacy auto", level: "auto", thinkingType: "disabled"},
-		{name: "legacy explicit off", level: "off", thinkingType: "disabled"},
-		{name: "legacy on retains budget", level: "high", thinkingType: "enabled", budget: 1024},
-		{name: "adaptive auto without default", capability: adaptive, level: "auto"},
-		{name: "adaptive auto uses model default", capability: &adaptiveDefault, level: "auto", thinkingType: "adaptive", effort: "high"},
-		{name: "adaptive high", capability: adaptive, level: "high", thinkingType: "adaptive", effort: "high"},
-		{name: "adaptive max", capability: adaptive, level: "max", thinkingType: "adaptive", effort: "max"},
-		{name: "adaptive off normalizes to lowest", capability: adaptive, level: "off", thinkingType: "adaptive", effort: "low"},
-		{name: "toggle auto without default", capability: toggle, level: "auto"},
-		{name: "toggle explicit off", capability: toggle, level: "off", thinkingType: "disabled"},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			input := mtdadaGenerationInput{Mode: "text", Prompt: "describe", Config: config, StreamText: true,
-				TextOptions: mtdadaTextOptions{ThinkingLevel: tt.level}}
-			if tt.capability != nil {
-				input.Config.CapabilityConfig = &ModelCapabilityConfig{Text: &TextCapabilityConfig{Thinking: tt.capability}}
-			}
-			gotBody = nil
-			result, err := runProtocolAdapterTaskWithPolicy(ctx, input, adapter, fastVideoPollPolicy())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if result["text"] != "正文" {
-				t.Fatalf("text result = %#v", result)
-			}
-			var body map[string]interface{}
-			if err := json.Unmarshal(gotBody, &body); err != nil {
-				t.Fatal(err)
-			}
-			thinking, _ := body["thinking"].(map[string]interface{})
-			if tt.thinkingType == "" {
-				if _, exists := body["thinking"]; exists {
-					t.Fatalf("model default must omit thinking: %#v", body)
-				}
-			} else if thinking["type"] != tt.thinkingType {
-				t.Fatalf("request thinking = %#v, want type %q", body["thinking"], tt.thinkingType)
-			}
-			if tt.budget == 0 {
-				if _, exists := thinking["budget_tokens"]; exists {
-					t.Fatalf("unexpected thinking budget: %#v", thinking)
-				}
-			} else if intFromAny(thinking["budget_tokens"]) != tt.budget {
-				t.Fatalf("request thinking budget = %#v, want %d", thinking["budget_tokens"], tt.budget)
-			}
-			if tt.effort == "" {
-				if _, exists := body["output_config"]; exists {
-					t.Fatalf("unexpected output_config: %#v", body["output_config"])
-				}
-			} else if output, _ := body["output_config"].(map[string]interface{}); output["effort"] != tt.effort {
-				t.Fatalf("request output_config = %#v, want effort %q", output, tt.effort)
-			}
-		})
-	}
+	return registry
 }

@@ -32,7 +32,7 @@ describe("batch image input snapshot", () => {
             liveReadCount += 1;
             return buildNodeGenerationContext(target.id, [target], [], "新提示词", []);
         });
-        const submitted = await hydrateNodeGenerationContext(frozen, "test-mtdada", undefined, "image", false, true, undefined, false);
+        const submitted = await hydrateNodeGenerationContext(frozen, "test-mtdada", "image", false, true, undefined, false);
 
         expect(liveReadCount).toBe(0);
         expect(submitted.referenceImages.map((image) => image.storageKey)).toEqual(["resource:original-image"]);

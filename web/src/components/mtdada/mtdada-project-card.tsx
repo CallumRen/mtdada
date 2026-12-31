@@ -1,4 +1,3 @@
-import { workspacePath } from "@/lib/workspace-routes";
 import { Check, Clapperboard, CloudUpload, Download, FileText, Frame, Image as ImageIcon, MoreHorizontal, Music2, Pencil, Play, Plus, Settings2, SquareDashed, Trash2, Video, X, Blocks } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -35,7 +34,7 @@ export function MtdadaCreateCard({ disabled, onClick }: { disabled?: boolean; on
 
 export function MtdadaProjectCard({ project, projectName, variant = "library", readOnly = false, footer }: { project: MtdadaProject; projectName?: string; variant?: "library" | "recent"; readOnly?: boolean; footer?: ReactNode }) {
     const { message } = App.useApp();
-    const { exporting, exportProjects, canTransfer, transferHint } = useMtdadaExport();
+    const { exporting, exportProjects } = useMtdadaExport();
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
     const renameProject = useMtdadaStore((state) => state.renameProject);
@@ -49,7 +48,7 @@ export function MtdadaProjectCard({ project, projectName, variant = "library", r
     const setDeleteIds = useMtdadaUiStore((state) => state.setDeleteProjectIds);
     const editing = editingId === project.id;
     const selected = selectedIds.includes(project.id);
-    const open = () => navigate(workspacePath(`/mtdada/${project.id}${searchParams.size ? `?${searchParams}` : ""}`));
+    const open = () => navigate(`/mtdada/${project.id}${searchParams.size ? `?${searchParams}` : ""}`);
     const saveTitle = async () => {
         stopEditing();
         if (!hasRemoteUserDataSyncSession()) {
@@ -134,8 +133,8 @@ export function MtdadaProjectCard({ project, projectName, variant = "library", r
                                         {
                                             key: "export",
                                             icon: <Download className="size-3.5" />,
-                                            label: <span title={transferHint}>导出画布</span>,
-                                            disabled: exporting || !canTransfer,
+                                            label: <span>导出画布</span>,
+                                            disabled: exporting,
                                             onClick: () => void exportProjects(async () => [project], project.title || "画布"),
                                         },
                                         { type: "divider" },

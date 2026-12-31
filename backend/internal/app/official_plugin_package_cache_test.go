@@ -3,16 +3,19 @@ package app
 import (
 	"archive/zip"
 	"bytes"
-	"fmt"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
+
+	"mtdada/backend/internal/protocol"
 )
 
 func TestOfficialPluginInspectionCachesOnlyMetadataAndIsolatesCallers(t *testing.T) {
-	data := officialCacheTestPackage(t, "Original", bytes.Repeat([]byte("provider payload"), 128<<10))
+	data := officialCacheTestPackage(t, "Original", bytes.Repeat([]byte("provider payload"), 320<<10))
 	source := writeOfficialCacheTestSource(t, data)
 	first, err := inspectOfficialPluginPackage(source)
 	if err != nil {
@@ -23,21 +26,21 @@ func TestOfficialPluginInspectionCachesOnlyMetadataAndIsolatesCallers(t *testing
 	}
 	originalRaw := bytes.Clone(first.info.ManifestRaw)
 	first.info.Manifest.Metadata.Name = "Changed"
-	first.info.Manifest.Contributes.PaymentProviders[0].Label = "Changed"
+	first.info.Manifest.Contributes.Providers[0].Label = "Changed"
 	first.info.ManifestRaw[0] = '!'
 
 	second, err := inspectOfficialPluginPackage(source)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.info.Manifest.Metadata.Name != "Original" || second.info.Manifest.Contributes.PaymentProviders[0].Label != "Test Payment" || !bytes.Equal(second.info.ManifestRaw, originalRaw) {
+	if second.info.Manifest.Metadata.Name != "Original" || second.info.Manifest.Contributes.Providers[0].Label != "OpenAI Images" || !bytes.Equal(second.info.ManifestRaw, originalRaw) {
 		t.Fatal("cold inspection exposed shared manifest state")
 	}
 	second.info.Manifest.Metadata.Name = "Changed again"
-	second.info.Manifest.Contributes.PaymentProviders[0].Label = "Changed again"
+	second.info.Manifest.Contributes.Providers[0].Label = "Changed again"
 	second.info.ManifestRaw[0] = '!'
 	third, err := inspectOfficialPluginPackage(source)
-	if err != nil || third.info.Manifest.Metadata.Name != "Original" || third.info.Manifest.Contributes.PaymentProviders[0].Label != "Test Payment" || !bytes.Equal(third.info.ManifestRaw, originalRaw) {
+	if err != nil || third.info.Manifest.Metadata.Name != "Original" || third.info.Manifest.Contributes.Providers[0].Label != "OpenAI Images" || !bytes.Equal(third.info.ManifestRaw, originalRaw) {
 		t.Fatalf("warm inspection exposed shared manifest state: %v", err)
 	}
 
@@ -117,11 +120,11 @@ func TestOfficialPluginInspectionConcurrentCallersRemainIsolated(t *testing.T) {
 					t.Error(err)
 					return
 				}
-				if pkg.hash != pluginHash(data) || pkg.info.Manifest.Contributes.PaymentProviders[0].Label != "Test Payment" || pkg.info.ManifestRaw[0] != '{' {
+				if pkg.hash != pluginHash(data) || pkg.info.Manifest.Contributes.Providers[0].Label != "OpenAI Images" || pkg.info.ManifestRaw[0] != '{' {
 					t.Error("concurrent caller received modified inspection data")
 					return
 				}
-				pkg.info.Manifest.Contributes.PaymentProviders[0].Label = "Changed"
+				pkg.info.Manifest.Contributes.Providers[0].Label = "Changed"
 				pkg.info.ManifestRaw[0] = '!'
 			}
 		})
@@ -129,7 +132,7 @@ func TestOfficialPluginInspectionConcurrentCallersRemainIsolated(t *testing.T) {
 	group.Wait()
 }
 
-func TestOfficialPluginPackageCacheLinksSourceAndReusesDestination(t *testing.T) {
+func TestOfficialPluginPackageCacheIsolatesSourceAndReusesDestination(t *testing.T) {
 	data := officialCacheTestPackage(t, "Original", []byte("provider"))
 	source := writeOfficialCacheTestSource(t, data)
 	pkg, err := inspectOfficialPluginPackage(source)
@@ -144,8 +147,8 @@ func TestOfficialPluginPackageCacheLinksSourceAndReusesDestination(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(pkg.source, linked) {
-		t.Fatal("same-filesystem cache did not reuse the inspected source")
+	if os.SameFile(pkg.source, linked) {
+		t.Fatal("cached releases must be independent of the installed source")
 	}
 	actual, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(actual, data) {
@@ -160,7 +163,7 @@ func TestOfficialPluginPackageCacheLinksSourceAndReusesDestination(t *testing.T)
 	}
 }
 
-func TestOfficialPluginPackageCacheCopiesAndVerifiesWhenLinkUnavailable(t *testing.T) {
+func TestOfficialPluginPackageCacheReplacesIncompleteDestination(t *testing.T) {
 	data := officialCacheTestPackage(t, "Original", bytes.Repeat([]byte("provider"), 1024))
 	source := writeOfficialCacheTestSource(t, data)
 	pkg, err := inspectOfficialPluginPackage(source)
@@ -168,7 +171,6 @@ func TestOfficialPluginPackageCacheCopiesAndVerifiesWhenLinkUnavailable(t *testi
 		t.Fatal(err)
 	}
 	target := filepath.Join(t.TempDir(), pkg.hash+".mtdada-plugin")
-	// 错误大小的现有文件使硬链接返回 EEXIST，确定性覆盖与跨文件系统相同的复制分支。
 	if err := os.WriteFile(target, []byte("incomplete"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +182,7 @@ func TestOfficialPluginPackageCacheCopiesAndVerifiesWhenLinkUnavailable(t *testi
 		t.Fatalf("streamed package differs from inspected source: %v", err)
 	}
 	copied, err := os.Stat(target)
-	if err != nil || os.SameFile(pkg.source, copied) || copied.Mode().Perm() != 0o600 {
+	if err != nil || os.SameFile(pkg.source, copied) || runtime.GOOS != "windows" && copied.Mode().Perm() != 0o600 {
 		t.Fatalf("copy did not publish an independent private file: %v", err)
 	}
 }
@@ -237,7 +239,7 @@ func TestOfficialPluginPackageCacheDoesNotPublishChecksumMismatch(t *testing.T) 
 }
 
 func BenchmarkOfficialPluginInspectionCached(b *testing.B) {
-	data := officialCacheTestPackage(b, "Original", bytes.Repeat([]byte("provider payload"), 128<<10))
+	data := officialCacheTestPackage(b, "Original", bytes.Repeat([]byte("provider payload"), 320<<10))
 	source := writeOfficialCacheTestSource(b, data)
 	if _, err := inspectOfficialPluginPackage(source); err != nil {
 		b.Fatal(err)
@@ -267,13 +269,32 @@ func writeOfficialCacheTestSource(t testing.TB, data []byte) string {
 
 func officialCacheTestPackage(t testing.TB, name string, provider []byte) []byte {
 	t.Helper()
-	manifest := []byte(fmt.Sprintf(`{"apiVersion":"mtdada.plugin/v1","id":"test-official-cache","version":"1.0.0","name":%q,"author":"Test","enabled":false,"runtime":{"backend":"rpc","backendEntry":"backend/provider"},"contributes":{"paymentProviders":[{"id":"test-payment","label":"Test Payment","icon":"brand:test","checkoutMode":"redirect","expiryPolicy":{"defaultMinutes":30,"minMinutes":5,"maxMinutes":1440}}]}}`, name))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "plugin-packages", "openai-images.mtdada-plugin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := protocol.InspectPluginPackage(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var payload map[string]json.RawMessage
+	if err := json.Unmarshal(pkg.ManifestRaw, &payload); err != nil {
+		t.Fatal(err)
+	}
+	payload["name"], err = json.Marshal(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
 	for _, entry := range []struct {
 		name string
 		data []byte
-	}{{"manifest.json", manifest}, {"backend/provider", provider}} {
+	}{{"manifest.json", manifest}, {"assets/payload.bin", provider}} {
 		header := &zip.FileHeader{Name: entry.name, Method: zip.Store}
 		header.SetModTime(time.Unix(0, 0).UTC())
 		file, err := writer.CreateHeader(header)

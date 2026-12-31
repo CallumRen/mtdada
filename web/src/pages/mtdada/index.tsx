@@ -1,4 +1,3 @@
-import { workspacePath } from "@/lib/workspace-routes";
 import { migrateMtdadaNodeModel } from "@/lib/mtdada/migrate-mtdada-node-model";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -39,7 +38,7 @@ const MtdadaDeleteProjectsDialog = lazy(() => import("@/components/mtdada/mtdada
 
 export default function MtdadaPage() {
     const { message } = App.useApp();
-    const { exporting, exportProjects, canTransfer, transferHint } = useMtdadaExport();
+    const { exporting, exportProjects } = useMtdadaExport();
     const brandName = useAppearanceStore((state) => state.appearance.brandName);
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
@@ -105,7 +104,7 @@ export default function MtdadaPage() {
             openingProjectIdRef.current = id;
             setOpeningProjectId(id);
             preloadProject();
-            window.requestAnimationFrame(() => navigate(workspacePath(`/mtdada/${id}${forwardedQuery}`), { state: mtdadaDraftNavigationState(id) }));
+            window.requestAnimationFrame(() => navigate(`/mtdada/${id}${forwardedQuery}`, { state: mtdadaDraftNavigationState(id) }));
         },
         [forwardedQuery, navigate, preloadProject],
     );
@@ -189,7 +188,7 @@ export default function MtdadaPage() {
                             <Button type="primary" disabled={!hydrated} icon={<Plus />} onClick={createAndEnter}>
                                 新建画布
                             </Button>
-                            <Button disabled={!hydrated || !canTransfer} title={transferHint} icon={<FileUp />} onClick={() => useMtdadaTransferStore.getState().openImport({})}>
+                            <Button disabled={!hydrated} icon={<FileUp />} onClick={() => useMtdadaTransferStore.getState().openImport({})}>
                                 导入
                             </Button>
                         </div>
@@ -222,7 +221,7 @@ export default function MtdadaPage() {
                 {selectedIds.length ? (
                     <div className="collection-selection-bar">
                         <strong className="mr-auto font-medium">已选 {selectedIds.length} 个画布</strong>
-                        <Button size="small" disabled={!hydrated || !canTransfer} title={transferHint} loading={exporting} icon={<Download className="size-3.5" />} onClick={() => void exportSelected()}>
+                        <Button size="small" disabled={!hydrated} loading={exporting} icon={<Download className="size-3.5" />} onClick={() => void exportSelected()}>
                             导出
                         </Button>
                         <Button size="small" danger disabled={!hydrated} onClick={() => setDeleteIds(selectedIds)}>

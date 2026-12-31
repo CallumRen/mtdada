@@ -7,8 +7,6 @@ import (
 	"mtdada/backend/internal/model"
 )
 
-// 第二把密钥只看插件 auth.secretField 声明：即梦、腾讯混元、AWS Bedrock 都要 Secret Key，
-// 普通 Bearer 插件不要。
 func TestChannelModelContractRequiresSecretKeyFromDeclaredAuth(t *testing.T) {
 	registry := loadOfficialFallbackRegistry()
 	withoutSecret := &model.ModelChannel{APIKey: "access-key"}
@@ -19,10 +17,7 @@ func TestChannelModelContractRequiresSecretKeyFromDeclaredAuth(t *testing.T) {
 	}{
 		{"volcengine-jimeng-image", "image", true},
 		{"volcengine-jimeng-video", "video", true},
-		{"tencent-hunyuan-image", "image", true},
-		{"tencent-hunyuan-video", "video", true},
-		{"aws-bedrock-converse", "text", true},
-		{"deepseek-chat", "text", false},
+		{"chat-completion", "text", false},
 	} {
 		req := ChannelModelRequest{ModelKey: "model-a", Capability: test.capability, Protocol: test.protocol}
 		_, _, _, _, err := normalizeChannelModelContractWithRegistry(registry, withoutSecret, req)

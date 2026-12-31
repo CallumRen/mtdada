@@ -6,7 +6,7 @@ import { Link, useBlocker } from "react-router";
 
 import { cn } from "@/lib/utils";
 import { useAppearanceStore } from "@/stores/use-appearance-store";
-import { getAdminLinuxDOSetting, getAdminRegistrationSetting, updateAdminLinuxDOSetting, updateAdminRegistrationSetting, type LinuxDOSetting, type RegistrationSetting } from "@/services/api/wallet";
+import { getAdminLinuxDOSetting, getAdminRegistrationSetting, updateAdminLinuxDOSetting, updateAdminRegistrationSetting, type LinuxDOSetting, type RegistrationSetting } from "@/services/api/channel-models";
 import type { AuthLoginMode } from "@/services/api/auth";
 import { useAuthSettingsStore } from "@/stores/use-auth-settings-store";
 import { AdminStatusBadge, configuredSecretText, SettingsSectionCard } from "./admin-ui";
@@ -713,7 +713,7 @@ export default function AccessSettingsPanel() {
                         </div>
                         <div className="admin-storage-history-note">
                             <ShieldCheck className="size-4" aria-hidden="true" />
-                            <span>两种方式使用同一套登录、注册与找回密码流程，Linux.do 回跳和推广链接 /register?ref= 均可用。需要保留未发送内容的入口（如首页创作输入框）始终使用弹窗。</span>
+                            <span>两种方式使用同一套登录、注册与找回密码流程，均支持 Linux.do 回跳。需要保留未发送内容的入口（如首页创作输入框）始终使用弹窗。</span>
                         </div>
                     </div>
                 </SettingsSectionCard>

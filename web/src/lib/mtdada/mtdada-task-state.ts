@@ -50,7 +50,7 @@ export function markMtdadaTaskRecoveryUnconfirmed(node: MtdadaNodeData, expected
 }
 
 export function isInterruptedMtdadaPreparation(node: MtdadaNodeData) {
-    return node.metadata?.status === "loading" && node.metadata.taskStage === "正在准备参考素材" && !node.metadata.taskId && !node.metadata.agentGenerationContinuation;
+    return node.metadata?.status === "loading" && node.metadata.taskStage === "正在准备参考素材" && !node.metadata.taskId;
 }
 
 // 失败节点再次提交前必须移除旧任务绑定，否则批次调度会把它误判为仍在处理。

@@ -166,7 +166,6 @@ export default function AnalyticsPanel({ users, channels }: Props) {
         },
         { title: "活跃天数", dataIndex: "activeDays", width: 95 },
         { title: "任务", dataIndex: "tasks", width: 80 },
-        { title: "Agent 消息", dataIndex: "agentMessages", width: 105 },
         { title: "画布活跃天数", dataIndex: "mtdadaDays", width: 120 },
         { title: "素材 / 资源", width: 110, render: (_, row) => `${row.assets} / ${row.resources}` },
         { title: "常用模型", dataIndex: "commonModel", ellipsis: true, render: (value) => value || "--" },
@@ -301,7 +300,6 @@ export default function AnalyticsPanel({ users, channels }: Props) {
                     trend={formatCountDelta(currentTrend?.activeUsers, previousTrend?.activeUsers)}
                     detail={data ? `日 ${formatNumber(data.kpi.dau)} · 周 ${formatNumber(data.kpi.wau)} · 月 ${formatNumber(data.kpi.mau)}` : undefined}
                 />
-                <AnalyticsHealthCard icon={<CircleDollarSign className="size-4" />} label="用户总余额" value={data ? formatCredits(data.kpi.totalBalanceMicrocredits ?? 0) : "--"} detail="当前所有用户可用积分余额" />
                 <AnalyticsHealthCard
                     icon={<CircleDollarSign className="size-4" />}
                     label="范围消耗"

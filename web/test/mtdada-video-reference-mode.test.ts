@@ -59,14 +59,15 @@ describe("画布视频提示词模式与实际任务", () => {
         await expect(prepare({ videoReferenceMode: "text" }, ["forest"], "参照 @图片1")).rejects.toThrow("文生视频不使用媒体引用");
     });
 
-    test("工作流字段映射与专用的视频编辑操作不接入三段模式", () => {
-        expect(mtdadaVideoReferenceMode(videoNode({ workflowProvider: "runninghub" }), true)).toBeUndefined();
+    test("专用的视频编辑操作不接入三段模式", () => {
         expect(mtdadaVideoReferenceMode(videoNode({ videoEditOperation: "inpaint" }), true)).toBeUndefined();
     });
 
-    test("短剧投送的普通参考与续接帧共存，直到用户显式切换模式", async () => {
-        const metadata: MtdadaNodeMetadata = { videoStartFrameNodeId: "previous", videoEditOperation: "image_to_video", dramaRef: { kind: "segment", id: "segment", projectId: "drama" } };
-        expect((await prepare(metadata, ["cast", "previous"], "参考 @图片1")).task).toMatchObject({ operation: "image_to_video", input: { referenceImages: [{ id: "cast" }, { id: "previous" }], metadata: { videoStartFrameNodeId: "previous" } } });
+    test("保留首帧的画布切换全能参考后可同时引用其他素材，再切回帧模式只提交首帧", async () => {
+        const metadata: MtdadaNodeMetadata = { videoStartFrameNodeId: "previous", videoEditOperation: "image_to_video" };
+        await expect(prepare(metadata, ["cast", "previous"], "参考 @图片1")).rejects.toThrow("首尾帧以外");
+        const { task } = await prepare({ ...metadata, videoReferenceMode: "all" }, ["cast", "previous"], "参考 @图片1");
+        expect(task).toMatchObject({ operation: "reference_to_video", input: { referenceImages: [{ id: "cast" }, { id: "previous" }], metadata: { videoStartFrameNodeId: undefined } } });
         expect((await prepare({ ...metadata, videoReferenceMode: "frames" }, ["cast", "previous"])).ids).toEqual(["previous"]);
     });
 });

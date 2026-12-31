@@ -12,7 +12,6 @@ package handler
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -22,14 +21,11 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-var errEmptyProjectID = errors.New("请选择要导入的项目")
-
 // RegisterOfficialAssetRoutes 注册官方素材库的全部路由。
 func RegisterOfficialAssetRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.GET("/official-assets", listOfficialAssetsHandler(svc))
 	r.GET("/official-assets/:id", getOfficialAssetHandler(svc))
 	r.POST("/official-assets/:id/import", importOfficialAssetToLibraryHandler(svc))
-	r.POST("/official-assets/:id/import-to-project", importOfficialAssetToProjectHandler(svc))
 	r.GET("/official-assets/:id/reference", getOfficialAssetReferenceHandler(svc))
 
 	admin := r.Group("/admin/official-assets")
@@ -115,35 +111,6 @@ func importOfficialAssetToLibraryHandler(svc *service.Service) gin.HandlerFunc {
 			return
 		}
 		result, err := svc.ImportOfficialAssetToLibrary(user.ID, strings.TrimSpace(c.Param("id")))
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, result)
-	}
-}
-
-type importOfficialAssetToProjectRequest struct {
-	ProjectID string `json:"projectId"`
-}
-
-func importOfficialAssetToProjectHandler(svc *service.Service) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		user, err := currentUser(c, svc)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		var req importOfficialAssetToProjectRequest
-		if err := c.ShouldBindJSON(&req); err != nil {
-			fail(c, http.StatusBadRequest, err)
-			return
-		}
-		if strings.TrimSpace(req.ProjectID) == "" {
-			fail(c, http.StatusBadRequest, errEmptyProjectID)
-			return
-		}
-		result, err := svc.ImportOfficialAssetToProject(user.ID, req.ProjectID, strings.TrimSpace(c.Param("id")))
 		if err != nil {
 			failService(c, err)
 			return

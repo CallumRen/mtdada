@@ -28,7 +28,6 @@ func validateChannelModelTierCapabilities(tiers []model.ChannelModelPriceTier, r
 			}
 			return nil
 		}
-		normalizeLegacyImageResolutionConfig(protocol, image)
 		for _, tier := range tiers {
 			if value := strings.TrimSpace(tier.Selector["imageResolution"]); value != "" && value != "*" && !image.Resolution.Supported {
 				return BadAuthRequest("价格档使用了未启用的图片分辨率条件")
@@ -41,7 +40,7 @@ func validateChannelModelTierCapabilities(tiers []model.ChannelModelPriceTier, r
 					if !containsCapabilityString(image.Quality.Values, value) {
 						return BadAuthRequest("价格档质量不在该图片模型支持范围内：" + value)
 					}
-				} else if !legacyImageResolutionProtocol(protocol) || !image.Resolution.Supported || !containsCapabilityString(image.Resolution.Values, value) {
+				} else {
 					return BadAuthRequest("价格档使用了未启用的图片质量条件")
 				}
 			}
@@ -58,12 +57,6 @@ func validateChannelModelTierCapabilities(tiers []model.ChannelModelPriceTier, r
 	resolutionSupported := make(map[string]bool, len(config.Video.Resolutions))
 	for _, resolution := range config.Video.Resolutions {
 		resolutionSupported[normalizeChannelModelTierResolution(resolution)] = true
-	}
-	// Keep preset prices when narrowing the selected list; tasks use only selected values.
-	if config.Video.FixedScreenSpec != nil {
-		for _, resolution := range config.Video.FixedScreenSpec.Resolutions {
-			resolutionSupported[normalizeChannelModelTierResolution(resolution)] = true
-		}
 	}
 	durationSupported := make(map[int]bool, len(config.Video.Duration.Values))
 	for _, seconds := range config.Video.Duration.Values {
@@ -98,8 +91,8 @@ func (s *Service) syncLogicalModelsFromChannelModel(actor *model.User, channelMo
 	return nil
 }
 
-func supportsTokenBilling(capability string, protocol model.ChannelInterfaceType) bool {
-	return capability == "text" || capability == "video" || (capability == "audio" && protocol == model.ChannelInterfaceEvoLinkQwenAudioTTS)
+func supportsTokenBilling(capability string) bool {
+	return capability == "text" || capability == "video"
 }
 
 func (s *Service) normalizeChannelModelPriceTiers(req ChannelModelRequest, capability string, protocol model.ChannelInterfaceType, fallbackProviderModelKey string) ([]model.ChannelModelPriceTier, error) {
@@ -409,8 +402,8 @@ func validateChannelModelTierPricing(capability string, protocol model.ChannelIn
 	if billingMode == "per_second" && capability != "video" && capability != "audio" {
 		return BadAuthRequest("只有视频或音频模型可以按秒计费")
 	}
-	if billingMode == "token" && !supportsTokenBilling(capability, protocol) {
-		return BadAuthRequest("Token 计费仅支持文本、视频和 EvoLink Qwen TTS 音频模型")
+	if billingMode == "token" && !supportsTokenBilling(capability) {
+		return BadAuthRequest("Token 计费仅支持文本和视频生成")
 	}
 	if input.UnitPriceMicrocredits < 0 || input.InputTokenPriceMicrocredits < 0 || input.OutputTokenPriceMicrocredits < 0 || input.CachedTokenPriceMicrocredits < 0 || input.CacheWriteTokenPriceMicrocredits < 0 ||
 		input.ReferenceVideoUnitPriceMicrocredits < 0 || input.ReferenceVideoOutputTokenPriceMicrocredits < 0 {

@@ -6,11 +6,9 @@ import { useMtdadaStore } from "@/stores/mtdada/use-mtdada-store";
 import { subscribeUserSessionInvalidation, captureUserSession, assertCurrentUserSession } from "@/lib/user-scope";
 import { readMtdadaTransferArchive, prepareTransferArchive, runMtdadaTransferImport, resumeTransferArchive, discardTransferArchive, applyMtdadaTransferResult, type PreparedTransferArchive } from "@/services/mtdada-transfer";
 import { cancelMtdadaTransferImport, closeMtdadaTransferExport, getMtdadaTransferImport, listMtdadaTransferImports, listMtdadaTransferExports, type MtdadaTransferMode, type TransferImportStatus, type TransferExport } from "@/services/api/mtdada-transfer";
-import { useMtdadaTransferAccess } from "@/hooks/use-mtdada-transfer-access";
 
 export default function MtdadaTransferDialogs() {
     const { message } = App.useApp();
-    const access = useMtdadaTransferAccess();
     const choice = useMtdadaTransferStore((state) => state.exportChoice);
     const request = useMtdadaTransferStore((state) => state.importRequest);
     const resolveExport = useMtdadaTransferStore((state) => state.resolveExport);
@@ -34,10 +32,6 @@ export default function MtdadaTransferDialogs() {
         setMode(choice.initialMode);
         setExportError("");
         let active = true;
-        if (!access.allowed) {
-            setExportError(access.reason);
-            return;
-        }
         void listMtdadaTransferExports()
             .then(({ items }) => {
                 if (active) setExports(items.filter((item) => item.mode === "internal"));
@@ -48,7 +42,7 @@ export default function MtdadaTransferDialogs() {
         return () => {
             active = false;
         };
-    }, [choice, access.allowed, access.reason]);
+    }, [choice]);
     useEffect(() => {
         const unsubscribe = subscribeUserSessionInvalidation(() => {
             controller.current?.abort();
@@ -119,10 +113,6 @@ export default function MtdadaTransferDialogs() {
 
     const run = async () => {
         if (busy || (!archive && !state)) return;
-        if (!access.allowed) {
-            setError(access.reason);
-            return;
-        }
         const operation = new AbortController();
         controller.current = operation;
         setBusy(true);
@@ -211,7 +201,7 @@ export default function MtdadaTransferDialogs() {
                 footer={
                     <>
                         <Button onClick={() => resolveExport(null)}>取消</Button>
-                        <Button type="primary" disabled={!access.allowed} onClick={() => resolveExport(mode)}>
+                        <Button type="primary" onClick={() => resolveExport(mode)}>
                             开始导出
                         </Button>
                     </>
@@ -229,7 +219,7 @@ export default function MtdadaTransferDialogs() {
                     </Radio>
                 </Radio.Group>
                 <p className="mt-4 text-sm text-muted-foreground">
-                    {access.isTeam ? `正在转交「${access.teamName || "当前团队"}」的画布与素材。导入后的资产归接收空间，团队已有内容保持独立。` : "导入后资产归接收方，双方后续修改和删除互不影响。"}个人 OSS 请使用完整模式。
+                    导入后资产归接收方，双方后续修改和删除互不影响。个人 OSS 请使用完整模式。
                 </p>
                 {exports.length > 0 && (
                     <details className="mt-4">
@@ -268,7 +258,7 @@ export default function MtdadaTransferDialogs() {
                 footer={
                     <>
                         <Button onClick={() => void cancel()}>{busy ? "取消导入" : "关闭"}</Button>
-                        <Button type="primary" loading={busy} disabled={!access.allowed || (!archive && !state) || state?.status === "cancelled"} onClick={() => void run()}>
+                        <Button type="primary" loading={busy} disabled={(!archive && !state) || state?.status === "cancelled"} onClick={() => void run()}>
                             {state?.status === "succeeded" ? "同步已导入画布" : state?.reason === "transfer_target_conflict" ? "按当前画布重试" : state ? "继续导入" : "一键导入"}
                         </Button>
                     </>
@@ -315,8 +305,7 @@ export default function MtdadaTransferDialogs() {
                         </div>
                     )}
                     {error && <Alert type="error" showIcon title={error} />}
-                    {!access.allowed && <Alert type="warning" showIcon title={access.reason} />}
-                    <p className="text-sm text-muted-foreground">{access.isTeam ? `素材会登记到「${access.teamName || "当前团队"}」，由团队共同持有。` : "素材会登记到你的账号。"}只有服务端全部保存成功后才完成导入；失败可重试，正在上传的进度可恢复。</p>
+                    <p className="text-sm text-muted-foreground">素材会登记到你的账号。只有服务端全部保存成功后才完成导入；失败可重试，正在上传的进度可恢复。</p>
                 </div>
             </AppModal>
         </>

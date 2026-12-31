@@ -30,30 +30,6 @@ func TestWorkbenchKindFromTaskInputRequiresWorkbenchMetadataAndMatchingTaskType(
 	}
 }
 
-func TestTaskInputUsesWorkflowProvider(t *testing.T) {
-	tests := []struct {
-		name  string
-		input map[string]any
-		want  bool
-	}{
-		{name: "runninghub workflow", input: map[string]any{"config": map[string]any{"interfaceType": "runninghub-workflow-video"}}, want: true},
-		{name: "case insensitive", input: map[string]any{"config": map[string]any{"interfaceType": "RunningHub-Workflow-Audio"}}, want: true},
-		{name: "ordinary model", input: map[string]any{"config": map[string]any{"interfaceType": "openai-image", "channelId": "system-1", "model": "image-model"}}, want: false},
-		{name: "missing config", input: map[string]any{}, want: false},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := taskInputUsesWorkflowProvider(test.input); got != test.want {
-				t.Fatalf("taskInputUsesWorkflowProvider() = %v, want %v", got, test.want)
-			}
-			if test.want && taskInputUsesCustomChannel(test.input) {
-				t.Fatal("workflow input must not be classified as a custom channel")
-			}
-		})
-	}
-}
-
 func TestResolveTaskModelSelectionAllowsExplicitSystemChannelWhenFrontendModelsEnabled(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+newID()+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
@@ -63,13 +39,13 @@ func TestResolveTaskModelSelectionAllowsExplicitSystemChannelWhenFrontendModelsE
 		t.Fatal(err)
 	}
 	ensureTestUsers(t, db)
-	channel := model.ModelChannel{ID: "channel-1", Scope: model.ChannelScopeSystem, Enabled: true, Name: "Agnes"}
-	capabilityJSON, err := json.Marshal(DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceNewAPIVideo), "agnes-video-2.5"))
+	channel := model.ModelChannel{ID: "channel-1", Scope: model.ChannelScopeSystem, Enabled: true, Name: "OpenAI"}
+	capabilityJSON, err := json.Marshal(DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceNewAPIVideo), "sora-2"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	channelModel := model.ChannelModel{
-		ID: "channel-model-1", ChannelID: channel.ID, ModelKey: "agnes-video-2.5", Capability: "video",
+		ID: "channel-model-1", ChannelID: channel.ID, ModelKey: "sora-2", Capability: "video",
 		Protocol: model.ChannelInterfaceNewAPIVideo, BillingMode: "per_second", PriceConfigured: true, Enabled: true,
 		CapabilityConfigJSON: string(capabilityJSON),
 	}
@@ -104,30 +80,10 @@ func TestResolveTaskModelSelectionAllowsExplicitSystemChannelWhenFrontendModelsE
 	}
 }
 
-func TestResolveTaskModelSelectionAllowsCustomImageChannelWhenFrontendModelsEnabled(t *testing.T) {
-	input := map[string]any{
-		"mode": "image",
-		"config": map[string]any{
-			"baseUrl":       "https://images.example.com/v1",
-			"apiKey":        "custom-key",
-			"interfaceType": "openai-image",
-			"model":         "custom-image-model",
-		},
-	}
-
-	routed, resolvedInput, err := (&Service{}).resolveTaskModelSelection("", input, "", "mtdada_image", "image", true)
-	if err != nil {
-		t.Fatalf("resolveTaskModelSelection() error = %v", err)
-	}
-	if routed != nil || resolvedInput["config"] == nil {
-		t.Fatalf("resolveTaskModelSelection() routed = %#v, input = %#v", routed, resolvedInput)
-	}
-}
-
 func TestResolveTaskModelSelectionStillRequiresLogicalModelWithoutExplicitSystemChannel(t *testing.T) {
 	_, _, err := (&Service{}).resolveTaskModelSelection("", map[string]any{
 		"mode":   "video",
-		"config": map[string]any{"model": "agnes-video-2.5"},
+		"config": map[string]any{"model": "sora-2"},
 	}, "", "mtdada_video", "", true)
 	if err == nil || !strings.Contains(err.Error(), "logicalModelId") {
 		t.Fatalf("resolveTaskModelSelection() error = %v, want logicalModelId validation", err)
@@ -135,8 +91,8 @@ func TestResolveTaskModelSelectionStillRequiresLogicalModelWithoutExplicitSystem
 }
 
 func TestResolveSystemChannelModelSelectionRebuildsAuthoritativeExecutionSpec(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGrokImage), "grok-image")
-	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGrokImage, profile, []model.ChannelModelPriceTier{
+	profile := selectionImageProfile()
+	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceType("minimax-h3-image"), profile, []model.ChannelModelPriceTier{
 		newSelectionPriceTier("tier-1k", `{"operation":"text_to_image","imageResolution":"1k"}`, "provider-image-1k", "fixed_request"),
 		newSelectionPriceTier("tier-2k", `{"operation":"text_to_image","imageResolution":"2k"}`, "provider-image-2k", "fixed_request"),
 	})
@@ -149,7 +105,7 @@ func TestResolveSystemChannelModelSelectionRebuildsAuthoritativeExecutionSpec(t 
 			"quality":          "2k",
 			"priceTierId":      "client-tier",
 			"providerModelKey": "client-provider-model",
-			"interfaceType":    "runninghub-workflow-image",
+			"interfaceType":    "client-image-protocol",
 			"apiFormat":        "client-format",
 			"baseUrl":          "https://attacker.invalid/v1",
 			"apiKey":           "client-api-key",
@@ -180,8 +136,8 @@ func TestResolveSystemChannelModelSelectionRebuildsAuthoritativeExecutionSpec(t 
 	if got := config["providerModelKey"]; got != "provider-image-1k" {
 		t.Fatalf("providerModelKey = %#v, want server-selected provider-image-1k", got)
 	}
-	if got := config["interfaceType"]; got != string(model.ChannelInterfaceGrokImage) {
-		t.Fatalf("interfaceType = %#v, want %q", got, model.ChannelInterfaceGrokImage)
+	if got := config["interfaceType"]; got != "minimax-h3-image" {
+		t.Fatalf("interfaceType = %#v, want %q", got, model.ChannelInterfaceType("minimax-h3-image"))
 	}
 	if got := config["apiFormat"]; got != "openai" {
 		t.Fatalf("apiFormat = %#v, want openai", got)
@@ -217,30 +173,6 @@ func TestResolveSystemChannelModelSelectionPricesImageResolutionAndQualityIndepe
 	}
 }
 
-func TestResolveSystemChannelModelSelectionImportsLegacyGrokResolutionWithCanonicalPrice(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGrokImage), "grok-image")
-	profile.Image.Resolution = ImageResolutionConfig{}
-	profile.Image.Quality = ImageQualityConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "2k"}
-	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGrokImage, profile, []model.ChannelModelPriceTier{
-		newSelectionPriceTier("legacy-2k", `{"imageResolution":"2k"}`, "provider-2k", "fixed_request"),
-	})
-
-	resolved, err := svc.resolveSystemChannelModelSelection(testGroupAccess(svc), map[string]any{
-		"mode":   "image",
-		"config": map[string]any{"channelId": channel.ID, "model": channelModel.ModelKey, "quality": "2k", "size": "16:9"},
-	}, "mtdada_image", "")
-	if err != nil {
-		t.Fatalf("legacy request was rejected: %v", err)
-	}
-	config := resolved["config"].(map[string]any)
-	if config["imageResolution"] != "2k" || config["quality"] != nil || config["priceTierId"] != "legacy-2k" || config["providerModelKey"] != "provider-2k" {
-		t.Fatalf("legacy request did not preserve its execution and pricing semantics: %#v", config)
-	}
-	if channelModel.CapabilityConfigJSON == "" || !strings.Contains(channelModel.CapabilityConfigJSON, `"quality":{"supported":true`) {
-		t.Fatal("fixture did not retain the persisted legacy capability JSON")
-	}
-}
-
 func TestResolveSystemChannelModelSelectionMatchesMiniMax768PTier(t *testing.T) {
 	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceMiniMaxVideo), "MiniMax-H3")
 	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "video", model.ChannelInterfaceMiniMaxVideo, profile, []model.ChannelModelPriceTier{
@@ -271,8 +203,8 @@ func TestResolveSystemChannelModelSelectionMatchesMiniMax768PTier(t *testing.T) 
 }
 
 func TestResolveSystemChannelModelSelectionAppliesServerDefaults(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGrokImage), "grok-image")
-	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGrokImage, profile, []model.ChannelModelPriceTier{
+	profile := selectionImageProfile()
+	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceType("minimax-h3-image"), profile, []model.ChannelModelPriceTier{
 		newSelectionPriceTier("tier-default", `{"operation":"text_to_image","imageResolution":"2k"}`, "provider-image-default", "fixed_request"),
 	})
 
@@ -301,9 +233,9 @@ func TestResolveSystemChannelModelSelectionAppliesServerDefaults(t *testing.T) {
 }
 
 func TestResolveSystemChannelModelSelectionIgnoresStaleQualityWhenQualityIsUnsupported(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGeminiImage), "nano-banana-pro")
+	profile := DefaultModelCapabilityConfigForModel("minimax-h3-image", "MiniMax-H3-Image")
 	profile.Image.Quality = ImageQualityConfig{Supported: false, Default: "auto"}
-	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGeminiImage, profile, []model.ChannelModelPriceTier{
+	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceType("minimax-h3-image"), profile, []model.ChannelModelPriceTier{
 		newSelectionPriceTier("tier-any", `{}`, "provider-image", "fixed_request"),
 	})
 
@@ -331,8 +263,8 @@ func TestResolveSystemChannelModelSelectionIgnoresStaleQualityWhenQualityIsUnsup
 }
 
 func TestResolveSystemChannelModelSelectionRejectsUnsupportedRequest(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGrokImage), "grok-image")
-	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGrokImage, profile, []model.ChannelModelPriceTier{
+	profile := selectionImageProfile()
+	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceType("minimax-h3-image"), profile, []model.ChannelModelPriceTier{
 		newSelectionPriceTier("tier-any", `{}`, "provider-image", "fixed_request"),
 	})
 
@@ -376,8 +308,8 @@ func TestResolveSystemChannelModelSelectionRejectsUnsupportedRequest(t *testing.
 }
 
 func TestResolveSystemChannelModelSelectionRejectsCorruptCapabilityConfig(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGrokImage), "grok-image")
-	svc, db, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGrokImage, profile, []model.ChannelModelPriceTier{
+	profile := selectionImageProfile()
+	svc, db, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceType("minimax-h3-image"), profile, []model.ChannelModelPriceTier{
 		newSelectionPriceTier("tier-any", `{}`, "provider-image", "fixed_request"),
 	})
 	if err := db.Model(&model.ChannelModel{}).Where("id = ?", channelModel.ID).Update("capability_config_json", "{").Error; err != nil {
@@ -426,7 +358,7 @@ func newSelectionPriceTier(id string, selector string, providerModelKey string, 
 }
 
 func TestImageResolutionPricingOnSystemChannel(t *testing.T) {
-	profile := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceGeminiImage), "gemini-image-model")
+	profile := DefaultModelCapabilityConfigForModel("minimax-h3-image", "MiniMax-H3-Image")
 	profile.Image.Quality = ImageQualityConfig{Supported: false, Default: "auto"}
 	profile.Image.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "2k", "4k"}, Default: "1k"}
 	profile.Image.Size = ImageSizeConfig{
@@ -439,7 +371,7 @@ func TestImageResolutionPricingOnSystemChannel(t *testing.T) {
 			{Tier: "4k", Ratio: "16:9", Size: "3840x2160", Width: 3840, Height: 2160},
 		},
 	}
-	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceGeminiImage, profile, []model.ChannelModelPriceTier{
+	svc, _, channel, channelModel := createSystemChannelSelectionFixture(t, "image", model.ChannelInterfaceType("minimax-h3-image"), profile, []model.ChannelModelPriceTier{
 		newSelectionPriceTier("tier-1k", `{"imageResolution":"1k"}`, "provider-1k", "fixed_request"),
 		newSelectionPriceTier("tier-2k", `{"imageResolution":"2k"}`, "provider-2k", "fixed_request"),
 		newSelectionPriceTier("tier-4k", `{"imageResolution":"4k"}`, "provider-4k", "fixed_request"),
@@ -650,4 +582,14 @@ func TestRoutedLogicalImageTaskWithoutClientInterfaceTypePersistsPixelSize(t *te
 	if cfg["size"] != "1536x2752" {
 		t.Fatalf("config.size = %#v, want 1536x2752", cfg["size"])
 	}
+}
+
+func selectionImageProfile() *ModelCapabilityConfig {
+	profile := DefaultModelCapabilityConfigForModel("minimax-h3-image", "MiniMax-H3-Image")
+	profile.Image.Quality = ImageQualityConfig{}
+	profile.Image.TransparentBackground = VideoBooleanConfig{}
+	profile.Image.MaxOutputs = 4
+	profile.Image.References.MaxImages = 1
+	profile.Image.Resolution = ImageResolutionConfig{Supported: true, Values: []string{"1k", "2k"}, Default: "2k"}
+	return profile
 }

@@ -15,12 +15,9 @@ import (
 	"mtdada/backend/internal/database"
 	"mtdada/backend/internal/model"
 	"mtdada/backend/internal/platform"
-	"mtdada/backend/internal/protocol"
 )
 
-// Logical selection and direct system-channel selection must
-// produce the same native Gemini request, without bypassing task admission.
-func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
+func TestProtocolTextMultimodalTaskRouting(t *testing.T) {
 	t.Setenv("AI_MODE", "live")
 	t.Setenv("TEXT_API_KEY", "")
 	t.Setenv("MTDADA_ALLOWED_PRIVATE_UPSTREAM_HOSTS", "127.0.0.1")
@@ -37,9 +34,6 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 	}
 	svc.pluginRuntime = center
 	userID := testGroupUserID(svc)
-	if err := db.Create(&model.CreditAccount{UserID: userID, AvailableMicrocredits: 1_000_000}).Error; err != nil {
-		t.Fatal(err)
-	}
 	picture := mediaTestPNG(t)
 	if err := os.MkdirAll(filepath.Join(svc.dataDir, "resources"), 0o700); err != nil {
 		t.Fatal(err)
@@ -53,7 +47,7 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 	var mu sync.Mutex
 	var bodies []map[string]any
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1beta/models/provider-text:generateContent" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("unexpected upstream request: %s %s", r.Method, r.URL.Path)
 		}
 		var body map[string]any
@@ -66,14 +60,10 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 		bodies = append(bodies, body)
 		mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"candidates":[{"content":{"role":"model","parts":[{"text":"recognized"}]}}]}`))
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"recognized"}}]}`))
 	}))
 	defer server.Close()
 	if err := db.Model(&channel).Updates(map[string]any{"base_url": server.URL, "api_key": "fixture-key", "api_format": "openai"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	channelModel.Protocol = model.ChannelInterfaceType("gemini-generate-content")
-	if err := db.Model(&channelModel).Update("protocol", channelModel.Protocol).Error; err != nil {
 		t.Fatal(err)
 	}
 	profile, err := normalizedChannelModelCapability(&channelModel, center.registrySnapshot())
@@ -130,17 +120,8 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 			if err != nil || result["text"] != "recognized" {
 				t.Fatalf("actual task provider result = %#v, err = %v", result, err)
 			}
-			var orders int64
-			if err := db.Model(&model.BillingOrder{}).Where("task_id = ?", task.ID).Count(&orders).Error; err != nil {
-				t.Fatal(err)
-			}
-			if orders != 1 {
-				t.Fatalf("billing orders = %d, want one", orders)
-			}
 		})
 	}
-	// Reject at actual admission before reserving any additional credits or
-	// dispatching the provider, regardless of which catalog selected the channel.
 	profile.Text.References.MaxImages = 0
 	if err := db.Model(&channelModel).Update("capability_config_json", mustEncodeModelCapabilityConfig(t, profile)).Error; err != nil {
 		t.Fatal(err)
@@ -171,15 +152,12 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 			t.Fatalf("non-vision model accepted image input with frontend models=%v", frontend)
 		}
 	}
-	var orders, tasks int64
-	if err := db.Model(&model.BillingOrder{}).Count(&orders).Error; err != nil {
-		t.Fatal(err)
-	}
+	var tasks int64
 	if err := db.Model(&model.Task{}).Count(&tasks).Error; err != nil {
 		t.Fatal(err)
 	}
-	if orders != 2 || tasks != 2 {
-		t.Fatalf("rejected admission created work: orders=%d tasks=%d, want two successful tasks only", orders, tasks)
+	if tasks != 2 {
+		t.Fatalf("created %d tasks, want two successful tasks only", tasks)
 	}
 	mu.Lock()
 	defer mu.Unlock()
@@ -187,93 +165,31 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 		t.Fatalf("upstream calls = %d, want exactly one per mode", len(bodies))
 	}
 	for _, body := range bodies {
-		assertProtocolTextMultimodalGeminiContents(t, body, prompt, base64.StdEncoding.EncodeToString(picture))
+		assertProtocolTextMultimodalContents(t, body, prompt, base64.StdEncoding.EncodeToString(picture))
 	}
 	if !reflect.DeepEqual(bodies[0], bodies[1]) {
 		t.Fatalf("same channel and input produced different requests: logical=%#v direct=%#v", bodies[0], bodies[1])
 	}
 }
 
-func assertProtocolTextMultimodalGeminiContents(t *testing.T, body any, prompt, imageBase64 string) {
+func assertProtocolTextMultimodalContents(t *testing.T, body map[string]any, prompt, imageBase64 string) {
 	t.Helper()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var decoded map[string]any
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		t.Fatal(err)
-	}
-	want := []any{map[string]any{"role": "user", "parts": []any{
-		map[string]any{"text": prompt},
-		map[string]any{"inlineData": map[string]any{"mimeType": "image/png", "data": imageBase64}},
+	want := []any{map[string]any{"role": "user", "content": []any{
+		map[string]any{"type": "text", "text": prompt},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64," + imageBase64}},
 	}}}
-	if !reflect.DeepEqual(decoded["contents"], want) {
-		t.Fatalf("Gemini contents must contain a scalar text part and exactly one native image part: got %#v, want %#v", decoded["contents"], want)
+	if !reflect.DeepEqual(body["messages"], want) {
+		t.Fatalf("got %#v, want %#v", body["messages"], want)
 	}
 }
 
-// Bootstrap must replace the old text=array mapping from the
-// installed official artifact, even when an administrator disabled the plugin.
-func TestProtocolTextMultimodalOfficialPackageRefresh(t *testing.T) {
-	packagePath := filepath.Join("..", "..", "..", "plugin-packages", "google-gemini-generate-content.mtdada-plugin")
-	data, err := os.ReadFile(packagePath)
+func saveAdmissionFeatures(t *testing.T, s *Service, value FeatureAvailability) {
+	t.Helper()
+	encoded, err := json.Marshal(value)
 	if err != nil {
 		t.Fatal(err)
 	}
-	pkg, err := protocol.ParsePluginPackage(data)
-	if err != nil {
+	if err := s.repo.SaveSystemSetting(&model.SystemSetting{Key: featureAvailabilitySettingKey, ValueJSON: string(encoded)}); err != nil {
 		t.Fatal(err)
 	}
-	stale := pkg.Manifest
-	stale.Metadata.Enabled = false
-	stale.Contributes.Providers[0].Create.Body = map[string]any{"contents": []any{map[string]any{"role": "user", "parts": []any{map[string]any{"text": map[string]any{"$ref": "request.messages.0.content"}}}}}}
-	staleRaw, err := json.Marshal(stale)
-	if err != nil {
-		t.Fatal(err)
-	}
-	records, err := json.Marshal([]pluginRegistryRecord{{ID: stale.Metadata.ID, Raw: staleRaw, Source: PluginOriginOfficial, FileName: filepath.Base(packagePath), PackageSHA256: "stale-multimodal-mapping"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dataDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dataDir, "plugin_registry.json"), records, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	center, err := newPluginRuntime(dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, item := range center.list() {
-		if item.Manifest.ID == stale.Metadata.ID {
-			found = true
-			if item.Status != "disabled" || item.SHA256 == "" || item.SHA256 == "stale-multimodal-mapping" {
-				t.Fatalf("refresh did not preserve disabled state and replace package hash: %#v", item)
-			}
-		}
-	}
-	if !found {
-		t.Fatal("refreshed official Gemini plugin is missing")
-	}
-	registry := center.registrySnapshot()
-	if registry.IsCapability("gemini-generate-content", protocol.CapabilityText) {
-		t.Fatal("refresh unexpectedly enabled the disabled provider")
-	}
-	// Disabled providers intentionally resolve to an unavailable adapter. Only
-	// after asserting bootstrap preserved that state, explicitly enable this
-	// isolated fixture to exercise the refreshed installed mapping.
-	if _, err := center.setEnabled(stale.Metadata.ID, true); err != nil {
-		t.Fatal(err)
-	}
-	adapter, ok := center.registrySnapshot().Resolve("gemini-generate-content")
-	if !ok {
-		t.Fatal("installed Gemini adapter is missing")
-	}
-	input := mtdadaGenerationInput{Mode: "text", Prompt: "Describe the product image.", Config: providerConfig{Model: "provider-text", InterfaceType: "gemini-generate-content"}, ReferenceImages: []providerMedia{{DataURL: "data:image/png;base64,aW1hZ2U=", MimeType: "image/png"}}}
-	spec, err := adapter.BuildCreate(context.Background(), protocol.RequestContext{Request: protocolRequestFromInput(input)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertProtocolTextMultimodalGeminiContents(t, spec.Body, input.Prompt, "aW1hZ2U=")
 }

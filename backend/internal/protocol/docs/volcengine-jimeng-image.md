@@ -23,7 +23,7 @@
 ```json
 {
   "req_key":"YOUR_JIMENG_REQ_KEY",
-  "prompt":"悬疑短剧分镜，楼道尽头的逆光人影",
+  "prompt":"悬疑电影分镜，楼道尽头的逆光人影",
   "image_urls":["https://example.com/reference.png"],
   "width":1536,
   "height":1024,

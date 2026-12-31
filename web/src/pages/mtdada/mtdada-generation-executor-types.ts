@@ -4,7 +4,6 @@ import type { NodeGenerationContext } from "@/components/mtdada/mtdada-node-gene
 import type { GenerationTask } from "@/services/api/task-center";
 import type { AiConfig } from "@/stores/use-config-store";
 import type { StyleExecutionPlan } from "@/lib/mtdada/style-profile";
-import type { SkillRuntimeMetadata } from "@/services/skill-runtime";
 import type { MtdadaConnection, MtdadaNodeData } from "@/types/mtdada";
 
 export type MtdadaGenerationExecutorDependencies = {
@@ -33,7 +32,6 @@ export type MtdadaGenerationExecution = MtdadaGenerationExecutorDependencies & {
     controller: AbortController;
     editingTextNode: boolean;
     styleMetadata: { styleProfileJson?: string; styleExecutionPlan?: StyleExecutionPlan };
-    skillMetadata: SkillRuntimeMetadata;
     taskContext?: { conversationId?: string; messageId?: string };
     retryContext?: { retryOf: string; attemptGroupId: string; clientOperationId: string };
     registerPendingNodeIds: (nodeIds: string[]) => void;

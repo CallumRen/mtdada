@@ -48,18 +48,15 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	input := mtdadaGenerationInput{Mode: "video", Prompt: "街道全景", Config: providerConfig{BaseURL: server.URL, APIKey: "test", Model: "kling-4.0", InterfaceType: "kling-v4-official"}}
+	input := mtdadaGenerationInput{Mode: "video", Prompt: "街道全景", Config: seedPollingChannel(t, db, "video", "kling-v4-official", "kling-4.0", server.URL)}
 	encoded, err := json.Marshal(input)
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	task := model.Task{ID: newID(), UserID: "local-user", Type: "mtdada_video", StartedAt: &start, Status: model.TaskStatusRunning, InputJSON: string(encoded), BillingOrderID: newID()}
-	order := model.BillingOrder{ID: task.BillingOrderID, UserID: task.UserID, TaskID: task.ID, IdempotencyKey: newID(), Status: model.BillingStatusRunning}
-	for _, item := range []any{&task, &order} {
-		if err := db.Create(item).Error; err != nil {
-			t.Fatal(err)
-		}
+	task := model.Task{ID: newID(), UserID: "local-user", Type: "mtdada_video", StartedAt: &start, Status: model.TaskStatusRunning, InputJSON: string(encoded)}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
 	}
 	for range 2 {
 		stored, err := service.repo.Task(task.ID)
@@ -84,10 +81,6 @@ func TestKlingDetachedPollingKeepsCreationReceipt(t *testing.T) {
 	if err != nil || state.Status != protocol.StatusSucceeded || state.Result == nil || len(state.Result.Videos) != 1 || posts != 1 || gets != 2 {
 		t.Fatalf("result=%v err=%v, POST=%d GET=%d", state, err, posts, gets)
 	}
-	updated, err := service.repo.BillingOrder(order.ID)
-	if err != nil || updated.ProviderRequestID != id {
-		t.Fatalf("order=%+v err=%v", updated, err)
-	}
 	var root model.ApiCallLog
 	if err := db.First(&root, "task_id = ? AND request_kind = 'create'", task.ID).Error; err != nil {
 		t.Fatal(err)
@@ -103,7 +96,7 @@ func TestProtocolCreateIDUsesDeclaredMeaningOfRequestID(t *testing.T) {
 		_, _ = w.Write([]byte(`{"code":0,"request_id":"upstream-id"}`))
 	}))
 	defer server.Close()
-	for _, tc := range []struct{ plugin, model, expected string }{{"fal-queue-video", "model", "upstream-id"}, {"kling-v4-official", "kling-4.0", ""}} {
+	for _, tc := range []struct{ plugin, model, expected string }{{"kling-v4-official", "kling-4.0", ""}} {
 		adapter := loadOfficialProtocolAdapterForTest(t, tc.plugin+".mtdada-plugin")
 		input := mtdadaGenerationInput{Mode: "video", Prompt: "全景", Config: providerConfig{BaseURL: server.URL, APIKey: "test", Model: tc.model, InterfaceType: tc.plugin}}
 		request := protocolRequestFromInput(input)

@@ -9,7 +9,12 @@ import { IMAGE_RATIOS, IMAGE_RESOLUTIONS, imagePresetForRatio, imagePresetValue,
 import { imageQualityLabel } from "../src/lib/image-quality";
 import { buildImageResolutionOptions } from "../src/lib/image-resolution-tiers";
 import { resolveImageRequestSize, validateImageSize } from "../src/services/api/image-validation";
-import { buildGeminiImageGenerationConfig } from "../src/lib/gemini-image";
+
+function ratioProfile() {
+    const profile = defaultImageCapabilityConfig();
+    profile.size = { parameter: "aspect_ratio", values: [...IMAGE_RATIOS], default: "1:1", allowCustom: false };
+    return profile;
+}
 
 describe("统一图片分辨率与宽高比", () => {
     test("画质公共映射覆盖创作与画布使用的 xhigh、max", () => {
@@ -17,8 +22,8 @@ describe("统一图片分辨率与宽高比", () => {
         expect(imageQualityLabel("MAX")).toBe("最高");
     });
 
-    test("Seedream 5.0 shows 1.5K and retains the exact official 2K wide size", () => {
-        const profile = defaultImageCapabilityConfig("km-kemei-seedream", "doubao-seedream-5-0-pro-260628");
+    test("Seedream 5.5 shows 1.5K and retains the exact official 2K wide size", () => {
+        const profile = defaultImageCapabilityConfig("volcengine-ark-image", "doubao-seedream-5-5-261028");
         const intermediate = renderToStaticMarkup(<ImageSizePicker profile={profile} size="1536x1536" onChange={() => {}} />);
         expect(intermediate).toMatch(/aria-pressed="true"[^>]*>1\.5K/);
         expect(intermediate).toContain("1536 × 1536 px");
@@ -31,10 +36,10 @@ describe("统一图片分辨率与宽高比", () => {
         expect(resolveImageRequestSize(profile, "auto", "1536x1536")?.value).toBe("1536x1536");
     });
     test("管理员档位开关按已有比例启用，部分比例不显示为关闭", () => {
-        for (const model of ["midjourney-1k", "midjourney-2k"]) {
-            const profile = defaultImageCapabilityConfig("cangyuan-midjourney-v82", model);
+        for (const active of ["1k", "2k"] as const) {
+            const profile = defaultImageCapabilityConfig("openai-image");
+            profile.size = imageSizeConfigWithPresets(profile, IMAGE_RATIOS.map((ratio) => imagePresetForRatio(active, ratio)));
             const editor = renderToStaticMarkup(<ImageSizePresetsEditor profile={profile} onChange={() => {}} />);
-            const active = model === "midjourney-2k" ? "2k" : "1k";
             for (const tier of IMAGE_RESOLUTIONS) {
                 const button = [...editor.matchAll(/<button\b[^>]*>/g)].map((match) => match[0]).find((tag) => tag.includes(`aria-label="启用 ${tier.toUpperCase()} 规格"`));
                 expect(button).toBeDefined();
@@ -48,8 +53,9 @@ describe("统一图片分辨率与宽高比", () => {
         expect(button).toContain('aria-checked="true"');
     });
 
-    test("默认 Gemini 质量枚举不能把未启用的 1K 显示出来", () => {
-        const profile = defaultImageCapabilityConfig("gemini-image", "nano-banana-pro-4k");
+    test("默认质量枚举不能把未启用的 1K 显示出来", () => {
+        const profile = ratioProfile();
+        profile.resolutionUsesQuality = true;
         profile.size = imageSizeConfigWithPresets(profile, IMAGE_RATIOS.map((ratio) => imagePresetForRatio("4k", ratio)));
         expect(profile.quality.supported).toBe(true);
         expect(imageTierAvailable(profile, "4k")).toBe(true);
@@ -60,7 +66,7 @@ describe("统一图片分辨率与宽高比", () => {
     });
 
     test("无质量参数的固定 4K 模型保留管理员档位，重开及自定义比例不回退 1K", () => {
-        const profile = defaultImageCapabilityConfig("gemini-image", "nano-banana-pro-4k");
+        const profile = ratioProfile();
         profile.quality = { supported: false, values: [], default: "auto" };
         profile.size = imageSizeConfigWithPresets(profile, IMAGE_RATIOS.map((ratio) => imagePresetForRatio("4k", ratio)));
         expect(imageTierAvailable(profile, "4k")).toBe(true);
@@ -79,7 +85,7 @@ describe("统一图片分辨率与宽高比", () => {
     });
 
     test("无质量参数时管理员启用的 1K 和 4K 都对用户开放，未启用的 2K 仍隐藏", () => {
-        const profile = defaultImageCapabilityConfig("gemini-image", "test");
+        const profile = ratioProfile();
         profile.quality = { supported: false, values: [], default: "auto" };
         profile.size = imageSizeConfigWithPresets(profile, [...IMAGE_RATIOS.flatMap((ratio) => [imagePresetForRatio("1k", ratio), imagePresetForRatio("4k", ratio)])]);
         expect(imageTierAvailable(profile, "1k")).toBe(true);
@@ -87,7 +93,7 @@ describe("统一图片分辨率与宽高比", () => {
         expect(imageTierAvailable(profile, "2k")).toBe(false);
         expect(imageQualityForSelection(profile, "4k")).toBe("4k");
         expect(normalizeImageValue(profile, { size: "16:9", quality: "4k" }).quality).toBe("4k");
-        expect(buildGeminiImageGenerationConfig("16:9", "4k").imageConfig).toEqual({ aspectRatio: "16:9", imageSize: "4K" });
+        expect(imagePresetValue(profile, imagePresetForRatio("4k", "16:9"))).toBe("16:9");
         const picker = renderToStaticMarkup(<ImageSizePicker profile={profile} size="16:9" onChange={() => {}} />);
         expect(picker).toMatch(/<button[^>]*>1K/);
         expect(picker).toMatch(/<button[^>]*>4K/);
@@ -102,7 +108,7 @@ describe("统一图片分辨率与宽高比", () => {
     });
 
     test("真实图片质量字段不被分辨率预设推断覆盖", () => {
-        const profile = defaultImageCapabilityConfig("gemini-image", "test");
+        const profile = ratioProfile();
         profile.quality = { supported: true, values: ["auto", "low", "medium", "high"], default: "auto" };
         profile.size = imageSizeConfigWithPresets(profile, [imagePresetForRatio("2k", "16:9"), imagePresetForRatio("4k", "16:9")]);
         expect(normalizeImageValue(profile, { size: "16:9", quality: "auto" }).quality).toBe("auto");
@@ -183,21 +189,24 @@ describe("统一图片分辨率与宽高比", () => {
     });
 
     test("比例协议分别发送比例和分辨率，不把自定义权限当作 4K 能力", () => {
-        const grok = defaultImageCapabilityConfig("grok-image", "grok-imagine-image");
-        grok.size.allowCustom = true;
-        expect(imageTierAvailable(grok, "4k")).toBe(false);
-        expect(imageSizePresets(grok).some((preset) => preset.tier === "4k")).toBe(false);
-        const gemini = defaultImageCapabilityConfig("gemini-image", "test");
+        const limited = ratioProfile();
+        limited.size = imageSizeConfigWithPresets(limited, [imagePresetForRatio("2k", "16:9")]);
+        limited.size.allowCustom = true;
+        expect(imageTierAvailable(limited, "4k")).toBe(false);
+        expect(imageSizePresets(limited).some((preset) => preset.tier === "4k")).toBe(false);
+        const profile = ratioProfile();
+        profile.resolutionUsesQuality = true;
         const preset = imagePresetForRatio("4k", "16:9");
-        expect(buildGeminiImageGenerationConfig(imagePresetValue(gemini, preset), imageQualityForTier(gemini, "4k")).imageConfig).toEqual({ aspectRatio: "16:9", imageSize: "4K" });
-        gemini.size.allowCustom = true;
-        const reopened = renderToStaticMarkup(<ImageSizePicker profile={gemini} size="17:11" quality="high" onChange={() => {}} />);
+        profile.size = imageSizeConfigWithPresets(profile, [preset]);
+        expect(imagePresetValue(profile, preset)).toBe("16:9");
+        profile.size.allowCustom = true;
+        const reopened = renderToStaticMarkup(<ImageSizePicker profile={profile} size="17:11" quality="high" onChange={() => {}} />);
         expect(reopened).toMatch(/aria-pressed="true"[^>]*>4K/);
         expect(reopened).toContain("17:11");
     });
 
     test("比例与档位的组合必须在该档位配置中，允许自定义则放开比例", () => {
-        const profile = defaultImageCapabilityConfig("gemini-image", "test");
+        const profile = ratioProfile();
         profile.size = imageSizeConfigWithPresets(profile, [imagePresetForRatio("1k", "1:1"), imagePresetForRatio("2k", "16:9")]);
         expect(() => resolveImageRequestSize(profile, "medium", "1:1")).toThrow("当前分辨率");
         expect(resolveImageRequestSize(profile, "medium", "16:9")).toEqual({ parameter: "aspect_ratio", value: "16:9" });
@@ -206,7 +215,10 @@ describe("统一图片分辨率与宽高比", () => {
     });
 
     test("管理员固定显示三档，用户端隐藏未支持档位，不发送尺寸时隐藏", () => {
-        const profile = defaultImageCapabilityConfig("grok-image", "grok-imagine-image");
+        const profile = ratioProfile();
+        profile.resolution = { supported: true, values: ["1k", "2k"], default: "1k" };
+        profile.quality = { supported: false, values: [], default: "auto" };
+        profile.size = imageSizeConfigWithPresets(profile, [imagePresetForRatio("1k", "16:9"), imagePresetForRatio("2k", "16:9")]);
         profile.size.allowCustom = true;
         const editor = renderToStaticMarkup(<ImageSizePresetsEditor profile={profile} onChange={() => {}} />);
         for (const label of ["1K", "2K", "4K"]) expect(editor).toMatch(new RegExp(`<strong[^>]*>${label}</strong>`));
@@ -220,8 +232,8 @@ describe("统一图片分辨率与宽高比", () => {
     });
 
     test("空档位始终隐藏，允许自定义也不显示；旧尺寸不导致比例区域为空", () => {
-        for (const protocol of ["openai-image", "gemini-image"]) {
-            const profile = defaultImageCapabilityConfig(protocol, "test");
+        for (const profile of [defaultImageCapabilityConfig("openai-image"), ratioProfile()]) {
+            profile.resolutionUsesQuality = profile.size.parameter === "aspect_ratio";
             profile.size = imageSizeConfigWithPresets(profile, [imagePresetForRatio("1k", "1:1"), imagePresetForRatio("4k", "16:9")]);
             for (const allowCustom of [false, true]) {
                 profile.size.allowCustom = allowCustom;

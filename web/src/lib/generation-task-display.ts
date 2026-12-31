@@ -72,7 +72,7 @@ export function generationTaskStatusLabel(task: GenerationTaskDisplayTarget) {
 }
 
 export function generationTaskStageLabel(task: GenerationTaskDisplayTarget) {
-    if (isGenerationTaskSubmissionUncertain(task)) return "为避免重复扣费，未自动重试";
+    if (isGenerationTaskSubmissionUncertain(task)) return "为避免重复提交，未自动重试";
     // 状态标签已表达“保存中”，这里补充保存的真实进展（正常保存 / 失败后自动重试 / 等待保存）。
     if (generationTaskSaving(task) && (task.status === "queued" || task.status === "running")) return savingStageLabels[generationTaskSavingState(task.stage)];
     switch (task.stage) {
@@ -220,7 +220,7 @@ export function generationPhaseHint(phase: GenerationPhase, kind?: GenerationMed
             return saving === "retrying" ? "作品已生成，正在自动重试保存，不会重新生成" : saving === "waiting" ? "作品已生成，轮到后自动保存" : "作品已生成，正在存入素材库";
         }
         case "uncertain":
-            return "为避免重复扣费，未自动重试";
+            return "为避免重复提交，未自动重试";
         default:
             return "";
     }

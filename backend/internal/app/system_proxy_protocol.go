@@ -12,8 +12,7 @@ import (
 )
 
 type SystemProxyContract struct {
-	protocolID model.ChannelInterfaceType
-	metadata   protocol.Metadata
+	metadata protocol.Metadata
 }
 
 func apiCallProtocol(metadata protocol.Metadata) model.APICallProtocol {
@@ -31,7 +30,7 @@ func (contract SystemProxyContract) LogProtocol() model.APICallProtocol {
 }
 
 func (s *Service) ResolveSystemProxyContract(protocolID model.ChannelInterfaceType, digest string) (SystemProxyContract, error) {
-	contract := SystemProxyContract{protocolID: protocolID}
+	contract := SystemProxyContract{}
 	if protocolID == "" {
 		return contract, nil
 	}
@@ -52,17 +51,14 @@ func (contract SystemProxyContract) DeclaredPostPaths() []string {
 	if metadata.Execution != "declarative" {
 		return nil
 	}
-	paths := make([]string, 0, 2)
-	for _, summary := range []string{metadata.Create, metadata.Agent} {
-		method, path, found := strings.Cut(strings.TrimSpace(summary), " ")
-		if !found || !strings.EqualFold(strings.TrimSpace(method), http.MethodPost) {
-			continue
-		}
-		if normalized := systemProxyComparablePath(path); normalized != "" && !containsCapabilityString(paths, normalized) {
-			paths = append(paths, normalized)
-		}
+	method, path, found := strings.Cut(strings.TrimSpace(metadata.Create), " ")
+	if !found || !strings.EqualFold(strings.TrimSpace(method), http.MethodPost) {
+		return nil
 	}
-	return paths
+	if normalized := systemProxyComparablePath(path); normalized != "" {
+		return []string{normalized}
+	}
+	return nil
 }
 
 // systemProxyComparablePath 去掉声明路径开头的版本前缀和查询串。浏览器只发 /chat/completions 这类
@@ -87,25 +83,12 @@ func systemProxyComparablePath(path string) string {
 }
 
 func (contract SystemProxyContract) ApplyAuth(req *http.Request, channel *model.ModelChannel) error {
-	protocolID, metadata := contract.protocolID, contract.metadata
-	if metadata.Execution == "declarative" && strings.TrimSpace(metadata.Auth.Type) != "" {
-		config := providerConfig{APIKey: channel.APIKey, SecretKey: channel.SecretKey, APIFormat: channelAPIFormatForProtocol(channel.APIFormat, protocolID)}
-		return applyProtocolAuth(req, config, metadata.Auth)
+	config := providerConfig{APIKey: channel.APIKey, SecretKey: channel.SecretKey}
+	if contract.metadata.Execution == "declarative" {
+		return applyProtocolAuth(req, config, contract.metadata.Auth)
 	}
-	applySystemProxyBuiltinAuth(req, channel.APIKey, protocolID)
+	applyProviderAuth(req, config)
 	return nil
-}
-
-func applySystemProxyBuiltinAuth(req *http.Request, apiKey string, protocolID model.ChannelInterfaceType) {
-	switch protocolID {
-	case model.ChannelInterfaceGeminiVeo, model.ChannelInterfaceGeminiImage:
-		req.Header.Set("x-goog-api-key", apiKey)
-	case model.ChannelInterfaceClaudeAPI:
-		req.Header.Set("x-api-key", apiKey)
-		req.Header.Set("anthropic-version", "2023-06-01")
-	default:
-		req.Header.Set("Authorization", "Bearer "+apiKey)
-	}
 }
 
 // SystemProxyChatCompletionPath 判断代理路径是不是 Chat Completions 请求，决定是否补 stream usage。

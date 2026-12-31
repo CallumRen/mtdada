@@ -182,17 +182,12 @@ describe("site traffic fixed registry", () => {
             ["/mtdada/private-project?title=private#prompt", "mtdada"],
             ["/assets", "assets"],
             ["/tasks", "history"],
-            ["/ecommerce", "ecommerce"],
-            ["/projects/new", "drama"],
-            ["/projects/private/e/private-episode", "drama"],
-            ["/skills/private/edit", "skills"],
-            ["/referral", "referral"],
             ["/toolbox/image", "tools_image"],
             ["/toolbox/video", "tools_video"],
         ];
         for (const [path, page] of cases) expect(resolveSiteTrafficPage(path)).toBe(page);
-        expect(Object.keys(siteTrafficPageLabels)).toHaveLength(13);
-        expect(Object.keys(siteTrafficActionLabels)).toHaveLength(7);
+        expect(Object.keys(siteTrafficPageLabels)).toHaveLength(7);
+        expect(Object.keys(siteTrafficActionLabels)).toHaveLength(5);
     });
 
     test("excludes disabled pages, unknown paths, admin, labs and redirect-only screens", () => {
@@ -271,7 +266,7 @@ describe("site traffic page lifecycle and privacy", () => {
 
     test("anonymous direct protected routes wait for auth and never count the redirecting page", async () => {
         const clock = makeClock();
-        for (const pathname of ["/ecommerce", "/referral", "/mtdada/guest-project", "/assets"]) {
+        for (const pathname of ["/mtdada/guest-project", "/assets"]) {
             useUserStore.setState({ hydrated: false, user: null });
             const tab = makeTab(clock);
             const router = makeRouter(pathname);
@@ -280,7 +275,7 @@ describe("site traffic page lifecycle and privacy", () => {
             expect(events(tab)).toHaveLength(0);
             expect(tab.reads()).toBe(0);
             useUserStore.setState({ hydrated: true });
-            tab.collector.trackAction("open_ecommerce");
+            tab.collector.trackAction("new_mtdada");
             router.notify();
             await clock.advance(1000);
             expect(events(tab)).toHaveLength(0);
@@ -306,9 +301,6 @@ describe("site traffic page lifecycle and privacy", () => {
             ["/toolbox/image", "tools_image", "imageWorkbenchEnabled"],
             ["/toolbox/video", "tools_video", "videoWorkbenchEnabled"],
             ["/tasks", "history", "taskCenterEnabled"],
-            ["/projects", "drama", "shortDramaEnabled"],
-            ["/projects/new", "drama", "shortDramaEnabled"],
-            ["/projects/private/e/episode", "drama", "shortDramaEnabled"],
         ] as const) {
             useUserStore.setState({ features: { ...useUserStore.getState().features, [feature]: false } });
             const tab = makeTab(clock);
@@ -342,7 +334,7 @@ describe("site traffic page lifecycle and privacy", () => {
         const clock = makeClock();
         useUserStore.setState({ hydrated: false, user: null });
         const tab = makeTab(clock);
-        const router = makeRouter("/ecommerce");
+        const router = makeRouter("/assets");
         const dispose = tab.collector.install(router.source);
         useUserStore.setState({ user: { id: "private-account-not-collected", username: "private-user", displayName: "private-name", role: "user", status: "active" } });
         await clock.advance(1000);
@@ -350,7 +342,7 @@ describe("site traffic page lifecycle and privacy", () => {
         expect(tab.reads()).toBe(0);
         useUserStore.setState({ hydrated: true });
         await clock.advance(600);
-        expect(events(tab).map((event) => event.page)).toEqual(["ecommerce"]);
+        expect(events(tab).map((event) => event.page)).toEqual(["assets"]);
         router.notify();
         useUserStore.setState({ user: { ...useUserStore.getState().user!, displayName: "another-private-name" } });
         await clock.advance(600);
@@ -549,7 +541,7 @@ describe("site traffic page lifecycle and privacy", () => {
         left.collector.trackAction("open_create");
         await clock.advance(600);
         await clock.advance(29 * 60_000);
-        right.collector.trackAction("open_ecommerce");
+        right.collector.trackAction("new_mtdada");
         await clock.advance(600);
         expect(events(right)[1].sessionId).toBe(original.sessionId);
         const lastActivity = shared.values.get("site-traffic:session");
@@ -559,7 +551,7 @@ describe("site traffic page lifecycle and privacy", () => {
         await settle();
         expect(shared.values.get("site-traffic:session")).toBe(lastActivity);
         expect(events(right)).toHaveLength(2);
-        left.collector.trackAction("creation_submit_agent");
+        left.collector.trackAction("creation_submit_video");
         await clock.advance(600);
         expect(events(left).at(-1)?.sessionId).not.toBe(original.sessionId);
         expect(events(left).at(-1)?.visitorId).toBe(original.visitorId);
@@ -584,15 +576,11 @@ describe("site traffic page lifecycle and privacy", () => {
 describe("site traffic explicit production wiring", () => {
     const source = (path: string) => readFile(new URL(`../src/${path}`, import.meta.url), "utf8");
 
-    test("main and standalone welcome own installation outside StrictMode and dispose on HMR", async () => {
+    test("main owns installation outside StrictMode and dispose on HMR", async () => {
         const main = await source("application.tsx");
         expect(main).toContain("const disposeTraffic = installSiteTrafficCollector(router)");
         expect(main.indexOf("installSiteTrafficCollector(router)")).toBeGreaterThan(main.indexOf("</React.StrictMode>"));
         expect(main).toContain("import.meta.hot.dispose(disposeTraffic)");
-        const welcome = await source("welcome-application.tsx");
-        expect(welcome).toContain("disposeTraffic = installSiteTrafficCollector()");
-        expect(welcome.indexOf("disposeTraffic = installSiteTrafficCollector()")).toBeGreaterThan(welcome.indexOf("welcomeEnabled !== true"));
-        expect(welcome).toContain("disposeTraffic?.()");
         expect(await source("lib/site-traffic.ts")).not.toMatch(/from ["'].*services/);
     });
 
@@ -617,11 +605,8 @@ describe("site traffic explicit production wiring", () => {
         expect(mtdada.match(/trackSiteTrafficAction\(/g)).toHaveLength(1);
         expect(await source("pages/mtdada/use-mtdada-project-lifecycle.ts")).toMatch(/const createAndOpenProject = useCallback\(\(\) => \{\s*trackSiteTrafficAction\("new_mtdada"\);/);
         expect(await source("pages/create/creation-recent-mtdada-boards.tsx")).toContain('trackSiteTrafficAction("new_mtdada")');
-        expect(await source("pages/inspirations/index.tsx")).not.toContain("trackSiteTrafficAction");
-        expect(await source("pages/create/creation-agent-entry.tsx")).not.toContain("trackSiteTrafficAction");
         const sidebar = await source("components/layout/workspace-sidebar-nav.tsx");
         expect(sidebar).toContain('if (item.to === "/" || item.to === "/create") trackSiteTrafficAction("open_create")');
-        expect(sidebar).toContain('if (item.to === "/ecommerce") trackSiteTrafficAction("open_ecommerce")');
     });
 });
 
@@ -691,7 +676,7 @@ describe("site traffic bounded delivery", () => {
         for (let index = 0; index < 300; index += 1) tab.collector.trackAction("open_create");
         await clock.advance(600);
         expect(attempts).toHaveLength(1);
-        for (let index = 0; index < 200; index += 1) tab.collector.trackAction("open_ecommerce");
+        for (let index = 0; index < 200; index += 1) tab.collector.trackAction("new_mtdada");
         await clock.advance(60_000);
         expect(attempts).toHaveLength(1);
         release?.();

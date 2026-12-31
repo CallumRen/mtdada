@@ -30,7 +30,7 @@ function mediaAttachment(id: string, type: string): CreationAttachment {
 describe("creation references", () => {
     test("removes attachments and prompt tokens beyond the current model limit", () => {
         const attachments = [imageAttachment("first"), imageAttachment("second"), imageAttachment("third")];
-        const references = buildCreationMentionReferences([], attachments);
+        const references = buildCreationMentionReferences(attachments);
         const result = reconcileCreationAttachmentLimit(attachments, references, 1);
         const prompt = references.map(mtdadaResourceMentionToken).join(" ");
         const nextPrompt = removeCreationReferenceTokens(prompt, result.removedReferences);
@@ -44,7 +44,7 @@ describe("creation references", () => {
 
     test("returns the original attachment list when it is already within the limit", () => {
         const attachments = [imageAttachment("first")];
-        const result = reconcileCreationAttachmentLimit(attachments, buildCreationMentionReferences([], attachments), 1);
+        const result = reconcileCreationAttachmentLimit(attachments, buildCreationMentionReferences(attachments), 1);
 
         expect(result.attachments).toBe(attachments);
         expect(result.removedReferences).toEqual([]);
@@ -52,7 +52,7 @@ describe("creation references", () => {
 
     test("视频参考内容分别遵守图片、视频和音频上限", () => {
         const attachments = [imageAttachment("image-1"), mediaAttachment("video-1", "video/mp4"), imageAttachment("image-2"), mediaAttachment("audio-1", "audio/mpeg"), mediaAttachment("video-2", "video/mp4")];
-        const references = buildCreationMentionReferences([], attachments);
+        const references = buildCreationMentionReferences(attachments);
         const result = reconcileCreationAttachmentLimits(attachments, references, { maxImages: 1, maxVideos: 2, maxAudios: 0 });
 
         expect(result.attachments.map((attachment) => attachment.id)).toEqual(["image-1", "video-1", "video-2"]);
@@ -61,7 +61,7 @@ describe("creation references", () => {
 
     test("视频参考内容在各类型均未超限时保留原数组", () => {
         const attachments = [imageAttachment("image"), mediaAttachment("video", "video/mp4"), mediaAttachment("audio", "audio/mpeg")];
-        const result = reconcileCreationAttachmentLimits(attachments, buildCreationMentionReferences([], attachments), { maxImages: 1, maxVideos: 1, maxAudios: 1 });
+        const result = reconcileCreationAttachmentLimits(attachments, buildCreationMentionReferences(attachments), { maxImages: 1, maxVideos: 1, maxAudios: 1 });
 
         expect(result.attachments).toBe(attachments);
         expect(result.removedReferences).toEqual([]);
@@ -76,7 +76,7 @@ describe("creation references", () => {
 
     test("文档附件会作为文本资源参与引用", () => {
         const attachment: CreationAttachment = { id: "document", name: "script.pdf", type: "application/pdf", url: "https://example.com/script.pdf", storageKey: "resource:document", bytes: 1024, previewUrl: "" };
-        const [reference] = buildCreationMentionReferences([], [attachment]);
+        const [reference] = buildCreationMentionReferences([attachment]);
 
         expect(creationAttachmentKind(attachment)).toBe("file");
         expect(reference.kind).toBe("text");
@@ -85,7 +85,7 @@ describe("creation references", () => {
 
     test("不同附件类型分别按自己的引入顺序编号", () => {
         const audio: CreationAttachment = { id: "audio", name: "audio.mp3", type: "audio/mpeg", url: "blob:audio", storageKey: "audio:key", previewUrl: "" };
-        const references = buildCreationMentionReferences([], [imageAttachment("first"), audio, imageAttachment("second")]);
+        const references = buildCreationMentionReferences([imageAttachment("first"), audio, imageAttachment("second")]);
 
         expect(references.map((reference) => reference.label)).toEqual(["图片1", "音频1", "图片2"]);
     });
@@ -100,12 +100,12 @@ describe("creation references", () => {
 
     test("替换图片时保留目标位置且提示词无需修改", () => {
         const attachments = [imageAttachment("first"), imageAttachment("second"), imageAttachment("third")];
-        const references = buildCreationMentionReferences([], attachments);
+        const references = buildCreationMentionReferences(attachments);
         const oldToken = mtdadaResourceMentionToken(references[1]);
         const replacement = imageAttachment("replacement");
 
         const result = replaceCreationAttachmentReference(`让 ${oldToken} 靠近 ${oldToken}`, attachments, "second", replacement);
-        const nextReferences = buildCreationMentionReferences([], result.attachments);
+        const nextReferences = buildCreationMentionReferences(result.attachments);
         const replacementReference = nextReferences.find((reference) => reference.attachmentId === replacement.id)!;
         const replacementToken = mtdadaResourceMentionToken(replacementReference);
 
@@ -118,13 +118,13 @@ describe("creation references", () => {
 
     test("删除中间附件后只移除该附件引用，后续附件仍按稳定身份保留", () => {
         const attachments = ["first", "second", "third", "fourth", "fifth"].map(imageAttachment);
-        const references = buildCreationMentionReferences([], attachments);
+        const references = buildCreationMentionReferences(attachments);
         const third = references[2];
         const fifth = references[4];
         const prompt = `删除前比较 ${mtdadaResourceMentionToken(third)} 和 ${mtdadaResourceMentionToken(fifth)}`;
         const remaining = attachments.filter((attachment) => attachment.id !== "third");
         const nextPrompt = removeCreationReferenceTokens(prompt, [third]);
-        const nextReferences = buildCreationMentionReferences([], remaining);
+        const nextReferences = buildCreationMentionReferences(remaining);
 
         expect(nextPrompt).not.toContain(mtdadaResourceMentionToken(third));
         expect(nextPrompt).toContain(mtdadaResourceMentionToken(fifth));
@@ -135,7 +135,7 @@ describe("creation references", () => {
     test("替换会归一化可见标签并去除已存在的重复附件", () => {
         const attachments = [imageAttachment("source"), imageAttachment("target"), imageAttachment("third")];
         const result = replaceCreationAttachmentReference("让 @图片2 参考 @图片2。", attachments, "target", attachments[0]);
-        const references = buildCreationMentionReferences([], result.attachments);
+        const references = buildCreationMentionReferences(result.attachments);
         const sourceReference = references.find((reference) => reference.attachmentId === "source")!;
 
         expect(result.attachments.map((attachment) => attachment.id)).toEqual(["third", "source"]);
@@ -150,7 +150,7 @@ describe("creation references", () => {
     test("附件引用展示文件名并保留稳定编号令牌与模型展开协议", () => {
         const named: CreationAttachment = { ...imageAttachment("liman"), name: "  李蔓.jpg  " };
         const unnamed: CreationAttachment = { ...imageAttachment("blank"), name: "   " };
-        const references = buildCreationMentionReferences([], [named, unnamed]);
+        const references = buildCreationMentionReferences([named, unnamed]);
 
         expect(references[0].label).toBe("图片1");
         expect(references[0].title).toBe("李蔓.jpg");

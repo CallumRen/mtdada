@@ -29,12 +29,12 @@ function insightsFixture(): SiteTrafficInsights {
             date: `2026-11-${String(index + 1).padStart(2, "0")}`,
             partial: index === 9,
             historyStatus: "retained",
-            counts: { open_create: 0, new_mtdada: 0, open_ecommerce: 0, creation_submit_text: 0, creation_submit_image: 0, creation_submit_video: 0, creation_submit_agent: 0 },
+            counts: { open_create: 0, new_mtdada: 0, creation_submit_text: 0, creation_submit_image: 0, creation_submit_video: 0 },
         })),
         pageEngagement: [
             { page: "mtdada", measurement: "supported", visits: 1, engagedVisits: 0, rate: 0 },
             // 仅覆盖协议 N/A 边界；当前后端不会返回此合法页面的 unsupported 状态。
-            { page: "inspirations", measurement: "unsupported", visits: 0, engagedVisits: null, rate: null },
+            { page: "mtdada_list", measurement: "unsupported", visits: 0, engagedVisits: null, rate: null },
             { page: "tools_image", measurement: "supported", visits: 0, engagedVisits: 0, rate: null },
         ],
         depth: {
@@ -69,7 +69,7 @@ const valid: SiteTrafficOverview = {
     kpi: { visitors: 1, pageViews: 2, visits: 1, actions: 0 },
     trend: [{ date: "2026-11-01", visitors: 1, pageViews: 2, visits: 1, actions: 0 }],
     pages: [{ page: "mtdada", pageViews: 2, visitors: 1, visits: 1 }],
-    actions: [{ action: "open_create", page: "inspirations", count: 0, visitors: 0 }],
+    actions: [{ action: "open_create", page: "mtdada_list", count: 0, visitors: 0 }],
     insights: insightsFixture(),
 };
 
@@ -789,7 +789,7 @@ describe("site traffic API contract", () => {
                 value.rows[0].rate = 1;
             },
             (value) => {
-                const pages = ["inspirations", "create", "mtdada", "tools_image"] as const;
+                const pages = ["mtdada_list", "create", "mtdada", "tools_image"] as const;
                 value.rows = pages.flatMap((from) => pages.filter((to) => to !== from).map((to) => ({ from, to, visits: 1, rate: 1 / value.visits }))).slice(0, 11);
             },
         ];
@@ -909,7 +909,7 @@ describe("site traffic API contract", () => {
                 value.funnel.steps[1].previousRate = 0;
             },
             (value) => {
-                value.paths.rows = [{ from: "inspirations", to: "create", visits: 0, rate: 0 }];
+                value.paths.rows = [{ from: "mtdada_list", to: "create", visits: 0, rate: 0 }];
             },
         ];
         for (const mutate of mutations) {

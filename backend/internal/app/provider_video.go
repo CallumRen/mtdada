@@ -8,11 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"mime/multipart"
-	"strconv"
 	"strings"
 
 	"mtdada/backend/internal/model"
-	"mtdada/backend/internal/protocol"
 )
 
 func validateResolvedVideoCapability(input *mtdadaGenerationInput) error {
@@ -24,7 +22,6 @@ func validateResolvedVideoCapability(input *mtdadaGenerationInput) error {
 		return errors.New("当前视频模型尚未配置能力参数")
 	}
 	input.VideoCapability = profile.Video
-	applyAutoDLVideoScreenSpec(input, profile.Video)
 	applyFixedVideoResolution(input, profile.Video)
 	return validateVideoTask(profile.Video, *input)
 }
@@ -65,21 +62,8 @@ func runVideoTaskWithPolicy(ctx context.Context, input mtdadaGenerationInput, ov
 		return nil, errors.New("OpenAI 风格视频接口不支持参考视频或参考音频，请切换到 Seedance / Agent Plan 渠道")
 	}
 	id := resumedProviderRequestID(ctx)
-	if id == "" {
-		if _, err := prepareDramaReferencePlan(input, protocolRequestFromInput(input), protocol.Metadata{ID: input.Config.InterfaceType}); err != nil {
-			return nil, err
-		}
-	}
 	var created map[string]interface{}
-	if id == "" && isGrokVideoConfig(input.Config) {
-		requestBody, err := grokVideoBody(input)
-		if err != nil {
-			return nil, err
-		}
-		if err := postJSON(ctx, input.Config, "/videos", requestBody, &created); err != nil {
-			return nil, err
-		}
-	} else if id == "" {
+	if id == "" {
 		body := &bytes.Buffer{}
 		writer := multipart.NewWriter(body)
 		writeField(writer, "model", input.Config.Model)
@@ -186,36 +170,6 @@ func nestedNewAPIVideoResultURL(payload map[string]interface{}, allowResultURL b
 	return ""
 }
 
-func grokVideoBody(input mtdadaGenerationInput) (map[string]interface{}, error) {
-	seconds := defaultString(input.Config.VideoSeconds, "6")
-	duration, err := strconv.Atoi(seconds)
-	if err != nil || duration <= 0 {
-		duration = 6
-	}
-	body := map[string]interface{}{
-		"model":    input.Config.Model,
-		"prompt":   strings.TrimSpace(input.Prompt),
-		"duration": duration,
-		"seconds":  strconv.Itoa(duration),
-	}
-	if size := normalizeVideoSize(input.Config.Size); size != "" {
-		body["size"] = size
-	}
-	if shouldSendNewAPIVideoImages(input) && len(input.ReferenceImages) > 0 {
-		images := make([]string, 0, len(input.ReferenceImages))
-		for _, image := range input.ReferenceImages {
-			url, err := openAIImageInputURL(image)
-			if err != nil {
-				return nil, err
-			}
-			images = append(images, url)
-		}
-		body["image"] = images[0]
-		body["images"] = images
-	}
-	return body, nil
-}
-
 func runSeedanceVideosTask(ctx context.Context, input mtdadaGenerationInput, pollPolicy videoPollPolicy) (map[string]interface{}, error) {
 	// 恢复任务已有 provider ID 时只能继续查询，绝不能重新 create，否则会产生第二个计费任务。
 	// create 成功后的 poll/download 任一失败都保留失败或结果未知语义，不降级成“成功但无内容”。
@@ -312,11 +266,7 @@ func runSeedanceAgentPlanVideoTask(ctx context.Context, input mtdadaGenerationIn
 			value := parseBool(input.Config.VideoWatermark, false)
 			body.Watermark = &value
 		}
-		payload, err := compileLegacyDramaReferences(input, body, "content")
-		if err != nil {
-			return nil, err
-		}
-		if err := postJSON(ctx, input.Config, "/contents/generations/tasks", payload, &created); err != nil {
+		if err := postJSON(ctx, input.Config, "/contents/generations/tasks", body, &created); err != nil {
 			return nil, err
 		}
 		if data, ok := created["data"].(map[string]interface{}); ok {
@@ -472,17 +422,6 @@ func seedanceVideosRequestBody(input mtdadaGenerationInput) (seedanceVideosReque
 	}
 	if len(audioURLs) > 0 {
 		body.ReferenceAudios = audioURLs
-	}
-	layout := "image-urls"
-	if len(body.ImageURLs) == 0 {
-		layout = "legacy-reference-image-urls"
-	}
-	payload, err := compileLegacyDramaReferences(input, body, layout)
-	if err != nil {
-		return seedanceVideosRequest{}, err
-	}
-	if compiled, ok := payload.(map[string]any); ok {
-		body.Prompt = stringField(compiled, "prompt")
 	}
 	return body, nil
 }

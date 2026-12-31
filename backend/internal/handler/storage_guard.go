@@ -9,12 +9,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// 只读期间仍允许的写请求：账号、支付扩容、管理、删除腾空间，以及只读语义的 POST 查询。
-// 其余非 GET 请求一律视为内容写入；新增写接口默认受只读约束，确需放行时在此登记。
 var storageReadOnlyExemptPrefixes = []string{
 	"/auth/",
-	"/payments/",
-	"/wallet/",
 	"/admin/",
 	"/settings/",
 	"/diagnostics/",
@@ -43,14 +39,6 @@ var storageReadOnlyExemptRoutes = map[string]struct{}{
 	"/tasks/:id/recover-media":             {},
 	"/tasks/:id/text-deltas":               {},
 	"/tasks/:id/text-replay-complete":      {},
-	"/agent/runs/:id/cancel":               {},
-	"/agent/conversations/:id/compact":     {},
-	"/dramas/:id/pause":                    {},
-	// 导出只读取已有资源，超容量只读时仍允许用户把作品带走。
-	"/dramas/:id/episodes/:episodeId/jianying-draft": {},
-	"/dramas/:id/asset-package":                      {},
-	"/creation-runs/:id/release":                     {},
-	"/creation-runs/:id/heartbeat":                   {},
 }
 
 func storageReadOnlyExempt(method, fullPath string) bool {
@@ -59,10 +47,6 @@ func storageReadOnlyExempt(method, fullPath string) bool {
 		return true
 	}
 	route := strings.TrimPrefix(fullPath, "/api")
-	// 团队迁移由 service 对目标空间执行配额校验，不使用当前成员的个人容量阻断请求。
-	if strings.HasPrefix(route, "/teams/:teamId/workspace/mtdada-transfers/") {
-		return true
-	}
 	if route == "" {
 		// 未匹配路由交给 404 处理。
 		return true

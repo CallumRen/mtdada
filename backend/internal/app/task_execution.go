@@ -25,14 +25,14 @@ func (s *Service) processTask(ctx context.Context, task model.Task) (map[string]
 	ctx = context.WithValue(ctx, mediaExecutionTaskKey{}, task)
 
 	if task.Type == "mtdada_text" || task.Type == "mtdada_image" || task.Type == "mtdada_video" || task.Type == "mtdada_audio" {
-		result, err := s.processMtdadaGenerationTask(ctx, task.UserID, task.ProjectID, task.Type, task.Prompt, task.InputJSON)
+		result, err := s.processMtdadaGenerationTask(ctx, task.UserID, task.Type, task.Prompt, task.InputJSON)
 		return result, nil, err
 	}
 	if strings.HasPrefix(task.Type, "video_") {
 		if !canRunProviderTask(task) {
 			return nil, nil, errors.New("视频任务缺少可执行的模型配置")
 		}
-		result, err := s.processMtdadaGenerationTask(ctx, task.UserID, task.ProjectID, task.Type, task.Prompt, task.InputJSON)
+		result, err := s.processMtdadaGenerationTask(ctx, task.UserID, task.Type, task.Prompt, task.InputJSON)
 		return result, nil, err
 	}
 	return nil, nil, errors.New("任务类型没有可用的执行分支")
@@ -54,13 +54,6 @@ func hasExecutableProviderVideoConfig(input map[string]any) bool {
 	config, ok := input["config"].(map[string]any)
 	if mode != "video" || !ok {
 		return false
-	}
-	interfaceType := stringValue(config["interfaceType"])
-	if isRunningHubInterface(interfaceType) {
-		if stringValue(config["workflowId"]) == "" && stringValue(config["webappId"]) == "" && stringValue(config["model"]) == "" {
-			return false
-		}
-		return stringValue(config["baseUrl"]) != "" && stringValue(config["apiKey"]) != ""
 	}
 	if stringValue(config["model"]) == "" {
 		return false

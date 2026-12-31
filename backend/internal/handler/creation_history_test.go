@@ -39,7 +39,7 @@ func TestCreationHistoryHTTPAccountsAndExpectedUser(t *testing.T) {
 		}
 	}
 	router := gin.New()
-	RegisterCreationRoutes(router.Group("/api"), service.New(repository.New(db), t.TempDir()))
+	registerCreationHistoryRoutes(router.Group("/api"), service.New(repository.New(db), t.TempDir()))
 	call := func(user, expected, method, path, body string, status int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, "/api/creation-conversations"+path, strings.NewReader(body))

@@ -1,14 +1,9 @@
 const PAGE_TITLE_KEYS: Record<string, string> = {
     create: "nav.pageTitles.home",
-    projects: "nav.pageTitles.projects",
     mtdada: "nav.pageTitles.mtdada",
     tasks: "nav.pageTitles.tasks",
     assets: "nav.pageTitles.assets",
-    skills: "nav.pageTitles.skills",
-    plugins: "nav.pageTitles.plugins",
     settings: "nav.pageTitles.settings",
-    ecommerce: "nav.sidebar.ecommerce",
-    referral: "shell.account.referral",
 };
 const TOOLBOX_TITLE_KEYS: Record<string, string> = {
     image: "nav.pageTitles.toolboxImage",
